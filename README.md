@@ -27,13 +27,13 @@
 
 ## 端到端交付闭环示例：一次 As-Is 应用的完整迁移
 
-| 步骤 | 核心动作与人机协同方式 | Factory 记录与控制什么 |
-| :--- | :--- | :--- |
-| **1. 立项扫描与 Onboarding 录制/重放** | 应用纳入 Wave 后，后台主动拉起 `Discovery Worker` 只读扫描代码并与 Sybase 运行时审计日志交叉比对写入**依赖账本**；参数引擎算出 20+ 步 Onboarding 参数，首应用录制一次由本地 AI 生成确定性脚本，后续应用点击 **Bookmarklet** 1 秒填单、人点提交并自动回填单号 | 应用画像、静态+运行时双源依赖账本、生成的 `FormRecipe` 版本、20+ 步工单号及各审批环节排队等待时长 |
-| **2. 旧系统基线锁定（`WP-00`）** | 运行 `WP-00` 构建探针封存游离依赖实现可复现构建；运行批处理/联机采样器抓取输入快照与 Golden Master 输出，经确定性脱敏后上传受控 S3，解锁 `Build` 阶段 | 可复现构建清单、S3 黄金样本版本 URI 与 SHA256 签名（大文件与敏感数据绝不进 Git 仓库） |
-| **3. 横向 Campaign 与主动/被动改造** | 共性兼容问题由后台 **横向 Campaign Worker** 批量应用成熟 `Recipe` 生成 PR 草稿；应用特有改造由工程师在 IDE 中通过 **MCP** 拉取 `ContextBundle` 与 `Skill` 完成，经本地沙箱自检与 `pre-commit` 钩子检查后提交 PR | Agent 执行记录（On-behalf-of 代表关系）、应用的 Skill/Recipe 版本、PR 的 AI 工具与模型声明 |
-| **4. 独立 Review 与 `Red → Green` 动态结晶** | 非作者且非 Agent 发起人的工程师在 GitHub 完成独立 Review 合入 `Develop`，Harness 执行构建与扫描。若经历红变绿（`Red → Green`），后台 `Crystallization Worker` 自动抓取失败日志与修复 Diff 写入 Jira `Migration Problem`，并自动向 Git 资产库提 PR 升级 `Recipe/脚本` | `Problem → Context → Investigation → Solution → Verification` 闭环记录、GitHub PR 能力升级记录、AI 修改率与返工率遥测 |
-| **5. 发布晋级、双跑比对与数据 Wave 卡口** | 人在控制台点击发起 `Develop → Release` PR，Harness 产出唯一不可变制品部署至 `UAT`，运行 `WP-00` 双跑比对器（确定性降噪 + AI 差异分诊）。`Cutover` 前强校验**依赖账本**中上游 Oracle 核心表 Wave 已就绪；人在 Harness 执行生产部署（复用 UAT 同一制品），Factory 自动对账 SHA256 并引导合入 `master` | 关卡通过/豁免证据包、UAT 与 PROD 制品 SHA256 一致性对账结果、上游数据库 Wave 阻塞锁、单应用迁移总成本（AI + 云资源 + 人力） |
+| 步骤                                         | 核心动作与人机协同方式                                                                                                                                                                                                                                                                              | Factory 记录与控制什么                                                                                                      |
+| :------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| **1. 立项扫描与 Onboarding 录制/重放**       | 应用纳入 Wave 后，后台主动拉起 `Discovery Worker` 只读扫描代码并与 Sybase 运行时审计日志交叉比对写入**依赖账本**；参数引擎算出 20+ 步 Onboarding 参数，首应用录制一次由本地 AI 生成确定性脚本，后续应用点击 **Bookmarklet** 1 秒填单、人点提交并自动回填单号                                        | 应用画像、静态+运行时双源依赖账本、生成的 `FormRecipe` 版本、20+ 步工单号及各审批环节排队等待时长                           |
+| **2. 旧系统基线锁定（`WP-00`）**             | 运行 `WP-00` 构建探针封存游离依赖实现可复现构建；运行批处理/联机采样器抓取输入快照与 Golden Master 输出，经确定性脱敏后上传受控 S3，解锁 `Build` 阶段                                                                                                                                               | 可复现构建清单、S3 黄金样本版本 URI 与 SHA256 签名（大文件与敏感数据绝不进 Git 仓库）                                       |
+| **3. 横向 Campaign 与主动/被动改造**         | 共性兼容问题由后台 **横向 Campaign Worker** 批量应用成熟 `Recipe` 生成 PR 草稿；应用特有改造由工程师在 IDE 中通过 **MCP** 拉取 `ContextBundle` 与 `Skill` 完成，经本地沙箱自检与 `pre-commit` 钩子检查后提交 PR                                                                                     | Agent 执行记录（On-behalf-of 代表关系）、应用的 Skill/Recipe 版本、PR 的 AI 工具与模型声明                                  |
+| **4. 独立 Review 与 `Red → Green` 动态结晶** | 非作者且非 Agent 发起人的工程师在 GitHub 完成独立 Review 合入 `Develop`，Harness 执行构建与扫描。若经历红变绿（`Red → Green`），后台 `Crystallization Worker` 自动抓取失败日志与修复 Diff 写入 Jira `Migration Problem`，并自动向 Git 资产库提 PR 升级 `Recipe/脚本`                                | `Problem → Context → Investigation → Solution → Verification` 闭环记录、GitHub PR 能力升级记录、AI 修改率与返工率遥测       |
+| **5. 发布晋级、双跑比对与数据 Wave 卡口**    | 人在控制台点击发起 `Develop → Release` PR，Harness 产出唯一不可变制品部署至 `UAT`，运行 `WP-00` 双跑比对器（确定性降噪 + AI 差异分诊）。`Cutover` 前强校验**依赖账本**中上游 Oracle 核心表 Wave 已就绪；人在 Harness 执行生产部署（复用 UAT 同一制品），Factory 自动对账 SHA256 并引导合入 `master` | 关卡通过/豁免证据包、UAT 与 PROD 制品 SHA256 一致性对账结果、上游数据库 Wave 阻塞锁、单应用迁移总成本（AI + 云资源 + 人力） |
 
 ---
 
