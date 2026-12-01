@@ -74,6 +74,65 @@ const signoffRoute = createRoute({
   ),
 });
 
+const mockPortalsIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals',
+  beforeLoad: () => {
+    throw redirect({ to: '/mock-portals/servicenow' });
+  },
+});
+
+const mockServiceNowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals/servicenow',
+  component: lazyRouteComponent(() =>
+    import('./routes/MockPortalsPage').then((m) => ({
+      default: () => <m.MockPortalsPage portal="servicenow" />,
+    })),
+  ),
+});
+
+const mockServiceNowApproveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals/servicenow-approve',
+  component: lazyRouteComponent(() =>
+    import('./routes/MockPortalsPage').then((m) => ({
+      default: () => <m.MockPortalsPage portal="servicenow-approve" />,
+    })),
+  ),
+});
+
+const mockSailPointRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals/sailpoint',
+  component: lazyRouteComponent(() =>
+    import('./routes/MockPortalsPage').then((m) => ({
+      default: () => <m.MockPortalsPage portal="sailpoint" />,
+    })),
+  ),
+});
+
+const mockSailPointApproveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals/sailpoint-approve',
+  component: lazyRouteComponent(() =>
+    import('./routes/MockPortalsPage').then((m) => ({
+      default: () => <m.MockPortalsPage portal="sailpoint-approve" />,
+    })),
+  ),
+});
+
+const mockJiraIntakeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals/jira-intake',
+  component: lazyRouteComponent(() =>
+    import('./routes/MockPortalsPage').then((m) => ({
+      default: () => <m.MockPortalsPage portal="jira-intake" />,
+    })),
+  ),
+});
+
+// Legacy path redirects so bookmarked URLs land cleanly on the new workspace routes
 const legacyTraceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/trace',
@@ -144,6 +203,12 @@ const routeTree = rootRoute.addChildren([
   onboardingRoute,
   batchPrsRoute,
   signoffRoute,
+  mockPortalsIndexRoute,
+  mockServiceNowRoute,
+  mockServiceNowApproveRoute,
+  mockSailPointRoute,
+  mockSailPointApproveRoute,
+  mockJiraIntakeRoute,
   legacyTraceRoute,
   legacyKnowledgeRoute,
   legacyStandardsRoute,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -585,6 +586,13 @@ export function OnboardingPage() {
                       error: 'Local dry-run',
                     }}
                   />
+                  <Link
+                    to="/mock-portals/servicenow"
+                    className="btn-ghost h-7 px-2.5 text-[12px] no-underline inline-flex items-center gap-1.5"
+                  >
+                    <Browser size={13} />
+                    <span>Mock Portals</span>
+                  </Link>
                   <CopyButton
                     text={cliCommand}
                     label="Copy CLI"
