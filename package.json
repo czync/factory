@@ -11,12 +11,17 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "tsc": "tsc --noEmit",
+    "test:scanner": "node --test packages/scanner/tests/*.test.ts",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "factory": "node packages/cli/src/index.ts",
-    "test:onboarding": "node --test packages/cli/tests/*.test.ts"
+    "server": "node packages/server/src/index.ts",
+    "test:agentcore": "node --test cloud/agentcore/tests/*.test.ts",
+    "test:onboarding": "node --test packages/cli/tests/*.test.ts",
+    "test": "pnpm test:scanner && pnpm test:agentcore && pnpm test:onboarding",
+    "agentcore": "node cloud/agentcore/src/index.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
