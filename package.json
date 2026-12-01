@@ -2,6 +2,9 @@
   "name": "migration-factory",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "factory": "./packages/cli/bin/factory.mjs"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +14,9 @@
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt --write .",
-    "format:check": "oxfmt --check ."
+    "format:check": "oxfmt --check .",
+    "factory": "node packages/cli/src/index.ts",
+    "test:onboarding": "node --test packages/cli/tests/*.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
