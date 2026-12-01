@@ -1,0 +1,4819 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Migration Factory — Architecture, Data Flow &amp; Role Perspectives</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('factory-guide-theme');
+          if (theme !== 'light' && theme !== 'dark') {
+            theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          }
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (_) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media = 'all'"
+    />
+    <style>
+      /* ==========================================================
+       THEME VARIABLES — switch by toggling [data-theme] on <html>
+       ========================================================== */
+      :root,
+      [data-theme='dark'] {
+        --bg: #020617;
+        --grid: #1e293b;
+        --text: #ffffff;
+        --text-muted: #94a3b8;
+        --text-dim: #475569;
+        /* UI chrome (menu hints, footer) needs more contrast than SVG .t-dim accents */
+        --text-faint: #7d8da1;
+
+        --panel: rgba(15, 23, 42, 0.5);
+        --panel-border: #1e293b;
+        --lane-fill: rgba(15, 23, 42, 0.22);
+        --lane-stroke: #334155;
+
+        --arrow: #64748b;
+        --arrow-emphasis: #34d399;
+
+        /* Opaque mask color used behind semi-transparent component fills
+         so the arrows drawn underneath are properly hidden. */
+        --mask: #0f172a;
+
+        --frontend-fill: rgba(8, 51, 68, 0.4);
+        --frontend-stroke: #22d3ee;
+        --backend-fill: rgba(6, 78, 59, 0.4);
+        --backend-stroke: #34d399;
+        --database-fill: rgba(76, 29, 149, 0.4);
+        --database-stroke: #a78bfa;
+        --cloud-fill: rgba(120, 53, 15, 0.3);
+        --cloud-stroke: #fbbf24;
+        --security-fill: rgba(136, 19, 55, 0.4);
+        --security-stroke: #fb7185;
+        --messagebus-fill: rgba(251, 146, 60, 0.3);
+        --messagebus-stroke: #fb923c;
+        --external-fill: rgba(30, 41, 59, 0.5);
+        --external-stroke: #94a3b8;
+
+        --toolbar-bg: rgba(15, 23, 42, 0.8);
+        --toolbar-border: #334155;
+        --toolbar-text: #e2e8f0;
+        --toolbar-hover: rgba(15, 23, 42, 0.95);
+        --toolbar-menu-bg: #0f172a;
+      }
+
+      [data-theme='light'] {
+        --bg: #f8fafc;
+        --grid: #e2e8f0;
+        --text: #0f172a;
+        --text-muted: #64748b;
+        --text-dim: #94a3b8;
+        --text-faint: #64748b;
+
+        --panel: #ffffff;
+        --panel-border: #e2e8f0;
+        --lane-fill: rgba(248, 250, 252, 0.65);
+        --lane-stroke: #cbd5e1;
+
+        --arrow: #94a3b8;
+        --arrow-emphasis: #059669;
+
+        --mask: #ffffff;
+
+        --frontend-fill: rgba(34, 211, 238, 0.15);
+        --frontend-stroke: #0891b2;
+        --backend-fill: rgba(52, 211, 153, 0.18);
+        --backend-stroke: #059669;
+        --database-fill: rgba(167, 139, 250, 0.2);
+        --database-stroke: #7c3aed;
+        --cloud-fill: rgba(251, 191, 36, 0.18);
+        --cloud-stroke: #d97706;
+        --security-fill: rgba(251, 113, 133, 0.15);
+        --security-stroke: #e11d48;
+        --messagebus-fill: rgba(251, 146, 60, 0.15);
+        --messagebus-stroke: #ea580c;
+        --external-fill: rgba(148, 163, 184, 0.18);
+        --external-stroke: #64748b;
+
+        --toolbar-bg: rgba(255, 255, 255, 0.92);
+        --toolbar-border: #cbd5e1;
+        --toolbar-text: #334155;
+        --toolbar-hover: #ffffff;
+        --toolbar-menu-bg: #ffffff;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family:
+          'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono',
+          'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB',
+          'Microsoft YaHei', monospace;
+        background: var(--bg);
+        min-height: 100vh;
+        padding: 2rem;
+        color: var(--text);
+        transition:
+          background 0.2s ease,
+          color 0.2s ease;
+      }
+
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+
+      .header {
+        margin-bottom: 2rem;
+      }
+
+      .header-row {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 0.5rem;
+      }
+
+      .pulse-dot {
+        width: 12px;
+        height: 12px;
+        background: var(--frontend-stroke);
+        border-radius: 50%;
+        animation: pulse 2s infinite;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.5;
+        }
+      }
+
+      h1 {
+        font-size: 1.5rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+
+      .subtitle {
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        margin-left: 1.75rem;
+      }
+
+      .diagram-container {
+        background: var(--panel);
+        border-radius: 1rem;
+        border: 1px solid var(--panel-border);
+        padding: 1.5rem;
+        overflow-x: auto;
+      }
+
+      svg {
+        width: 100%;
+        min-width: min(900px, 100%);
+        display: block;
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 1rem;
+        margin-top: 2rem;
+      }
+
+      .card {
+        background: var(--panel);
+        border-radius: 0.75rem;
+        border: 1px solid var(--panel-border);
+        padding: 1.25rem;
+      }
+
+      .card-header {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.75rem;
+      }
+
+      .card-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+
+      .card-dot.cyan {
+        background: var(--frontend-stroke);
+      }
+      .card-dot.emerald {
+        background: var(--backend-stroke);
+      }
+      .card-dot.violet {
+        background: var(--database-stroke);
+      }
+      .card-dot.amber {
+        background: var(--cloud-stroke);
+      }
+      .card-dot.rose {
+        background: var(--security-stroke);
+      }
+      .card-dot.orange {
+        background: var(--messagebus-stroke);
+      }
+      .card-dot.slate {
+        background: var(--external-stroke);
+      }
+
+      .card h3 {
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .card ul {
+        list-style: none;
+        color: var(--text-muted);
+        font-size: 0.75rem;
+      }
+
+      .card li {
+        margin-bottom: 0.375rem;
+      }
+
+      .footer {
+        text-align: center;
+        margin-top: 1.5rem;
+        color: var(--text-faint);
+        font-size: 0.75rem;
+      }
+
+      /* ==========================================================
+       Print stylesheet — hide interactive controls, force light,
+       drop the grid so the diagram doesn't waste ink, use landscape
+       so wide diagrams fit, pack summary cards into 2 columns to
+       avoid an orphan card on a trailing page.
+       ========================================================== */
+      @page {
+        size: landscape;
+        margin: 1.5cm;
+      }
+
+      @media print {
+        /* Force the FULL light palette — including component fills/strokes and
+         lane/arrow colors — so printing from dark theme doesn't put neon
+         strokes and translucent dark fills on white paper. */
+        :root,
+        [data-theme='dark'],
+        [data-theme='light'] {
+          --bg: #ffffff;
+          --grid: transparent;
+          --panel: #ffffff;
+          --panel-border: #e2e8f0;
+          --text: #0f172a;
+          --text-muted: #475569;
+          --text-dim: #94a3b8;
+          --text-faint: #64748b;
+          --mask: #ffffff;
+          --lane-fill: rgba(248, 250, 252, 0.65);
+          --lane-stroke: #cbd5e1;
+          --arrow: #94a3b8;
+          --arrow-emphasis: #059669;
+          --frontend-fill: rgba(34, 211, 238, 0.15);
+          --frontend-stroke: #0891b2;
+          --backend-fill: rgba(52, 211, 153, 0.18);
+          --backend-stroke: #059669;
+          --database-fill: rgba(167, 139, 250, 0.2);
+          --database-stroke: #7c3aed;
+          --cloud-fill: rgba(251, 191, 36, 0.18);
+          --cloud-stroke: #d97706;
+          --security-fill: rgba(251, 113, 133, 0.15);
+          --security-stroke: #e11d48;
+          --messagebus-fill: rgba(251, 146, 60, 0.15);
+          --messagebus-stroke: #ea580c;
+          --external-fill: rgba(148, 163, 184, 0.18);
+          --external-stroke: #64748b;
+        }
+        body {
+          background: #ffffff !important;
+          padding: 0;
+        }
+        .container {
+          max-width: none;
+        }
+        .toolbar,
+        .archify-toast,
+        .no-print {
+          display: none !important;
+        }
+        .diagram-container,
+        .card {
+          box-shadow: none;
+          border-color: #e2e8f0;
+        }
+        .cards {
+          grid-template-columns: 1fr 1fr;
+        }
+        /* Ensure elements break sensibly across pages */
+        .card {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+        .diagram-container {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+        h1,
+        .subtitle {
+          color: #0f172a;
+        }
+      }
+
+      /* ==========================================================
+       TOOLBAR (theme toggle + export menu)
+       ========================================================== */
+      .toolbar {
+        position: fixed;
+        top: 1rem;
+        right: 1rem;
+        display: flex;
+        gap: 0.5rem;
+        z-index: 100;
+      }
+      .toolbar button {
+        background: var(--toolbar-bg);
+        color: var(--toolbar-text);
+        border: 1px solid var(--toolbar-border);
+        padding: 0.5rem 0.875rem;
+        border-radius: 0.5rem;
+        font-family: inherit;
+        font-size: 0.75rem;
+        font-weight: 500;
+        cursor: pointer;
+        backdrop-filter: blur(8px);
+        transition:
+          background 0.15s,
+          border-color 0.15s;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+      }
+      .toolbar button:hover {
+        background: var(--toolbar-hover);
+        border-color: var(--arrow);
+      }
+      .toolbar button:focus-visible {
+        outline: 2px solid var(--frontend-stroke);
+        outline-offset: 2px;
+      }
+      .toolbar .export-wrap {
+        position: relative;
+      }
+      .toolbar .export-menu {
+        position: absolute;
+        top: calc(100% + 0.375rem);
+        right: 0;
+        background: var(--toolbar-menu-bg);
+        border: 1px solid var(--toolbar-border);
+        border-radius: 0.5rem;
+        padding: 0.375rem;
+        min-width: 160px;
+        display: none;
+        flex-direction: column;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+      }
+      .toolbar .export-menu.open {
+        display: flex;
+      }
+      .toolbar .export-menu button {
+        background: transparent;
+        border: 0;
+        justify-content: space-between;
+        width: 100%;
+        text-align: left;
+        padding: 0.5rem 0.75rem;
+      }
+      .toolbar .export-menu button:hover {
+        background: var(--toolbar-hover);
+      }
+      .toolbar .export-menu .hint {
+        color: var(--text-faint);
+        font-size: 0.625rem;
+      }
+      .toolbar .export-menu hr {
+        border: 0;
+        border-top: 1px solid var(--toolbar-border);
+        margin: 0.25rem 0.375rem;
+        opacity: 0.5;
+      }
+
+      /* Toast — brief feedback for actions like "copied" */
+      .archify-toast {
+        position: fixed;
+        top: 1rem;
+        left: 50%;
+        transform: translateX(-50%) translateY(-8px);
+        background: var(--toolbar-menu-bg);
+        color: var(--text);
+        border: 1px solid var(--toolbar-border);
+        padding: 0.5rem 1rem;
+        border-radius: 0.5rem;
+        font-family: inherit;
+        font-size: 0.75rem;
+        opacity: 0;
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+        z-index: 200;
+        pointer-events: none;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+      }
+      .archify-toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      @media (max-width: 720px) {
+        body {
+          padding: 1rem;
+        }
+        .toolbar {
+          position: static;
+          justify-content: flex-end;
+          margin-bottom: 1rem;
+        }
+        .header {
+          margin-bottom: 1.25rem;
+        }
+        .header-row {
+          gap: 0.75rem;
+          align-items: flex-start;
+        }
+        h1 {
+          font-size: 1.25rem;
+          line-height: 1.25;
+        }
+        .subtitle {
+          margin-left: 0;
+          font-size: 0.8125rem;
+          line-height: 1.55;
+        }
+        .diagram-container {
+          padding: 0.75rem;
+          border-radius: 0.75rem;
+        }
+        .cards {
+          grid-template-columns: 1fr;
+          margin-top: 1rem;
+        }
+      }
+
+      /* ==========================================================
+       SVG SEMANTIC CLASSES — use these instead of inline fill/stroke
+       ========================================================== */
+      .c-grid {
+        stroke: var(--grid);
+        fill: none;
+      }
+      .c-mask {
+        fill: var(--mask);
+        stroke: none;
+      }
+
+      .c-frontend {
+        fill: var(--frontend-fill);
+        stroke: var(--frontend-stroke);
+      }
+      .c-backend {
+        fill: var(--backend-fill);
+        stroke: var(--backend-stroke);
+      }
+      .c-database {
+        fill: var(--database-fill);
+        stroke: var(--database-stroke);
+      }
+      .c-cloud {
+        fill: var(--cloud-fill);
+        stroke: var(--cloud-stroke);
+      }
+      .c-security {
+        fill: var(--security-fill);
+        stroke: var(--security-stroke);
+      }
+      .c-messagebus {
+        fill: var(--messagebus-fill);
+        stroke: var(--messagebus-stroke);
+      }
+      .c-external {
+        fill: var(--external-fill);
+        stroke: var(--external-stroke);
+      }
+
+      /* Text helpers */
+      .t-primary {
+        fill: var(--text);
+      }
+      .t-muted {
+        fill: var(--text-muted);
+      }
+      .t-dim {
+        fill: var(--text-dim);
+      }
+      .t-frontend {
+        fill: var(--frontend-stroke);
+      }
+      .t-backend {
+        fill: var(--backend-stroke);
+      }
+      .t-database {
+        fill: var(--database-stroke);
+      }
+      .t-cloud {
+        fill: var(--cloud-stroke);
+      }
+      .t-security {
+        fill: var(--security-stroke);
+      }
+      .t-messagebus {
+        fill: var(--messagebus-stroke);
+      }
+      .t-external {
+        fill: var(--external-stroke);
+      }
+
+      /* Arrows */
+      .a-default {
+        stroke: var(--arrow);
+        fill: none;
+      }
+      .a-emphasis {
+        stroke: var(--arrow-emphasis);
+        fill: none;
+      }
+      .a-security {
+        stroke: var(--security-stroke);
+        fill: none;
+        stroke-dasharray: 5, 5;
+      }
+      .a-dashed {
+        stroke: var(--database-stroke);
+        fill: none;
+        stroke-dasharray: 4, 4;
+      }
+
+      /* Arrowhead markers reference these */
+      .m-default {
+        fill: var(--arrow);
+      }
+      .m-emphasis {
+        fill: var(--arrow-emphasis);
+      }
+      .m-security {
+        fill: var(--security-stroke);
+      }
+      .m-dashed {
+        fill: var(--database-stroke);
+      }
+
+      /* Dashed boundary variants */
+      .c-security-group {
+        fill: transparent;
+        stroke: var(--security-stroke);
+        stroke-dasharray: 4, 4;
+      }
+      .c-region {
+        fill: rgba(251, 191, 36, 0.05);
+        stroke: var(--cloud-stroke);
+        stroke-dasharray: 8, 4;
+      }
+      .c-lane {
+        fill: var(--lane-fill);
+        stroke: var(--lane-stroke);
+        stroke-dasharray: 6, 6;
+      }
+
+      /* ==========================================================
+       DESIGN SYSTEM OVERRIDES — OBSIDIAN DARK / PORCELAIN LIGHT
+       Aligned with DESIGN.md (Linear / Raycast precision workbench)
+       ========================================================== */
+      :root,
+      [data-theme='dark'] {
+        --bg: #090a0c;
+        --bg-sidebar: #0d0e11;
+        --bg-surface: #121418;
+        --bg-elevated: #17191f;
+        --bg-code: #0c0d10;
+        --bg-hover: rgba(255, 255, 255, 0.045);
+        --bg-active: rgba(255, 255, 255, 0.075);
+
+        --panel: #121418;
+        --panel-border: rgba(255, 255, 255, 0.08);
+        --border-hairline: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.14);
+        --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+        --text: #eceef2;
+        --text-muted: #8c92a0;
+        --text-dim: #5a606e;
+        --text-faint: #687082;
+
+        --accent: #5e6ad2;
+        --accent-soft: rgba(94, 106, 210, 0.14);
+        --accent-border: rgba(94, 106, 210, 0.38);
+        --accent-text: #9aa5ff;
+
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.1);
+        --ok-border: rgba(52, 211, 153, 0.28);
+
+        --warn: #f59e0b;
+        --warn-soft: rgba(245, 158, 11, 0.1);
+        --warn-border: rgba(245, 158, 11, 0.28);
+
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.1);
+        --danger-border: rgba(248, 113, 113, 0.28);
+
+        --mask: #121418;
+        --grid: rgba(255, 255, 255, 0.045);
+        --kbd-bg: #17191f;
+        --kbd-border: rgba(255, 255, 255, 0.14);
+      }
+
+      [data-theme='light'] {
+        --bg: #f5f6f8;
+        --bg-sidebar: #f8f9fb;
+        --bg-surface: #ffffff;
+        --bg-elevated: #f8f9fb;
+        --bg-code: #0f1117;
+        --bg-hover: rgba(15, 23, 42, 0.038);
+        --bg-active: rgba(15, 23, 42, 0.068);
+
+        --panel: #ffffff;
+        --panel-border: rgba(15, 23, 42, 0.09);
+        --border-hairline: rgba(15, 23, 42, 0.09);
+        --border-strong: rgba(15, 23, 42, 0.16);
+        --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+        --text: #111318;
+        --text-muted: #5c6370;
+        --text-dim: #8c94a3;
+        --text-faint: #6c7382;
+
+        --accent: #4f5bd5;
+        --accent-soft: rgba(79, 91, 213, 0.09);
+        --accent-border: rgba(79, 91, 213, 0.28);
+        --accent-text: #434ec6;
+
+        --ok: #059669;
+        --ok-soft: rgba(5, 150, 105, 0.09);
+        --ok-border: rgba(5, 150, 105, 0.25);
+
+        --warn: #d97706;
+        --warn-soft: rgba(217, 119, 6, 0.09);
+        --warn-border: rgba(217, 119, 6, 0.25);
+
+        --danger: #dc2626;
+        --danger-soft: rgba(220, 38, 38, 0.08);
+        --danger-border: rgba(220, 38, 38, 0.24);
+
+        --mask: #ffffff;
+        --grid: rgba(15, 23, 42, 0.055);
+        --kbd-bg: #ffffff;
+        --kbd-border: rgba(15, 23, 42, 0.16);
+      }
+
+      body {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+        letter-spacing: -0.011em;
+        background: var(--bg);
+        color: var(--text);
+        padding: 0;
+        margin: 0;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .mono {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ==========================================================
+       SHELL & TOPBAR
+       ========================================================== */
+      .app-bar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        height: 52px;
+        background: var(--bg-sidebar);
+        border-bottom: 1px solid var(--border-hairline);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        gap: 16px;
+      }
+
+      .brand-group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .brand-mark {
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        border: 1px solid var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      .brand-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+        white-space: nowrap;
+      }
+
+      .brand-sep {
+        color: var(--text-dim);
+        font-size: 12px;
+      }
+
+      .brand-sub {
+        font-size: 12px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Segmented navigation */
+      .seg-nav {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px;
+        border-radius: 8px;
+        background: var(--bg);
+        border: 1px solid var(--border-hairline);
+        gap: 2px;
+      }
+
+      .seg-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 11px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+          background 0.12s ease,
+          color 0.12s ease,
+          border-color 0.12s ease;
+      }
+
+      .seg-btn:hover {
+        color: var(--text);
+        background: var(--bg-hover);
+      }
+
+      .seg-btn.active {
+        color: var(--text);
+        background: var(--bg-surface);
+        border-color: var(--border-strong);
+        box-shadow: var(--inner-highlight);
+      }
+
+      .kbd {
+        font-size: 10px;
+        line-height: 1;
+        padding: 2px 5px;
+        border-radius: 4px;
+        background: var(--kbd-bg);
+        border: 1px solid var(--kbd-border);
+        color: var(--text-dim);
+      }
+
+      .seg-btn.active .kbd {
+        color: var(--text-muted);
+      }
+
+      .bar-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg-surface);
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+          border-color 0.12s ease,
+          color 0.12s ease,
+          background 0.12s ease;
+      }
+
+      .icon-btn:hover {
+        color: var(--text);
+        border-color: var(--border-strong);
+        background: var(--bg-elevated);
+      }
+
+      .icon-btn.accent {
+        color: var(--accent-text);
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+      }
+
+      /* ==========================================================
+       MAIN SHEET
+       ========================================================== */
+      .shell {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 20px 20px 44px;
+      }
+
+      .view-panel {
+        display: none;
+      }
+
+      .view-panel.active {
+        display: block;
+      }
+
+      /* Section header row */
+      .sheet {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-hairline);
+        border-radius: 10px;
+        box-shadow: var(--inner-highlight);
+        overflow: hidden;
+      }
+
+      .sheet-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border-hairline);
+        background: var(--bg-elevated);
+      }
+
+      .sheet-heading h1 {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        margin: 0;
+      }
+
+      .sheet-heading p {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin: 2px 0 0;
+      }
+
+      .diagram-canvas {
+        padding: 16px;
+        overflow-x: auto;
+        background: var(--bg-surface);
+      }
+
+      .diagram-canvas svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+
+      /* Hairline Spec Matrix (replaces cluttered floating cards) */
+      .spec-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border-top: 1px solid var(--border-hairline);
+        background: var(--border-hairline);
+        gap: 1px;
+      }
+
+      .spec-grid.cols-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      @media (max-width: 1024px) {
+        .spec-grid,
+        .spec-grid.cols-3 {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 640px) {
+        .spec-grid,
+        .spec-grid.cols-3 {
+          grid-template-columns: 1fr;
+        }
+        .brand-sub,
+        .brand-sep {
+          display: none;
+        }
+      }
+
+      .spec-cell {
+        background: var(--bg-surface);
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .spec-kicker {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .spec-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .tag {
+        font-size: 10px;
+        font-weight: 500;
+        padding: 1px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--border-hairline);
+        color: var(--text-muted);
+        background: var(--bg-elevated);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .tag.ok {
+        color: var(--ok);
+        border-color: var(--ok-border);
+        background: var(--ok-soft);
+      }
+
+      .tag.accent {
+        color: var(--accent-text);
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+      }
+
+      .tag.warn {
+        color: var(--warn);
+        border-color: var(--warn-border);
+        background: var(--warn-soft);
+      }
+
+      .tag.danger {
+        color: var(--danger);
+        border-color: var(--danger-border);
+        background: var(--danger-soft);
+      }
+
+      .spec-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .spec-list code {
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 11px;
+        color: var(--text);
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-hairline);
+        padding: 0 4px;
+        border-radius: 3px;
+      }
+
+      /* ==========================================================
+       ROLE PERSPECTIVES — MASTER-DETAIL WORKBENCH
+       ========================================================== */
+      .workbench {
+        display: grid;
+        grid-template-columns: 310px minmax(0, 1fr);
+        min-height: 600px;
+      }
+
+      @media (max-width: 960px) {
+        .workbench {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .wb-sidebar {
+        border-right: 1px solid var(--border-hairline);
+        background: var(--bg-sidebar);
+        display: flex;
+        flex-direction: column;
+      }
+
+      @media (max-width: 960px) {
+        .wb-sidebar {
+          border-right: none;
+          border-bottom: 1px solid var(--border-hairline);
+        }
+      }
+
+      .wb-section-label {
+        padding: 10px 14px;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-dim);
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .role-list {
+        display: flex;
+        flex-direction: column;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .role-row {
+        text-align: left;
+        padding: 11px 14px;
+        border: none;
+        border-bottom: 1px solid var(--border-hairline);
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        transition: background 0.12s ease;
+        position: relative;
+      }
+
+      .role-row:last-child {
+        border-bottom: none;
+      }
+
+      .role-row:hover {
+        background: var(--bg-hover);
+      }
+
+      .role-row.active {
+        background: var(--bg-active);
+      }
+
+      .role-row.active::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: var(--accent);
+      }
+
+      .role-row-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .role-row-name {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .role-row-scope {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .wb-meta-block {
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-hairline);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .wb-meta-block:last-child {
+        border-bottom: none;
+      }
+
+      .wb-meta-title {
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-dim);
+      }
+
+      .delta-row {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12px;
+      }
+
+      .delta-line {
+        padding: 7px 9px;
+        border-radius: 6px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg-surface);
+        color: var(--text-muted);
+      }
+
+      .delta-line strong {
+        display: inline-block;
+        margin-right: 6px;
+        font-size: 10px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .delta-line.before strong {
+        color: var(--danger);
+      }
+      .delta-line.after strong {
+        color: var(--ok);
+      }
+
+      .ws-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .ws-chip {
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid var(--border-hairline);
+        color: var(--text-dim);
+        background: var(--bg-surface);
+      }
+
+      .ws-chip.primary {
+        color: var(--text);
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+      }
+
+      /* Right workbench pane */
+      .wb-main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .wb-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 11px 16px;
+        border-bottom: 1px solid var(--border-hairline);
+        background: var(--bg-elevated);
+      }
+
+      .wb-toolbar-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .wb-toolbar-sub {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .step-tabs {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border-bottom: 1px solid var(--border-hairline);
+        background: var(--border-hairline);
+        gap: 1px;
+      }
+
+      @media (max-width: 680px) {
+        .step-tabs {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .step-tab {
+        text-align: left;
+        padding: 10px 12px;
+        border: none;
+        background: var(--bg-surface);
+        color: var(--text-muted);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        transition:
+          background 0.12s ease,
+          color 0.12s ease;
+      }
+
+      .step-tab:hover {
+        background: var(--bg-hover);
+        color: var(--text);
+      }
+
+      .step-tab.active {
+        background: var(--bg-elevated);
+        color: var(--text);
+        box-shadow: inset 0 -2px 0 var(--accent);
+      }
+
+      .step-num {
+        font-size: 10px;
+        color: var(--text-dim);
+      }
+
+      .step-tab.active .step-num {
+        color: var(--accent-text);
+      }
+
+      .step-name {
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      .inspector-body {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        flex: 1;
+      }
+
+      .inspector-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .inspector-head h2 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--text);
+      }
+
+      .inspector-desc {
+        font-size: 12.5px;
+        color: var(--text-muted);
+        margin: 0;
+        max-width: 78ch;
+      }
+
+      .code-frame {
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--bg-code);
+        overflow: hidden;
+      }
+
+      .code-frame-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.03);
+        font-size: 11px;
+        color: #8c92a0;
+      }
+
+      .copy-mini {
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: transparent;
+        color: #c7ccd6;
+        font-size: 10px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+
+      .copy-mini:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      .code-frame pre {
+        margin: 0;
+        padding: 12px 14px;
+        font-size: 11.5px;
+        line-height: 1.55;
+        color: #e2e6ef;
+        overflow-x: auto;
+        white-space: pre;
+      }
+
+      .outcome-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--ok-border);
+        background: var(--ok-soft);
+        font-size: 12px;
+        color: var(--text);
+      }
+
+      .outcome-bar .tag {
+        flex-shrink: 0;
+      }
+
+      .footer-line {
+        margin-top: 16px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 11px;
+        color: var(--text-dim);
+        padding: 0 2px;
+      }
+      /* ==========================================================
+       VIEW 4: VERIFICATION LOOP & INFRASTRUCTURE AUDIT
+       ========================================================== */
+      .verify-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        padding: 20px 24px 28px;
+      }
+      .verify-block-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid var(--panel-border);
+        padding-bottom: 8px;
+      }
+      .verify-block-head h2 {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        letter-spacing: -0.01em;
+      }
+      .verify-block-head span {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+      .trigger-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      @media (max-width: 1100px) {
+        .trigger-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 680px) {
+        .trigger-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .trigger-card {
+        background: var(--lane-fill);
+        border: 1px solid var(--panel-border);
+        border-radius: 10px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .trigger-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .trigger-step {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--frontend-stroke);
+      }
+      .trigger-card h3 {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+        margin: 0;
+      }
+      .trigger-card p {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--text-muted);
+        margin: 0;
+      }
+      .trigger-proof {
+        margin-top: auto;
+        padding-top: 8px;
+        border-top: 1px dashed var(--panel-border);
+        font-size: 11px;
+        color: var(--backend-stroke);
+        line-height: 1.45;
+      }
+      .audit-table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--panel-border);
+        border-radius: 10px;
+        background: var(--lane-fill);
+      }
+      .audit-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        text-align: left;
+      }
+      .audit-table th {
+        padding: 10px 14px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+        border-bottom: 1px solid var(--panel-border);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .audit-table td {
+        padding: 12px 14px;
+        vertical-align: top;
+        border-bottom: 1px solid var(--panel-border);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      .audit-table tr:last-child td {
+        border-bottom: none;
+      }
+      .audit-table code {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        color: var(--frontend-stroke);
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        white-space: nowrap;
+      }
+      .status-pill.strong {
+        background: var(--backend-fill);
+        border: 1px solid var(--backend-stroke);
+        color: var(--backend-stroke);
+      }
+      .status-pill.core {
+        background: var(--frontend-fill);
+        border: 1px solid var(--frontend-stroke);
+        color: var(--frontend-stroke);
+      }
+      .status-pill.skeleton {
+        background: var(--cloud-fill);
+        border: 1px solid var(--cloud-stroke);
+        color: var(--cloud-stroke);
+      }
+      .status-pill.contract {
+        background: var(--security-fill);
+        border: 1px solid var(--security-stroke);
+        color: var(--security-stroke);
+      }
+      .audit-muted {
+        color: var(--text-muted);
+        font-size: 11.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="app-bar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+            <path
+              d="M2.5 4.5L8 1.5L13.5 4.5V11.5L8 14.5L2.5 11.5V4.5Z"
+              stroke="currentColor"
+              stroke-width="1.4"
+            />
+            <path
+              d="M8 1.5V14.5M2.5 4.5L13.5 11.5"
+              stroke="currentColor"
+              stroke-width="1.2"
+              opacity="0.55"
+            />
+          </svg>
+        </div>
+        <span class="brand-title">Migration Factory</span>
+        <span class="brand-sep">/</span>
+        <span class="brand-sub">System Architecture, Data Flow &amp; Role Perspectives</span>
+      </div>
+
+      <nav class="seg-nav" role="tablist" aria-label="Primary views">
+        <button class="seg-btn active" role="tab" aria-selected="true" data-tab="arch">
+          <span>Architecture</span>
+          <span class="kbd mono">1</span>
+        </button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="flow">
+          <span>Data Flow</span>
+          <span class="kbd mono">2</span>
+        </button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="roles">
+          <span>Role Perspectives</span>
+          <span class="kbd mono">3</span>
+        </button>
+        <button class="seg-btn" role="tab" aria-selected="false" data-tab="verify">
+          <span>Verification Loop</span>
+          <span class="kbd mono">4</span>
+        </button>
+      </nav>
+
+      <div class="bar-actions">
+        <button class="icon-btn" id="btn-theme" type="button" aria-label="Toggle color theme">
+          <svg
+            id="theme-svg"
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          ></svg>
+          <span id="theme-label">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="shell">
+      <!-- ============================================================
+         VIEW 1: ARCHITECTURE
+         ============================================================ -->
+      <section class="view-panel active" id="panel-arch" role="tabpanel">
+        <div class="sheet">
+          <div class="sheet-bar">
+            <div class="sheet-heading">
+              <h1>System Architecture — Monorepo 4 Layers + Dual Isolated AgentCore Runtimes</h1>
+              <p>
+                Local workstation executes SSO portal autofill and IDE coding; ECS control plane
+                owns the ledger and read-only MCP; two isolated ARM64 MicroVMs handle cloud PR
+                review and 78-repo indexing.
+              </p>
+            </div>
+            <div class="bar-actions">
+              <button
+                class="icon-btn mono"
+                type="button"
+                onclick="exportSvg('svg-architecture', 'factory-architecture.svg')"
+              >
+                Export SVG
+              </button>
+              <button
+                class="icon-btn accent mono"
+                type="button"
+                onclick="exportPng('svg-architecture', 'factory-architecture.png')"
+              >
+                Export PNG 2x
+              </button>
+            </div>
+          </div>
+
+          <div class="diagram-canvas">
+            <svg
+              id="svg-architecture"
+              viewBox="0 0 1130 620"
+              role="img"
+              aria-label="Migration Factory — System Architecture (with AgentCore Runtime) — Local Execution + Shared Control Plane (ECS) + Dual Isolated AgentCore Runtimes (TS ARM64 MicroVM) (architecture diagram)"
+            >
+              <!-- Definitions -->
+              <defs>
+                <marker
+                  id="arrowhead"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+                </marker>
+                <marker
+                  id="arrowhead-emphasis"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+                </marker>
+                <marker
+                  id="arrowhead-security"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+                </marker>
+                <marker
+                  id="arrowhead-dashed"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+                </marker>
+                <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5" />
+                </pattern>
+              </defs>
+
+              <!-- Background Grid -->
+              <rect width="100%" height="100%" fill="url(#grid)" />
+
+              <!-- Boundaries (behind everything) -->
+              <rect
+                x="15"
+                y="50"
+                width="220"
+                height="502"
+                rx="12"
+                class="c-region"
+                stroke-width="1"
+              />
+              <text x="23" y="68" class="t-cloud" font-size="9" font-weight="600">
+                Developer Workstation (Local)
+              </text>
+
+              <rect
+                x="285"
+                y="50"
+                width="235"
+                height="502"
+                rx="12"
+                class="c-region"
+                stroke-width="1"
+              />
+              <text x="293" y="68" class="t-cloud" font-size="9" font-weight="600">
+                Factory Control Plane (ECS DEV)
+              </text>
+
+              <rect
+                x="570"
+                y="50"
+                width="245"
+                height="242"
+                rx="8"
+                class="c-security-group"
+                stroke-width="1"
+              />
+              <text x="578" y="68" class="t-security" font-size="9" font-weight="600">
+                AWS Bedrock AgentCore Runtime (Phase 1 · VPC MicroVM)
+              </text>
+
+              <rect
+                x="865"
+                y="50"
+                width="225"
+                height="502"
+                rx="12"
+                class="c-region"
+                stroke-width="1"
+              />
+              <text x="873" y="68" class="t-cloud" font-size="9" font-weight="600">
+                Enterprise Systems
+              </text>
+
+              <!-- Connection paths (before components for correct z-order) -->
+              <path
+                d="M 205 111 L 315 111"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#arrowhead-emphasis)"
+              />
+              <path
+                d="M 205 241 L 315 241"
+                class="a-security"
+                stroke-width="1.5"
+                marker-end="url(#arrowhead-security)"
+              />
+              <path
+                d="M 205 371 L 315 371"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#arrowhead-emphasis)"
+              />
+              <path
+                d="M 125 402 L 125 470"
+                class="a-default"
+                stroke-width="1.5"
+                marker-end="url(#arrowhead)"
+              />
+              <path
+                d="M 125 532 L 125 558 Q 125 566 133 566 L 969 566 Q 977 566 977.117634339535 558.0008649116194 L 977.5 532"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#arrowhead-emphasis)"
+              />
+              <path
+                d="M 490 111 L 600 111"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#arrowhead-emphasis)"
+              />
+              <path
+                d="M 692.5 142 L 692.1249847440043 166.00097638372245 Q 692 174 684 174 L 553 174 Q 545 174 545 182 L 545 233 Q 545 241 537 241 L 490 241"
+                class="a-security"
+                stroke-width="1.5"
+                marker-end="url(#arrowhead-security)"
+              />
+              <path
+                d="M 692.5 272 L 692.0404035251088 363.00010202845317 Q 692 371 684 371 L 490 371"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#arrowhead-emphasis)"
+              />
+              <path
+                d="M 977.5 80 L 977.0740708989492 33.9996570865212 Q 977 26 969 26 L 410 26 Q 402 26 402.0740708989493 33.9996570865212 L 402.5 80"
+                class="a-dashed"
+                stroke-width="1.5"
+                marker-end="url(#arrowhead-dashed)"
+              />
+              <path
+                d="M 895 111 L 848 111 Q 840 111 840 119 L 840 233 Q 840 241 832 241 L 785 241"
+                class="a-dashed"
+                stroke-width="1.5"
+                marker-end="url(#arrowhead-dashed)"
+              />
+              <path
+                d="M 977.5 337 L 977.0588219393073 397.00021625420686 Q 977 405 969 405 L 546 405 Q 538 405 538 397 L 538 393 Q 538 385 530.32 382.76 L 490 371"
+                class="a-dashed"
+                stroke-width="1.5"
+                marker-end="url(#arrowhead-dashed)"
+              />
+
+              <!-- Components -->
+              <rect x="45" y="80" width="160" height="62" rx="6" class="c-mask" />
+              <rect
+                x="45"
+                y="80"
+                width="160"
+                height="62"
+                rx="6"
+                class="c-frontend"
+                stroke-width="1.5"
+              />
+              <text
+                x="125"
+                y="109"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Web Console UI
+              </text>
+              <text x="125" y="125" class="t-muted" font-size="9" text-anchor="middle">
+                React 19 · 5 Workspaces
+              </text>
+
+              <rect x="45" y="210" width="160" height="62" rx="6" class="c-mask" />
+              <rect
+                x="45"
+                y="210"
+                width="160"
+                height="62"
+                rx="6"
+                class="c-frontend"
+                stroke-width="1.5"
+              />
+              <text
+                x="125"
+                y="239"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                IDE + AI Copilot
+              </text>
+              <text x="125" y="255" class="t-muted" font-size="9" text-anchor="middle">
+                VS Code / Cursor
+              </text>
+
+              <rect x="45" y="340" width="160" height="62" rx="6" class="c-mask" />
+              <rect
+                x="45"
+                y="340"
+                width="160"
+                height="62"
+                rx="6"
+                class="c-backend"
+                stroke-width="1.5"
+              />
+              <text
+                x="125"
+                y="369"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                factory CLI
+              </text>
+              <text x="125" y="385" class="t-muted" font-size="9" text-anchor="middle">
+                onboard · batch-pr · verify
+              </text>
+
+              <rect x="45" y="470" width="160" height="62" rx="6" class="c-mask" />
+              <rect
+                x="45"
+                y="470"
+                width="160"
+                height="62"
+                rx="6"
+                class="c-external"
+                stroke-width="1.5"
+              />
+              <text
+                x="125"
+                y="499"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Local Chrome SSO
+              </text>
+              <text x="125" y="515" class="t-muted" font-size="9" text-anchor="middle">
+                CDP / Zero-CDP Bookmarklet
+              </text>
+
+              <rect x="315" y="80" width="175" height="62" rx="6" class="c-mask" />
+              <rect
+                x="315"
+                y="80"
+                width="175"
+                height="62"
+                rx="6"
+                class="c-backend"
+                stroke-width="1.5"
+              />
+              <text
+                x="402.5"
+                y="109"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                factory-server
+              </text>
+              <text x="402.5" y="125" class="t-muted" font-size="9" text-anchor="middle">
+                Hono REST · Webhook Dispatcher
+              </text>
+
+              <rect x="315" y="210" width="175" height="62" rx="6" class="c-mask" />
+              <rect
+                x="315"
+                y="210"
+                width="175"
+                height="62"
+                rx="6"
+                class="c-security"
+                stroke-width="1.5"
+              />
+              <text
+                x="402.5"
+                y="239"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Read-Only MCP
+              </text>
+              <text x="402.5" y="255" class="t-muted" font-size="9" text-anchor="middle">
+                5 Tools · Streamable HTTP
+              </text>
+
+              <rect x="315" y="340" width="175" height="62" rx="6" class="c-mask" />
+              <rect
+                x="315"
+                y="340"
+                width="175"
+                height="62"
+                rx="6"
+                class="c-database"
+                stroke-width="1.5"
+              />
+              <text
+                x="402.5"
+                y="369"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Facts &amp; State Ledger
+              </text>
+              <text x="402.5" y="385" class="t-muted" font-size="9" text-anchor="middle">
+                CodeGraph · DB Locks · PRs
+              </text>
+
+              <rect x="315" y="470" width="175" height="62" rx="6" class="c-mask" />
+              <rect
+                x="315"
+                y="470"
+                width="175"
+                height="62"
+                rx="6"
+                class="c-cloud"
+                stroke-width="1.5"
+              />
+              <text
+                x="402.5"
+                y="499"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                @factory/agent-kit
+              </text>
+              <text x="402.5" y="515" class="t-muted" font-size="9" text-anchor="middle">
+                WP-00~04 · Scanner · Templates
+              </text>
+
+              <rect x="600" y="80" width="185" height="62" rx="6" class="c-mask" />
+              <rect
+                x="600"
+                y="80"
+                width="185"
+                height="62"
+                rx="6"
+                class="c-security"
+                stroke-width="1.5"
+              />
+              <text
+                x="692.5"
+                y="109"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                AgentCore: PR Reviewer
+              </text>
+              <text x="692.5" y="125" class="t-muted" font-size="9" text-anchor="middle">
+                Strands TS · Read-Only MCP
+              </text>
+
+              <rect x="600" y="210" width="185" height="62" rx="6" class="c-mask" />
+              <rect
+                x="600"
+                y="210"
+                width="185"
+                height="62"
+                rx="6"
+                class="c-cloud"
+                stroke-width="1.5"
+              />
+              <text
+                x="692.5"
+                y="239"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                AgentCore: KB Builder
+              </text>
+              <text x="692.5" y="255" class="t-muted" font-size="9" text-anchor="middle">
+                Scanner TS + OpenWiki
+              </text>
+
+              <rect x="895" y="80" width="165" height="62" rx="6" class="c-mask" />
+              <rect
+                x="895"
+                y="80"
+                width="165"
+                height="62"
+                rx="6"
+                class="c-external"
+                stroke-width="1.5"
+              />
+              <text
+                x="977.5"
+                y="109"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                GHE &amp; Harness
+              </text>
+              <text x="977.5" y="125" class="t-muted" font-size="9" text-anchor="middle">
+                Webhooks · PRs · CI/CD
+              </text>
+
+              <rect x="895" y="275" width="165" height="62" rx="6" class="c-mask" />
+              <rect
+                x="895"
+                y="275"
+                width="165"
+                height="62"
+                rx="6"
+                class="c-database"
+                stroke-width="1.5"
+              />
+              <text
+                x="977.5"
+                y="304"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Sybase &amp; MDA Logs
+              </text>
+              <text x="977.5" y="320" class="t-muted" font-size="9" text-anchor="middle">
+                Shared Tables · Runtime
+              </text>
+
+              <rect x="895" y="470" width="165" height="62" rx="6" class="c-mask" />
+              <rect
+                x="895"
+                y="470"
+                width="165"
+                height="62"
+                rx="6"
+                class="c-external"
+                stroke-width="1.5"
+              />
+              <text
+                x="977.5"
+                y="499"
+                class="t-primary"
+                font-size="11"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Enterprise Portals
+              </text>
+              <text x="977.5" y="515" class="t-muted" font-size="9" text-anchor="middle">
+                SailPoint · ServiceNow
+              </text>
+
+              <!-- Connection labels -->
+              <rect x="228.6" y="91" width="62.8" height="14" rx="3" class="c-mask" />
+              <text x="260" y="101" class="t-backend" font-size="8" text-anchor="middle">
+                REST / JSON
+              </text>
+              <rect x="223.8" y="221" width="72.4" height="14" rx="3" class="c-mask" />
+              <text x="260" y="231" class="t-security" font-size="8" text-anchor="middle">
+                MCP Read-Only
+              </text>
+              <rect x="223.8" y="351" width="72.4" height="14" rx="3" class="c-mask" />
+              <text x="260" y="361" class="t-backend" font-size="8" text-anchor="middle">
+                Sync Receipts
+              </text>
+              <rect x="134.2" y="428" width="67.6" height="14" rx="3" class="c-mask" />
+              <text x="168" y="438" class="t-muted" font-size="8" text-anchor="middle">
+                CDP Autofill
+              </text>
+              <rect
+                x="471.6"
+                y="536"
+                width="158.79999999999998"
+                height="14"
+                rx="3"
+                class="c-mask"
+              />
+              <text x="551" y="546" class="t-backend" font-size="8" text-anchor="middle">
+                1s SSO Form Fill (Human Submit)
+              </text>
+              <rect x="513.6" y="91" width="62.8" height="14" rx="3" class="c-mask" />
+              <text x="545" y="101" class="t-backend" font-size="8" text-anchor="middle">
+                Invoke (PR)
+              </text>
+              <rect x="508.8" y="154" width="72.4" height="14" rx="3" class="c-mask" />
+              <text x="545" y="164" class="t-security" font-size="8" text-anchor="middle">
+                Read-Only MCP
+              </text>
+              <rect x="569.2" y="350" width="91.6" height="14" rx="3" class="c-mask" />
+              <text x="615" y="360" class="t-backend" font-size="8" text-anchor="middle">
+                /api/ingest/facts
+              </text>
+              <rect x="631.7" y="-2" width="115.6" height="14" rx="3" class="c-mask" />
+              <text x="689.5" y="8" class="t-messagebus" font-size="8" text-anchor="middle">
+                Webhook (HMAC + Dedup)
+              </text>
+              <rect
+                x="813.4"
+                y="170"
+                width="53.199999999999996"
+                height="14"
+                rx="3"
+                class="c-mask"
+              />
+              <text x="840" y="180" class="t-messagebus" font-size="8" text-anchor="middle">
+                Git Clone
+              </text>
+              <rect x="719.2" y="385" width="91.6" height="14" rx="3" class="c-mask" />
+              <text x="765" y="395" class="t-messagebus" font-size="8" text-anchor="middle">
+                MDA Runtime Audit
+              </text>
+
+              <!-- Legend -->
+              <text x="40" y="591" class="t-primary" font-size="9" font-weight="600">Legend</text>
+              <rect
+                x="40"
+                y="596"
+                width="14"
+                height="9"
+                rx="2"
+                class="c-frontend"
+                stroke-width="1"
+              />
+              <text x="60" y="604" class="t-muted" font-size="8">Frontend</text>
+              <rect
+                x="138"
+                y="596"
+                width="14"
+                height="9"
+                rx="2"
+                class="c-backend"
+                stroke-width="1"
+              />
+              <text x="158" y="604" class="t-muted" font-size="8">Backend</text>
+              <rect
+                x="231"
+                y="596"
+                width="14"
+                height="9"
+                rx="2"
+                class="c-external"
+                stroke-width="1"
+              />
+              <text x="251" y="604" class="t-muted" font-size="8">External</text>
+              <rect
+                x="329"
+                y="596"
+                width="14"
+                height="9"
+                rx="2"
+                class="c-security"
+                stroke-width="1"
+              />
+              <text x="349" y="604" class="t-muted" font-size="8">Security</text>
+              <rect
+                x="427"
+                y="596"
+                width="14"
+                height="9"
+                rx="2"
+                class="c-database"
+                stroke-width="1"
+              />
+              <text x="447" y="604" class="t-muted" font-size="8">Database</text>
+              <rect x="525" y="596" width="14" height="9" rx="2" class="c-cloud" stroke-width="1" />
+              <text x="545" y="604" class="t-muted" font-size="8">Cloud</text>
+            </svg>
+          </div>
+
+          <div class="spec-grid">
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">Local Workstation</span>
+                <span class="tag mono">Local</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  <code>src/</code> React 19 console across 5 workspaces: Roadmap, CodeGraph,
+                  Onboarding, Batch PRs, Sign-Off.
+                </li>
+                <li>
+                  <code>packages/cli</code> runs GHE/Harness APIs, Chrome CDP / Zero-CDP Bookmarklet
+                  autofill, and local <code>verify</code>.
+                </li>
+                <li>
+                  IDE Copilot / Cursor reads cross-repo impact and rules via read-only
+                  <code>/mcp</code>.
+                </li>
+              </ul>
+            </div>
+
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">Shared Control Plane</span>
+                <span class="tag ok mono">ECS DEV</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  <code>packages/server</code> (Node 22 + Hono) serves REST state, static UI, and 5
+                  read-only MCP tools.
+                </li>
+                <li>
+                  Sole dispatcher (<code>agentcore.ts</code>): verifies GHE HMAC signatures,
+                  deduplicates deliveries, and invokes runtimes asynchronously.
+                </li>
+                <li>
+                  <code>POST /api/ingest/facts</code> atomically publishes SHA-256 verified
+                  CodeGraph snapshots.
+                </li>
+              </ul>
+            </div>
+
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">AgentCore Runtimes (Phase 1)</span>
+                <span class="tag accent mono">ARM64 TS</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  <code>factory-pr-reviewer</code>: Stage 1 deterministic blockers short-circuit
+                  LLM; Stage 2 uses allowlisted <code>READ_ONLY_MCP_TOOLS</code>.
+                </li>
+                <li>
+                  <code>factory-knowledge-builder</code>: reuses <code>packages/scanner</code>,
+                  posts facts bundle, and runs incremental OpenWiki refresh.
+                </li>
+                <li>
+                  Separate IAM roles and Cedar policies (<code>pr-reviewer.cedar</code>,
+                  <code>kb-builder.cedar</code>).
+                </li>
+              </ul>
+            </div>
+
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">Explicit Boundaries</span>
+                <span class="tag danger mono">Guardrails</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  Zero mutating MCP tools; allowlist rejects write tool names at client boundary.
+                </li>
+                <li>
+                  Portal SSO stays on developer laptop; autofill stops before submit for human
+                  verification.
+                </li>
+                <li>
+                  Anti-scope: no heavy DAG engine, no unattended cloud refactoring, no manual
+                  progress tracking.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+         VIEW 2: DATA FLOW
+         ============================================================ -->
+      <section class="view-panel" id="panel-flow" role="tabpanel">
+        <div class="sheet">
+          <div class="sheet-bar">
+            <div class="sheet-heading">
+              <h1>End-to-End Data Flow — Sources, Derivation, Shared Ledger &amp; Consumers</h1>
+              <p>
+                Four verified pipelines: static AST scanning, Sybase MDA runtime cross-checks,
+                deterministic Batch PR templates, and SSO onboarding receipt sync.
+              </p>
+            </div>
+            <div class="bar-actions">
+              <button
+                class="icon-btn mono"
+                type="button"
+                onclick="exportSvg('svg-dataflow', 'factory-dataflow.svg')"
+              >
+                Export SVG
+              </button>
+              <button
+                class="icon-btn accent mono"
+                type="button"
+                onclick="exportPng('svg-dataflow', 'factory-dataflow.png')"
+              >
+                Export PNG 2x
+              </button>
+            </div>
+          </div>
+
+          <div class="diagram-canvas">
+            <svg
+              id="svg-dataflow"
+              viewBox="0 0 1080 680"
+              role="img"
+              aria-label="Migration Factory — End-to-End Data Flow — How Static Code, Runtime MDA Logs, Recipes &amp; Onboarding Receipts Flow into Actionable Intelligence (data-flow diagram)"
+            >
+              <!-- Definitions -->
+              <defs>
+                <marker
+                  id="df-arrowhead"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+                </marker>
+                <marker
+                  id="df-arrowhead-emphasis"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+                </marker>
+                <marker
+                  id="df-arrowhead-security"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+                </marker>
+                <marker
+                  id="df-arrowhead-dashed"
+                  markerWidth="10"
+                  markerHeight="7"
+                  refX="9"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+                </marker>
+                <pattern id="df-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5" />
+                </pattern>
+              </defs>
+
+              <!-- Background Grid -->
+              <rect width="100%" height="100%" fill="url(#df-grid)" />
+
+              <!-- Data Stages -->
+              <rect
+                x="16"
+                y="46"
+                width="168"
+                height="560"
+                rx="10"
+                class="c-lane"
+                stroke-width="1"
+              />
+              <text
+                x="100"
+                y="68"
+                class="t-dim"
+                font-size="9"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                01 / 1. Raw Sources
+              </text>
+
+              <rect
+                x="231"
+                y="46"
+                width="168"
+                height="560"
+                rx="10"
+                class="c-lane"
+                stroke-width="1"
+              />
+              <text
+                x="315"
+                y="68"
+                class="t-dim"
+                font-size="9"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                02 / 2. Extract &amp; Derive
+              </text>
+
+              <rect
+                x="446"
+                y="46"
+                width="168"
+                height="560"
+                rx="10"
+                class="c-lane"
+                stroke-width="1"
+              />
+              <text
+                x="530"
+                y="68"
+                class="t-dim"
+                font-size="9"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                03 / 3. Shared Ledger
+              </text>
+
+              <rect
+                x="661"
+                y="46"
+                width="168"
+                height="560"
+                rx="10"
+                class="c-lane"
+                stroke-width="1"
+              />
+              <text
+                x="745"
+                y="68"
+                class="t-dim"
+                font-size="9"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                04 / 4. Consumers &amp; Actions
+              </text>
+
+              <!-- Flow paths -->
+              <path
+                d="M 162 157 L 248 157"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <path
+                d="M 382 157 L 466 157"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <path
+                d="M 162 271 L 253 271"
+                class="a-dashed"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-dashed)"
+              />
+              <path
+                d="M 377 271 L 466 271"
+                class="a-security"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-security)"
+              />
+              <path
+                d="M 162 385 L 253 385"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <path
+                d="M 377 385 L 466 385"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <path
+                d="M 162 499 L 253 499"
+                class="a-dashed"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-dashed)"
+              />
+              <path
+                d="M 377 499 L 681 499"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <path
+                d="M 594 157 L 678 157"
+                class="a-security"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-security)"
+              />
+              <path
+                d="M 594 271 L 681 271"
+                class="a-security"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-security)"
+              />
+              <path
+                d="M 594 385 L 681 385"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <path
+                d="M 745 470 L 637.5 470 L 637.5 414 L 530 414"
+                class="a-dashed"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-dashed)"
+              />
+
+              <!-- Nodes -->
+              <rect x="38" y="128" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="38"
+                y="128"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-external"
+                stroke-width="1.5"
+              />
+              <text
+                x="100"
+                y="149"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                78 Legacy Repos
+              </text>
+              <text x="100" y="165" class="t-muted" font-size="7" text-anchor="middle">
+                COBOL · SQL · JIL
+              </text>
+
+              <rect x="38" y="242" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="38"
+                y="242"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-database"
+                stroke-width="1.5"
+              />
+              <text
+                x="100"
+                y="263"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Sybase MDA
+              </text>
+              <text x="100" y="279" class="t-muted" font-size="7" text-anchor="middle">
+                Runtime Audit CSV
+              </text>
+
+              <rect x="38" y="356" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="38"
+                y="356"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-cloud"
+                stroke-width="1.5"
+              />
+              <text
+                x="100"
+                y="377"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                App Metadata
+              </text>
+              <text x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">
+                @factory/agent-kit
+              </text>
+
+              <rect x="38" y="470" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="38"
+                y="470"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-frontend"
+                stroke-width="1.5"
+              />
+              <text
+                x="100"
+                y="491"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Portal Recording
+              </text>
+              <text x="100" y="507" class="t-muted" font-size="7" text-anchor="middle">
+                1st App Demo Trace
+              </text>
+
+              <rect x="248" y="128" width="134" height="58" rx="6" class="c-mask" />
+              <rect
+                x="248"
+                y="128"
+                width="134"
+                height="58"
+                rx="6"
+                class="c-cloud"
+                stroke-width="1.5"
+              />
+              <text
+                x="315"
+                y="149"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                AgentCore KB Builder
+              </text>
+              <text x="315" y="165" class="t-muted" font-size="7" text-anchor="middle">
+                Scanner TS + OpenWiki
+              </text>
+
+              <rect x="253" y="242" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="253"
+                y="242"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-backend"
+                stroke-width="1.5"
+              />
+              <text
+                x="315"
+                y="263"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                MDA Ingestor
+              </text>
+              <text x="315" y="279" class="t-muted" font-size="7" text-anchor="middle">
+                Cross-Verify Locks
+              </text>
+
+              <rect x="253" y="356" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="253"
+                y="356"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-backend"
+                stroke-width="1.5"
+              />
+              <text
+                x="315"
+                y="377"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Batch PR Engine
+              </text>
+              <text x="315" y="393" class="t-muted" font-size="7" text-anchor="middle">
+                Template Dry-Run
+              </text>
+
+              <rect x="253" y="470" width="124" height="58" rx="6" class="c-mask" />
+              <rect
+                x="253"
+                y="470"
+                width="124"
+                height="58"
+                rx="6"
+                class="c-backend"
+                stroke-width="1.5"
+              />
+              <text
+                x="315"
+                y="491"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Param Deriver
+              </text>
+              <text x="315" y="507" class="t-muted" font-size="7" text-anchor="middle">
+                CDP / Bookmarklet
+              </text>
+
+              <rect x="466" y="128" width="128" height="58" rx="6" class="c-mask" />
+              <rect
+                x="466"
+                y="128"
+                width="128"
+                height="58"
+                rx="6"
+                class="c-database"
+                stroke-width="1.5"
+              />
+              <text
+                x="530"
+                y="149"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                CodeGraph DB
+              </text>
+              <text x="530" y="165" class="t-muted" font-size="7" text-anchor="middle">
+                Facts + OpenWiki
+              </text>
+
+              <rect x="466" y="242" width="128" height="58" rx="6" class="c-mask" />
+              <rect
+                x="466"
+                y="242"
+                width="128"
+                height="58"
+                rx="6"
+                class="c-security"
+                stroke-width="1.5"
+              />
+              <text
+                x="530"
+                y="263"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                DB Wave Locks
+              </text>
+              <text x="530" y="279" class="t-muted" font-size="7" text-anchor="middle">
+                Static × Runtime
+              </text>
+
+              <rect x="466" y="356" width="128" height="58" rx="6" class="c-mask" />
+              <rect
+                x="466"
+                y="356"
+                width="128"
+                height="58"
+                rx="6"
+                class="c-database"
+                stroke-width="1.5"
+              />
+              <text
+                x="530"
+                y="377"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Delivery State
+              </text>
+              <text x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">
+                PRs · Receipts · WP
+              </text>
+
+              <rect x="678" y="128" width="134" height="58" rx="6" class="c-mask" />
+              <rect
+                x="678"
+                y="128"
+                width="134"
+                height="58"
+                rx="6"
+                class="c-security"
+                stroke-width="1.5"
+              />
+              <text
+                x="745"
+                y="149"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                MCP + PR Reviewer
+              </text>
+              <text x="745" y="165" class="t-muted" font-size="7" text-anchor="middle">
+                IDE AI · Strands TS
+              </text>
+
+              <rect x="681" y="242" width="128" height="58" rx="6" class="c-mask" />
+              <rect
+                x="681"
+                y="242"
+                width="128"
+                height="58"
+                rx="6"
+                class="c-frontend"
+                stroke-width="1.5"
+              />
+              <text
+                x="745"
+                y="263"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Web Console
+              </text>
+              <text x="745" y="279" class="t-muted" font-size="7" text-anchor="middle">
+                Roadmap · Sign-Off
+              </text>
+
+              <rect x="681" y="356" width="128" height="58" rx="6" class="c-mask" />
+              <rect
+                x="681"
+                y="356"
+                width="128"
+                height="58"
+                rx="6"
+                class="c-external"
+                stroke-width="1.5"
+              />
+              <text
+                x="745"
+                y="377"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                GHE PRs &amp; CI
+              </text>
+              <text x="745" y="393" class="t-muted" font-size="7" text-anchor="middle">
+                Branch + Review
+              </text>
+
+              <rect x="681" y="470" width="128" height="58" rx="6" class="c-mask" />
+              <rect
+                x="681"
+                y="470"
+                width="128"
+                height="58"
+                rx="6"
+                class="c-external"
+                stroke-width="1.5"
+              />
+              <text
+                x="745"
+                y="491"
+                class="t-primary"
+                font-size="10"
+                font-weight="600"
+                text-anchor="middle"
+              >
+                Portal Tickets
+              </text>
+              <text x="745" y="507" class="t-muted" font-size="7" text-anchor="middle">
+                SailPoint · SNOW
+              </text>
+
+              <!-- Flow labels -->
+              <rect x="169.6" y="136" width="70.80000000000001" height="27" rx="4" class="c-mask" />
+              <text x="205" y="147" class="t-backend" font-size="8" text-anchor="middle">
+                source files
+              </text>
+              <text x="205" y="158" class="t-dim" font-size="7" text-anchor="middle">
+                read-only
+              </text>
+              <rect x="381.25" y="136" width="85.5" height="27" rx="4" class="c-mask" />
+              <text x="424" y="147" class="t-backend" font-size="8" text-anchor="middle">
+                facts bundle
+              </text>
+              <text x="424" y="158" class="t-dim" font-size="7" text-anchor="middle">
+                sha256 verified
+              </text>
+              <rect x="172.1" y="250" width="70.80000000000001" height="27" rx="4" class="c-mask" />
+              <text x="207.5" y="261" class="t-messagebus" font-size="8" text-anchor="middle">
+                runtime logs
+              </text>
+              <text x="207.5" y="272" class="t-dim" font-size="7" text-anchor="middle">
+                non-PII
+              </text>
+              <rect x="388.55" y="250" width="65.9" height="27" rx="4" class="c-mask" />
+              <text x="421.5" y="261" class="t-security" font-size="8" text-anchor="middle">
+                table locks
+              </text>
+              <text x="421.5" y="272" class="t-dim" font-size="7" text-anchor="middle">
+                dual-source
+              </text>
+              <rect
+                x="184.35"
+                y="364"
+                width="46.300000000000004"
+                height="16"
+                rx="4"
+                class="c-mask"
+              />
+              <text x="207.5" y="375" class="t-backend" font-size="8" text-anchor="middle">
+                recipes
+              </text>
+              <rect x="388.55" y="364" width="65.9" height="16" rx="4" class="c-mask" />
+              <text x="421.5" y="375" class="t-backend" font-size="8" text-anchor="middle">
+                PR metadata
+              </text>
+              <rect x="174.55" y="478" width="65.9" height="16" rx="4" class="c-mask" />
+              <text x="207.5" y="489" class="t-messagebus" font-size="8" text-anchor="middle">
+                form recipe
+              </text>
+              <rect x="493.6" y="478" width="70.80000000000001" height="27" rx="4" class="c-mask" />
+              <text x="529" y="489" class="t-backend" font-size="8" text-anchor="middle">
+                1s autofill
+              </text>
+              <text x="529" y="500" class="t-dim" font-size="7" text-anchor="middle">
+                human submit
+              </text>
+              <rect x="598.15" y="136" width="75.7" height="27" rx="4" class="c-mask" />
+              <text x="636" y="147" class="t-security" font-size="8" text-anchor="middle">
+                blast radius
+              </text>
+              <text x="636" y="158" class="t-dim" font-size="7" text-anchor="middle">
+                read-only MCP
+              </text>
+              <rect x="599.65" y="250" width="75.7" height="16" rx="4" class="c-mask" />
+              <text x="637.5" y="261" class="t-security" font-size="8" text-anchor="middle">
+                wave blockers
+              </text>
+              <rect x="597.2" y="364" width="80.60000000000001" height="27" rx="4" class="c-mask" />
+              <text x="637.5" y="375" class="t-backend" font-size="8" text-anchor="middle">
+                batch PRs
+              </text>
+              <text x="637.5" y="386" class="t-dim" font-size="7" text-anchor="middle">
+                no direct push
+              </text>
+              <rect x="594.75" y="421" width="85.5" height="16" rx="4" class="c-mask" />
+              <text x="637.5" y="432" class="t-messagebus" font-size="8" text-anchor="middle">
+                ticket receipts
+              </text>
+
+              <!-- Legend -->
+              <text x="214" y="624" class="t-primary" font-size="10" font-weight="600">Legend</text>
+              <path
+                d="M 214 644 L 248 644"
+                class="a-emphasis"
+                stroke-width="1.8"
+                marker-end="url(#df-arrowhead-emphasis)"
+              />
+              <text x="257" y="647" class="t-muted" font-size="8">primary data</text>
+              <path
+                d="M 340 644 L 374 644"
+                class="a-security"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-security)"
+              />
+              <text x="383" y="647" class="t-muted" font-size="8">policy / PII</text>
+              <path
+                d="M 480 644 L 514 644"
+                class="a-dashed"
+                stroke-width="1.4"
+                marker-end="url(#df-arrowhead-dashed)"
+              />
+              <text x="523" y="647" class="t-muted" font-size="8">async batch</text>
+              <rect
+                x="625"
+                y="636"
+                width="14"
+                height="9"
+                rx="2"
+                class="c-database"
+                stroke-width="1"
+              />
+              <text x="646" y="644" class="t-muted" font-size="8">data store</text>
+            </svg>
+          </div>
+
+          <div class="spec-grid cols-3">
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">Dual-Source Dependency Truth</span>
+                <span class="tag accent mono">Static x Runtime</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  <code>packages/scanner</code> parses NetCOBOL, SQL/DDL, and AutoSys JIL/cron with
+                  file spans and SHA-256 digests.
+                </li>
+                <li>
+                  DBA Sybase MDA runtime audit logs cross-check static edges to surface dynamic SQL
+                  blind spots.
+                </li>
+                <li>
+                  Published snapshots drive both <code>/codegraph</code> wave locks and read-only
+                  MCP impact queries.
+                </li>
+              </ul>
+            </div>
+
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">Onboarding Record &amp; Replay Loop</span>
+                <span class="tag ok mono">1s Autofill</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  First application records a live portal fill via <code>factory record</code> and
+                  parameterizes literals into template tokens.
+                </li>
+                <li>
+                  Applications 2 through 78 replay derived payloads in local SSO Chrome (CDP or
+                  Zero-CDP Bookmarklet).
+                </li>
+                <li>
+                  Submitted ticket numbers sync back idempotently via
+                  <code>clientOperationId</code>.
+                </li>
+              </ul>
+            </div>
+
+            <div class="spec-cell">
+              <div class="spec-kicker">
+                <span class="spec-title">Deterministic Batch PR &amp; Review</span>
+                <span class="tag warn mono">No Direct Push</span>
+              </div>
+              <ul class="spec-list">
+                <li>
+                  <code>@factory/agent-kit</code> recipes generate unified Dry-Run diffs for
+                  Harness, Dockerfile, Vault, and path rewrites.
+                </li>
+                <li>
+                  GHE PR webhooks trigger <code>factory-server</code> dispatch to
+                  <code>factory-pr-reviewer</code>.
+                </li>
+                <li>
+                  Structured review summaries persist in server state; independent human approval
+                  remains mandatory.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+         VIEW 3: ROLE PERSPECTIVES
+         ============================================================ -->
+      <section class="view-panel" id="panel-roles" role="tabpanel">
+        <div class="sheet">
+          <div class="workbench">
+            <aside class="wb-sidebar">
+              <div class="wb-section-label mono">Roles (4)</div>
+              <div class="role-list" id="role-list"></div>
+
+              <div class="wb-meta-block">
+                <div class="wb-meta-title mono">Operational Shift</div>
+                <div class="delta-row">
+                  <div class="delta-line before" id="role-before"></div>
+                  <div class="delta-line after" id="role-after"></div>
+                </div>
+              </div>
+
+              <div class="wb-meta-block">
+                <div class="wb-meta-title mono">Primary Workspaces</div>
+                <div class="ws-chips" id="role-workspaces"></div>
+              </div>
+
+              <div class="wb-meta-block">
+                <div class="wb-meta-title mono">Enforcement Boundaries</div>
+                <ul class="spec-list" id="role-guardrails"></ul>
+              </div>
+            </aside>
+
+            <div class="wb-main">
+              <div class="wb-toolbar">
+                <div>
+                  <div class="wb-toolbar-title" id="sim-role-heading"></div>
+                  <div class="wb-toolbar-sub" id="sim-role-sub"></div>
+                </div>
+                <div class="bar-actions">
+                  <button class="icon-btn mono" id="btn-prev-step" type="button">Prev</button>
+                  <button class="icon-btn accent mono" id="btn-next-step" type="button">
+                    Next Step
+                  </button>
+                </div>
+              </div>
+
+              <div class="step-tabs" id="step-tabs"></div>
+
+              <div class="inspector-body">
+                <div class="inspector-head">
+                  <h2 id="step-title"></h2>
+                  <span class="tag accent mono" id="step-channel"></span>
+                </div>
+                <p class="inspector-desc" id="step-desc"></p>
+
+                <div class="code-frame">
+                  <div class="code-frame-bar mono">
+                    <span id="step-terminal-label"></span>
+                    <button class="copy-mini mono" id="btn-copy-code" type="button">Copy</button>
+                  </div>
+                  <pre class="mono" id="step-terminal-code"></pre>
+                </div>
+
+                <div class="outcome-bar">
+                  <span class="tag ok mono" id="step-outcome-tag">VERIFIED</span>
+                  <span id="step-outcome-text"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+         VIEW 4: VERIFICATION LOOP & DETERMINISTIC INFRASTRUCTURE AUDIT
+         ============================================================ -->
+      <section class="view-panel" id="panel-verify" role="tabpanel">
+        <div class="sheet">
+          <div class="sheet-bar">
+            <div class="sheet-heading">
+              <h1>
+                Verification Loop — Inverse Trust Pyramid, Trigger Points &amp; Evidence Chain
+              </h1>
+              <p>
+                Remove the human diff-reading bottleneck by shifting quality upstream into
+                deterministic repository constraints, shared static rules, and automated runtime
+                parity proof — leaving humans a 30-second evidence sign-off.
+              </p>
+            </div>
+            <div class="bar-actions">
+              <button
+                class="icon-btn mono"
+                type="button"
+                onclick="exportSvg('svg-verify-loop', 'factory-verification-loop.svg')"
+              >
+                Export SVG
+              </button>
+              <button
+                class="icon-btn accent mono"
+                type="button"
+                onclick="exportPng('svg-verify-loop', 'factory-verification-loop.png')"
+              >
+                Export PNG 2x
+              </button>
+            </div>
+          </div>
+
+          <div class="canvas-wrap">
+            <svg
+              id="svg-verify-loop"
+              viewBox="0 0 1320 560"
+              width="100%"
+              role="img"
+              aria-label="Inverse Trust Pyramid and End-to-End Automated Verification Loop"
+            >
+              <defs>
+                <marker
+                  id="v-arrow"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--arrow)" />
+                </marker>
+                <marker
+                  id="v-arrow-ok"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--arrow-emphasis)" />
+                </marker>
+              </defs>
+
+              <!-- LEFT ZONE: INVERSE TRUST PYRAMID -->
+              <rect
+                x="20"
+                y="20"
+                width="420"
+                height="520"
+                rx="12"
+                fill="var(--lane-fill)"
+                stroke="var(--lane-stroke)"
+                stroke-dasharray="5 4"
+              />
+              <text
+                x="40"
+                y="48"
+                fill="var(--text)"
+                font-size="13"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Inverse Trust Pyramid (Engineering Effort)
+              </text>
+              <text
+                x="40"
+                y="66"
+                fill="var(--text-muted)"
+                font-size="11"
+                font-family="JetBrains Mono, monospace"
+              >
+                Heaviest investment at deterministic base · lightest at prose
+              </text>
+
+              <!-- Layer 4 (Top - Smallest) -->
+              <rect
+                x="105"
+                y="90"
+                width="250"
+                height="72"
+                rx="8"
+                fill="var(--external-fill)"
+                stroke="var(--external-stroke)"
+                stroke-width="1.3"
+              />
+              <text
+                x="230"
+                y="114"
+                text-anchor="middle"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Layer 4 · Prompts / Playbooks (10%)
+              </text>
+              <text
+                x="230"
+                y="132"
+                text-anchor="middle"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                factory-mode · 20 Principles · 21 Playbooks
+              </text>
+              <text
+                x="230"
+                y="149"
+                text-anchor="middle"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Subjective judgment only; lazy-loaded via REST/CLI
+              </text>
+
+              <!-- Layer 3 -->
+              <rect
+                x="75"
+                y="182"
+                width="310"
+                height="88"
+                rx="8"
+                fill="var(--database-fill)"
+                stroke="var(--database-stroke)"
+                stroke-width="1.4"
+              />
+              <text
+                x="230"
+                y="207"
+                text-anchor="middle"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Layer 3 · Runtime &amp; Equivalence Proof (20%)
+              </text>
+              <text
+                x="230"
+                y="226"
+                text-anchor="middle"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                WP-00 Dual-Run · runtime-verify.json · Verify Map
+              </text>
+              <text
+                x="230"
+                y="244"
+                text-anchor="middle"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Real fixture replay · diffClusters=0 · missing = BLOCKED
+              </text>
+              <text
+                x="230"
+                y="260"
+                text-anchor="middle"
+                fill="var(--database-stroke)"
+                font-size="10"
+                font-family="JetBrains Mono, monospace"
+              >
+                Replaces human diff-reading with observable proof
+              </text>
+
+              <!-- Layer 2 -->
+              <rect
+                x="48"
+                y="290"
+                width="364"
+                height="96"
+                rx="8"
+                fill="var(--backend-fill)"
+                stroke="var(--backend-stroke)"
+                stroke-width="1.5"
+              />
+              <text
+                x="230"
+                y="315"
+                text-anchor="middle"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Layer 2 · Shared Static Rules &amp; Guardrails (30%)
+              </text>
+              <text
+                x="230"
+                y="334"
+                text-anchor="middle"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                deterministicCheck.ts (CLI verify == Worker 1 Stage 1)
+              </text>
+              <text
+                x="230"
+                y="352"
+                text-anchor="middle"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                No HEALTHCHECK NONE · strip YAML comments · WP-04 provenance
+              </text>
+              <text
+                x="230"
+                y="369"
+                text-anchor="middle"
+                fill="var(--backend-stroke)"
+                font-size="10"
+                font-family="JetBrains Mono, monospace"
+              >
+                0 LLM tokens · remediation-guided errors · hard short-circuit
+              </text>
+
+              <!-- Layer 1 (Base - Largest) -->
+              <rect
+                x="32"
+                y="406"
+                width="396"
+                height="114"
+                rx="8"
+                fill="var(--frontend-fill)"
+                stroke="var(--frontend-stroke)"
+                stroke-width="1.7"
+              />
+              <text
+                x="230"
+                y="432"
+                text-anchor="middle"
+                fill="var(--text)"
+                font-size="12.5"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Layer 1 · Repo Architecture &amp; Codemods (40%)
+              </text>
+              <text
+                x="230"
+                y="452"
+                text-anchor="middle"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                architecture/boundaries.json · codemods/registry.json
+              </text>
+              <text
+                x="230"
+                y="471"
+                text-anchor="middle"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Golden pilot repos first · As-Is read-only boundaries · banned APIs
+              </text>
+              <text
+                x="230"
+                y="489"
+                text-anchor="middle"
+                fill="var(--frontend-stroke)"
+                font-size="10"
+                font-family="JetBrains Mono, monospace"
+              >
+                Deterministic batch-pr / AST codemods before any LLM edit
+              </text>
+              <text
+                x="230"
+                y="507"
+                text-anchor="middle"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Shortest path for agents == correct architecture
+              </text>
+
+              <!-- RIGHT ZONE: AUTOMATED PR & CRYSTALLIZATION LOOP -->
+              <rect
+                x="464"
+                y="20"
+                width="836"
+                height="520"
+                rx="12"
+                fill="var(--lane-fill)"
+                stroke="var(--lane-stroke)"
+                stroke-dasharray="5 4"
+              />
+              <text
+                x="486"
+                y="48"
+                fill="var(--text)"
+                font-size="13"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Automated Verification Loop &amp; Trigger Points (Zero-Trust PR Pipeline)
+              </text>
+              <text
+                x="486"
+                y="66"
+                fill="var(--text-muted)"
+                font-size="11"
+                font-family="JetBrains Mono, monospace"
+              >
+                Draft PR: Stage 1 only · Ready PR: Stage 1 → Stage 2 Runtime → Stage 3 Read-Only
+                Sentinel → 30s Human Merge
+              </text>
+
+              <!-- Node 1: Local Inner Loop -->
+              <rect
+                x="488"
+                y="96"
+                width="236"
+                height="104"
+                rx="8"
+                fill="var(--frontend-fill)"
+                stroke="var(--frontend-stroke)"
+                stroke-width="1.4"
+              />
+              <text
+                x="502"
+                y="118"
+                fill="var(--frontend-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                TRIGGER 1 · LOCAL INNER LOOP
+              </text>
+              <text
+                x="502"
+                y="136"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Copilot Squad / Blitzy
+              </text>
+              <text
+                x="502"
+                y="155"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                factory kit sync → batch-pr
+              </text>
+              <text
+                x="502"
+                y="172"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                commit (4 trailers) → verify
+              </text>
+              <text
+                x="502"
+                y="189"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Emits evidence-manifest.json (SHA-256)
+              </text>
+
+              <!-- Arrow 1 -> 2 -->
+              <line
+                x1="724"
+                y1="148"
+                x2="762"
+                y2="148"
+                stroke="var(--arrow-emphasis)"
+                stroke-width="1.6"
+                marker-end="url(#v-arrow-ok)"
+              />
+
+              <!-- Node 2: Stage 1 Deterministic PR Check -->
+              <rect
+                x="768"
+                y="96"
+                width="246"
+                height="104"
+                rx="8"
+                fill="var(--backend-fill)"
+                stroke="var(--backend-stroke)"
+                stroke-width="1.5"
+              />
+              <text
+                x="782"
+                y="118"
+                fill="var(--backend-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                TRIGGER 2 · DRAFT / PUSH (SEC)
+              </text>
+              <text
+                x="782"
+                y="136"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Stage 1 · Shared Deterministic Gate
+              </text>
+              <text
+                x="782"
+                y="155"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                WP-00..04 content + Guardrails
+              </text>
+              <text
+                x="782"
+                y="172"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                evidence_sha256 == headSha
+              </text>
+              <text
+                x="782"
+                y="189"
+                fill="var(--security-stroke)"
+                font-size="10"
+                font-family="JetBrains Mono, monospace"
+              >
+                BLOCKER ⇒ Short-circuit (0 LLM)
+              </text>
+
+              <!-- Arrow 2 -> 3 -->
+              <line
+                x1="1014"
+                y1="148"
+                x2="1044"
+                y2="148"
+                stroke="var(--arrow-emphasis)"
+                stroke-width="1.6"
+                marker-end="url(#v-arrow-ok)"
+              />
+
+              <!-- Node 3: Stage 2 Runtime Verify -->
+              <rect
+                x="1050"
+                y="96"
+                width="228"
+                height="104"
+                rx="8"
+                fill="var(--database-fill)"
+                stroke="var(--database-stroke)"
+                stroke-width="1.5"
+              />
+              <text
+                x="1064"
+                y="118"
+                fill="var(--database-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                TRIGGER 3 · PR READY (MIN)
+              </text>
+              <text
+                x="1064"
+                y="136"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Stage 2 · Runtime Parity Verify
+              </text>
+              <text
+                x="1064"
+                y="155"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                .factory/runtime-verify.json
+              </text>
+              <text
+                x="1064"
+                y="172"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                unexplainedDiffClusters == 0
+              </text>
+              <text
+                x="1064"
+                y="189"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                PASS / FAIL / BLOCKED (no silent pass)
+              </text>
+
+              <!-- Arrow 3 -> 4 (down) -->
+              <line
+                x1="1164"
+                y1="200"
+                x2="1164"
+                y2="244"
+                stroke="var(--arrow-emphasis)"
+                stroke-width="1.6"
+                marker-end="url(#v-arrow-ok)"
+              />
+
+              <!-- Node 4: Stage 3 Read-Only Agent Sentinel -->
+              <rect
+                x="920"
+                y="250"
+                width="358"
+                height="112"
+                rx="8"
+                fill="var(--cloud-fill)"
+                stroke="var(--cloud-stroke)"
+                stroke-width="1.4"
+              />
+              <text
+                x="936"
+                y="272"
+                fill="var(--cloud-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                STAGE 3 · WORKER 1 READ-ONLY SENTINEL
+              </text>
+              <text
+                x="936"
+                y="291"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                REST-First Context + Anti-Hallucination Filter
+              </text>
+              <text
+                x="936"
+                y="310"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                GET /api/graph/impact · /db-dependencies · /wiki · /playbooks
+              </text>
+              <text
+                x="936"
+                y="328"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                Drop findings with invalid file/line · Deterministic Veto
+              </text>
+              <text
+                x="936"
+                y="346"
+                fill="var(--security-stroke)"
+                font-size="10"
+                font-family="JetBrains Mono, monospace"
+              >
+                Model APPROVED can NEVER override HIGH / Runtime FAIL
+              </text>
+
+              <!-- Arrow 4 -> 5 (left) -->
+              <line
+                x1="920"
+                y1="306"
+                x2="862"
+                y2="306"
+                stroke="var(--arrow-emphasis)"
+                stroke-width="1.6"
+                marker-end="url(#v-arrow-ok)"
+              />
+
+              <!-- Node 5: 30s Human Review Packet -->
+              <rect
+                x="488"
+                y="250"
+                width="368"
+                height="112"
+                rx="8"
+                fill="var(--security-fill)"
+                stroke="var(--security-stroke)"
+                stroke-width="1.5"
+              />
+              <text
+                x="504"
+                y="272"
+                fill="var(--security-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                REGULATED GATE · NO AUTO-MERGE
+              </text>
+              <text
+                x="504"
+                y="291"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Independent Human Review (30-Sec Evidence Card)
+              </text>
+              <text
+                x="504"
+                y="310"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                1) Stage 1 PASS · 2) WP-00 / Runtime Diff=0
+              </text>
+              <text
+                x="504"
+                y="328"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                3) Blast Radius &amp; Sybase Lock · 4) Verified Findings
+              </text>
+              <text
+                x="504"
+                y="346"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Reviewer ≠ Author ≠ Triggering Agent (GHE native merge)
+              </text>
+
+              <!-- Arrow 5 -> 6 (down) -->
+              <line
+                x1="672"
+                y1="362"
+                x2="672"
+                y2="410"
+                stroke="var(--arrow)"
+                stroke-width="1.5"
+                marker-end="url(#v-arrow)"
+              />
+              <text
+                x="682"
+                y="392"
+                fill="var(--text-muted)"
+                font-size="10"
+                font-family="JetBrains Mono, monospace"
+              >
+                PR Merged / Red→Green
+              </text>
+
+              <!-- Node 6: Post-Merge Worker 2 -->
+              <rect
+                x="488"
+                y="416"
+                width="368"
+                height="102"
+                rx="8"
+                fill="var(--backend-fill)"
+                stroke="var(--backend-stroke)"
+                stroke-width="1.4"
+              />
+              <text
+                x="504"
+                y="438"
+                fill="var(--backend-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                TRIGGER 4 · POST-MERGE (WORKER 2)
+              </text>
+              <text
+                x="504"
+                y="457"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Knowledge Builder · Grounded Claims Refresh
+              </text>
+              <text
+                x="504"
+                y="476"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                POST /api/ingest/facts + POST /api/wiki/:appId
+              </text>
+              <text
+                x="504"
+                y="494"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Real filePath/lineStart/sha256 claims.json · PARTIAL_PUBLISHED safe
+              </text>
+
+              <!-- Arrow 6 -> 7 (right) -->
+              <line
+                x1="856"
+                y1="467"
+                x2="914"
+                y2="467"
+                stroke="var(--arrow)"
+                stroke-width="1.5"
+                marker-end="url(#v-arrow)"
+              />
+
+              <!-- Node 7: Crystallization Flywheel -->
+              <rect
+                x="920"
+                y="416"
+                width="358"
+                height="102"
+                rx="8"
+                fill="var(--messagebus-fill)"
+                stroke="var(--messagebus-stroke)"
+                stroke-width="1.4"
+              />
+              <text
+                x="936"
+                y="438"
+                fill="var(--messagebus-stroke)"
+                font-size="10"
+                font-weight="600"
+                font-family="JetBrains Mono, monospace"
+              >
+                FLYWHEEL · ENCODE LESSONS IN STRUCTURE
+              </text>
+              <text
+                x="936"
+                y="457"
+                fill="var(--text)"
+                font-size="12"
+                font-weight="600"
+                font-family="Inter, sans-serif"
+              >
+                Red → Green Rule Crystallization
+              </text>
+              <text
+                x="936"
+                y="476"
+                fill="var(--text-muted)"
+                font-size="10.5"
+                font-family="JetBrains Mono, monospace"
+              >
+                reflect-crystallize → PR to @factory/agent-kit
+              </text>
+              <text
+                x="936"
+                y="494"
+                fill="var(--text-faint)"
+                font-size="10"
+                font-family="Inter, sans-serif"
+              >
+                Promote repeat CR feedback into Layer 1/2 rules (not more prose)
+              </text>
+
+              <!-- Feedback arrow from Layer 1/2 to Stage 1 -->
+              <path
+                d="M 428 338 L 452 338 L 452 148 L 482 148"
+                fill="none"
+                stroke="var(--arrow-emphasis)"
+                stroke-width="1.4"
+                stroke-dasharray="4 3"
+                marker-end="url(#v-arrow-ok)"
+              />
+            </svg>
+          </div>
+
+          <div class="verify-sections">
+            <!-- SECTION B: TRIGGER POINTS & ANTI-FALSE-GREEN GUARANTEES -->
+            <div>
+              <div class="verify-block-head">
+                <h2>How Effectiveness Is Guaranteed — Anti-False-Green Controls per Trigger</h2>
+                <span class="mono"
+                  >Prove It Works · Deterministic Veto · Zero Self-Attestation</span
+                >
+              </div>
+              <div class="trigger-grid">
+                <div class="trigger-card">
+                  <div class="trigger-card-top">
+                    <span class="trigger-step mono">TRIGGER 01 · LOCAL</span>
+                    <span class="status-pill core mono">INNER LOOP</span>
+                  </div>
+                  <h3>Pre-PR Local Self-Check</h3>
+                  <p>
+                    Engineers run <code>factory batch-pr</code> for mechanical changes, commit with
+                    4 mandatory trailers, then seal
+                    <code>.factory/evidence-manifest.json</code> against final <code>HEAD</code>.
+                  </p>
+                  <div class="trigger-proof mono">
+                    ✓ <code>kit sync</code> refuses to overwrite unmanaged repo files without
+                    <code>--force</code><br />
+                    ✓ Fixed porcelain parser (no path truncation)
+                  </div>
+                </div>
+
+                <div class="trigger-card">
+                  <div class="trigger-card-top">
+                    <span class="trigger-step mono">TRIGGER 02 · PUSH / DRAFT</span>
+                    <span class="status-pill strong mono">STAGE 1 · 0 LLM</span>
+                  </div>
+                  <h3>Shared Deterministic Gate</h3>
+                  <p>
+                    Cloud Worker 1 runs the exact same <code>deterministicCheck.ts</code> code as
+                    local CLI. Blocks empty WP-00 baselines, <code>HEALTHCHECK NONE</code>,
+                    commented YAML spoofs, and unproven empty WP-04.
+                  </p>
+                  <div class="trigger-proof mono">
+                    ✓ Recomputes <code>evidence_sha256</code> &amp; verifies
+                    <code>gitCommit === headSha</code><br />
+                    ✓ Any BLOCKER short-circuits Stage 2/3
+                  </div>
+                </div>
+
+                <div class="trigger-card">
+                  <div class="trigger-card-top">
+                    <span class="trigger-step mono">TRIGGER 03 · PR READY</span>
+                    <span class="status-pill strong mono">STAGE 2 + 3</span>
+                  </div>
+                  <h3>Runtime Parity + Read-Only Sentinel</h3>
+                  <p>
+                    Validates <code>.factory/runtime-verify.json</code> (dual-run diff clusters ==
+                    0; missing fixture = <code>BLOCKED</code>), then runs REST-first semantic review
+                    with file/line anti-hallucination filter.
+                  </p>
+                  <div class="trigger-proof mono">
+                    ✓ Hard Deterministic Veto: model <code>APPROVED</code> cannot override HIGH /
+                    Runtime FAIL<br />
+                    ✓ Output: 30s Human Review Card
+                  </div>
+                </div>
+
+                <div class="trigger-card">
+                  <div class="trigger-card-top">
+                    <span class="trigger-step mono">TRIGGER 04 · POST-MERGE</span>
+                    <span class="status-pill core mono">FLYWHEEL</span>
+                  </div>
+                  <h3>Grounded Claims + Crystallization</h3>
+                  <p>
+                    Worker 2 publishes scanner facts + SHA-256 anchored
+                    <code>claims.json</code> (never keyword counting). Wiki failure returns
+                    <code>PARTIAL_PUBLISHED</code> without losing snapshotId.
+                  </p>
+                  <div class="trigger-proof mono">
+                    ✓ Repeat CR comments compile into <code>rules/</code> &amp;
+                    <code>codemods/</code> via PR<br />
+                    ✓ Next wave inherits hard guardrails
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION C: HONEST REPO AUDIT OF THE 4 NON-PSTACK ENGINEERING PILLARS -->
+            <div>
+              <div class="verify-block-head">
+                <h2>
+                  Repository Reality Audit — The 4 Engineering Pillars Outside pstack (30%–40% That
+                  Cut Rework)
+                </h2>
+                <span class="mono"
+                  >Verified against current workspace · Honest status &amp; remaining gaps</span
+                >
+              </div>
+              <div class="audit-table-wrap">
+                <table class="audit-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 22%">Pillar (Outside pstack)</th>
+                      <th style="width: 14%">Current Status</th>
+                      <th style="width: 34%">What Exists in This Repo Today</th>
+                      <th style="width: 30%">Remaining Gaps to Close in Pilot</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        <strong>1. Organic Repo Architecture Constraints</strong><br />
+                        <span class="audit-muted"
+                          >Directory isolation, banned APIs, golden path, AST codemods</span
+                        >
+                      </td>
+                      <td><span class="status-pill skeleton mono">SKELETON</span></td>
+                      <td>
+                        <code>packages/agent-kit/architecture/boundaries.json</code> (As-Is
+                        read-only paths, banned Solaris/Sybase APIs, golden pilot slots);
+                        <code>codemods/registry.json</code> + <code>factory batch-pr</code> (4
+                        deterministic templates/rewrites).
+                      </td>
+                      <td>
+                        No real NetCOBOL / Java golden pilot repo bound yet; needs cross-directory
+                        dependency forbidder and language-level AST codemods (e.g. Sybase → Oracle
+                        SQL).
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <strong>2. Hard CI &amp; Custom Lint / Static Rules</strong><br />
+                        <span class="audit-muted"
+                          >Deterministic checks, dependency graph gate, mandatory CI</span
+                        >
+                      </td>
+                      <td><span class="status-pill strong mono">PARTIAL-STRONG</span></td>
+                      <td>
+                        Shared engine
+                        <code>packages/agent-kit/engine/deterministicCheck.ts</code> used by both
+                        <code>factory verify</code> and Worker 1 Stage 1;
+                        <code>work-packages.json</code> + <code>guardrails.json</code>; repo-level
+                        <code>oxlint --deny-warnings</code> &amp; <code>tsc</code>.
+                      </td>
+                      <td>
+                        No <code>.github/workflows/</code> or Harness required status check wired to
+                        GHE branch protection yet; Stage 1 not yet diffing
+                        <code>packages/scanner</code> table delta between <code>base..head</code>.
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <strong>3. Outer-Loop Event Triggers &amp; Orchestration</strong><br />
+                        <span class="audit-muted"
+                          >Webhooks, cross-repo dispatch, cloud workers</span
+                        >
+                      </td>
+                      <td><span class="status-pill core mono">CORE IMPLEMENTED</span></td>
+                      <td>
+                        Signed GHE Webhooks (<code>POST /webhooks/ghe</code>,
+                        <code>/api/agentcore/webhook</code>), deduplicated dispatch (<code
+                          >POST /api/agentcore/dispatch</code
+                        >), and two isolated AgentCore Workers (<code>prReviewer.ts</code> +
+                        <code>kbBuilder.ts</code>).
+                      </td>
+                      <td>
+                        No Slack / Jira / Sentry event listeners yet; no scheduled wave queue
+                        orchestrator or automated cron to keep per-app
+                        <code>verify-map.md</code> fresh.
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <strong>4. Domain Fixtures &amp; Verifiability Design</strong><br />
+                        <span class="audit-muted"
+                          >Anonymized replay datasets, dual-run comparator, rollback</span
+                        >
+                      </td>
+                      <td><span class="status-pill contract mono">CONTRACT ONLY</span></td>
+                      <td>
+                        Strict schemas (<code>wp00-baseline.schema.json</code> requiring
+                        <code>parityPassed: true</code>,
+                        <code>evidence-manifest.schema.json</code>),
+                        <code>verifyRuntimeEvidenceContent</code> (<code>PASS/FAIL/BLOCKED</code>),
+                        and <code>create-app-verify-map.md</code>.
+                      </td>
+                      <td>
+                        <strong>Highest-leverage gap:</strong> no live anonymizing sampler, S3
+                        Object Lock fixture connector, NetCOBOL/Sybase/AutoSys dual-run comparator
+                        binary, or automated rollback drill yet.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer-line mono">
+        <span
+          >Migration Factory · docs/factory-visual-guide.html · Phase 1 AgentCore Runtime +
+          Verification Loop v3.0</span
+        >
+        <span>Keys: 1 Architecture · 2 Data Flow · 3 Role Perspectives · 4 Verification Loop</span>
+      </footer>
+    </main>
+
+    <script>
+      // ============================================================
+      // 1. THEME TOGGLE (Obsidian Dark / Porcelain Light)
+      // ============================================================
+      const themeBtn = document.getElementById('btn-theme');
+      const themeSvg = document.getElementById('theme-svg');
+      const themeLabel = document.getElementById('theme-label');
+
+      const SUN_PATH =
+        '<circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.4"/>' +
+        '<path d="M8 1.5V3M8 13V14.5M1.5 8H3M13 8H14.5M3.4 3.4L4.5 4.5M11.5 11.5L12.6 12.6M12.6 3.4L11.5 4.5M4.5 11.5L3.4 12.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>';
+      const MOON_PATH =
+        '<path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>';
+
+      function syncThemeUi(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        if (theme === 'dark') {
+          themeSvg.innerHTML = SUN_PATH;
+          themeLabel.textContent = 'Light';
+        } else {
+          themeSvg.innerHTML = MOON_PATH;
+          themeLabel.textContent = 'Dark';
+        }
+      }
+
+      syncThemeUi(document.documentElement.getAttribute('data-theme') || 'dark');
+
+      themeBtn.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme') || 'dark';
+        const next = current === 'dark' ? 'light' : 'dark';
+        syncThemeUi(next);
+        try {
+          localStorage.setItem('factory-guide-theme', next);
+        } catch (_) {}
+      });
+
+      // ============================================================
+      // 2. TAB SWITCHING
+      // ============================================================
+      const tabs = Array.from(document.querySelectorAll('.seg-btn'));
+      const panels = {
+        arch: document.getElementById('panel-arch'),
+        flow: document.getElementById('panel-flow'),
+        roles: document.getElementById('panel-roles'),
+        verify: document.getElementById('panel-verify'),
+      };
+
+      function activateTab(tabKey) {
+        tabs.forEach((t) => {
+          const isActive = t.dataset.tab === tabKey;
+          t.classList.toggle('active', isActive);
+          t.setAttribute('aria-selected', String(isActive));
+        });
+        Object.entries(panels).forEach(([k, el]) => {
+          el.classList.toggle('active', k === tabKey);
+        });
+      }
+
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => activateTab(tab.dataset.tab));
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.key === '1') activateTab('arch');
+        if (e.key === '2') activateTab('flow');
+        if (e.key === '3') activateTab('roles');
+        if (e.key === '4') activateTab('verify');
+      });
+
+      // ============================================================
+      // 3. SVG / PNG EXPORT
+      // ============================================================
+      function buildStandaloneSvgMarkup(svgId) {
+        const svg = document.getElementById(svgId);
+        const clone = svg.cloneNode(true);
+        const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+        const bg =
+          getComputedStyle(document.documentElement).getPropertyValue('--bg-surface').trim() ||
+          '#121418';
+        const styleText = Array.from(document.querySelectorAll('style'))
+          .map((s) => s.textContent)
+          .join('\n');
+        const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+        styleEl.textContent = styleText;
+        clone.insertBefore(styleEl, clone.firstChild);
+        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        clone.setAttribute('data-theme', theme);
+        clone.style.background = bg;
+        return new XMLSerializer().serializeToString(clone);
+      }
+
+      window.exportSvg = function (svgId, filename) {
+        const markup = buildStandaloneSvgMarkup(svgId);
+        const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      window.exportPng = function (svgId, filename) {
+        const svg = document.getElementById(svgId);
+        const vb = svg.viewBox.baseVal;
+        const scale = 2;
+        const markup = buildStandaloneSvgMarkup(svgId);
+        const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = vb.width * scale;
+          canvas.height = vb.height * scale;
+          const ctx = canvas.getContext('2d');
+          const bg =
+            getComputedStyle(document.documentElement).getPropertyValue('--bg-surface').trim() ||
+            '#121418';
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          canvas.toBlob((pngBlob) => {
+            const pngUrl = URL.createObjectURL(pngBlob);
+            const a = document.createElement('a');
+            a.href = pngUrl;
+            a.download = filename;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+          }, 'image/png');
+        };
+        img.src = url;
+      };
+
+      // ============================================================
+      // 4. ROLE PERSPECTIVES DATA (100% ENGLISH, REAL INTERFACES)
+      // ============================================================
+      const WORKSPACES = ['Roadmap', 'CodeGraph', 'Onboarding', 'Batch PRs', 'Sign-Off'];
+
+      const ROLES = [
+        {
+          id: 'engineer',
+          tag: 'DELIVERY',
+          name: 'Migration Engineer',
+          scope: 'Onboarding, IDE refactoring & PR verification',
+          before:
+            'Half-day manual form entry across 7 internal portals; blind edits on shared Sybase tables; hand-copying Dockerfile and Harness YAML.',
+          after:
+            '1-second local SSO autofill; live cross-repo blast radius via read-only MCP in IDE; mechanical diffs handled by Batch PRs.',
+          primaryWorkspaces: ['Onboarding', 'CodeGraph', 'Batch PRs'],
+          guardrails: [
+            'Portal autofill stops before submit; engineer visually verifies every field.',
+            'IDE MCP connection is strictly read-only across all 5 exposed tools.',
+            'AgentCore PR pre-review never replaces independent human approval.',
+          ],
+          steps: [
+            {
+              title: 'Run Cross-System Onboarding',
+              channel: 'factory CLI + Chrome CDP',
+              desc: "Executes GHE and Harness API provisioning automatically, then attaches to the engineer's authenticated local Chrome tab via CDP (or Zero-CDP Bookmarklet) to populate 20+ portal fields.",
+              terminalLabel: 'zsh — factory onboard APP-012',
+              code: `$ factory onboard APP-012 --channel all --portal sailpoint
+[derive]   Resolved 22 parameters for APP-012 (Wave W2, ECS As-Is)
+[ghe-api]  Branch protection & webhook configured -> custody/app-012
+[harness]  Service & pipeline skeleton created -> svc_app012_ecs
+[cdp:9222] Attached to local SSO tab: https://sailpoint.corp/request
+[autofill] Populated 22/22 fields in 0.8s (recipe: sailpoint-v2.json)
+[human]    Waiting for manual confirmation and Submit click...
+[receipt]  Captured REQ-2026-88412 -> POST /api/onboarding/receipts (201)`,
+              outcomeTag: 'RECEIPT SYNCED',
+              outcome:
+                'All derived onboarding parameters aligned; ticket ID and approval queue timestamp persisted to factory-server.',
+            },
+            {
+              title: 'Query Shared-Table Blast Radius in IDE',
+              channel: 'IDE Copilot -> /mcp (Read-Only)',
+              desc: 'Before editing a Sybase stored procedure, the IDE assistant queries factory-server over Streamable HTTP MCP to inspect cross-app readers, runtime MDA hits, and active DB wave locks.',
+              terminalLabel: 'MCP call — knowledge_graph_impact("NAV_VALUATION_DTL")',
+              code: `{
+  "node": "dbo.NAV_VALUATION_DTL",
+  "sharedByApps": ["APP-012 (WRITER)", "APP-014 (READER)", "APP-022 (READER)"],
+  "waveLock": {
+    "status": "BLOCKED_UNTIL_W3",
+    "reason": "Target Oracle table wave DB-Wave-3 not yet cut over"
+  },
+  "evidence": [
+    "APP-012/sql/sp_post_nav.sql:142 (sha256:9f3a81...c1)",
+    "sybase_mda_2026-11-28.csv (4,120 reads/day from APP-014)"
+  ]
+}`,
+              outcomeTag: 'RISK PREVENTED',
+              outcome:
+                'Cross-app readers and active DB wave lock surfaced inside the IDE before any breaking schema edit is committed.',
+            },
+            {
+              title: 'Verify Work Packages Locally',
+              channel: 'factory verify (WP-00 .. WP-04)',
+              desc: 'After pulling mechanical Batch PR scaffolding and applying business logic changes, the engineer runs the same @factory/agent-kit deterministic checks enforced in cloud Stage 1.',
+              terminalLabel: 'zsh — factory verify APP-012',
+              code: `$ factory verify APP-012 --wp WP-00,WP-01,WP-02,WP-03
+[WP-00] PASS  Baseline fingerprint matches S3 golden snapshot
+[WP-01] PASS  No hardcoded credentials or recording artifacts detected
+[WP-02] PASS  Dockerfile uses approved cgr.dev/chainguard base (UID 65532)
+[WP-03] PASS  .harness/pipeline.yaml matches org.factory_ecs_asis_v2 + Vault
+[exit]  0     4/4 Work Packages passed; ready to open PR`,
+              outcomeTag: 'LOCAL GREEN',
+              outcome:
+                'Zero drift between local verification and cloud AgentCore Stage 1 deterministic rules.',
+            },
+            {
+              title: 'Receive AgentCore Read-Only Pre-Review',
+              channel: 'GHE Webhook -> factory-server -> factory-pr-reviewer',
+              desc: 'On PR open/synchronize, factory-server validates the GHE HMAC signature, deduplicates the delivery, and dispatches factory-pr-reviewer. Stage 1 blockers short-circuit Bedrock; passing PRs run Stage 2 semantic review over read-only MCP.',
+              terminalLabel: 'POST /invocations -> factory-pr-reviewer (JSON response)',
+              code: `{
+  "jobId": "rev_APP-012_418_e4f5g6",
+  "verdict": "APPROVED",
+  "stage1Deterministic": { "passed": true, "agentKitVersion": "2.4.1" },
+  "stage2Semantic": {
+    "mcpToolsCalled": ["knowledge_graph_impact", "factory_db_dependencies", "agentkit_rules"],
+    "findings": []
+  },
+  "persistedBy": "factory-server (awaiting 1 independent human approval)"
+}`,
+              outcomeTag: 'READY FOR HUMAN REVIEW',
+              outcome:
+                'Structured review persisted in factory-server; independent peer reviewer merges with full cross-repo evidence.',
+            },
+          ],
+        },
+        {
+          id: 'dba',
+          tag: 'DATA LOCKS',
+          name: 'DBA / Data Architect',
+          scope: 'Dual-source Sybase verification & DB wave locks',
+          before:
+            'Manual grep across 78 repos and spreadsheet interviews; dynamic SQL and EOD batch jobs repeatedly missed during cutover windows.',
+          after:
+            'Static COBOL/SQL/JIL facts cross-checked against Sybase MDA runtime audit logs; shared-table locks block premature app cutovers.',
+          primaryWorkspaces: ['CodeGraph', 'Roadmap'],
+          guardrails: [
+            'Dual-source rule: static AST catches cold batch paths; MDA runtime catches dynamic SQL.',
+            'Zero customer PII ingested — only table identifiers, operations, and hit counts.',
+          ],
+          steps: [
+            {
+              title: 'Ingest Sybase MDA Runtime Audit',
+              channel: 'POST /api/ingest/mda',
+              desc: 'DBA uploads sanitized Sybase MDA runtime object-access observations to factory-server, which automatically reconciles runtime traffic against static scanner edges.',
+              terminalLabel: 'HTTP POST /api/ingest/mda',
+              code: `POST /api/ingest/mda HTTP/1.1
+Content-Type: application/json
+
+{
+  "observations": [
+    { "appId": "APP-014", "object": "dbo.NAV_VALUATION_DTL", "op": "SELECT", "hits": 115360 },
+    { "appId": "APP-022", "object": "dbo.NAV_VALUATION_DTL", "op": "SELECT", "hits": 8920 }
+  ]
+}
+
+200 OK
+{ "matchedStatic": 142, "runtimeOnlyGaps": 3, "staticOnlyCold": 7 }`,
+              outcomeTag: '3 GAPS DETECTED',
+              outcome:
+                'Three dynamic SQL dependencies invisible to static scanning surfaced immediately from production MDA telemetry.',
+            },
+            {
+              title: 'Inspect Line-Level Evidence in CodeGraph',
+              channel: 'Web Console — /codegraph + /api/facts/evidence',
+              desc: 'Selecting a shared table expands every upstream writer, downstream reader, and AutoSys JIL job with exact source file spans and SHA-256 checksums.',
+              terminalLabel: 'CodeGraph Edge Drilldown — dbo.NAV_VALUATION_DTL',
+              code: `Entity: dbo.NAV_VALUATION_DTL (Sybase ASE -> Oracle DB-Wave-3)
+├─ WRITER  APP-012  sql/sp_post_nav.sql:142       [STATIC + MDA]
+├─ READER  APP-014  cobol/nav_report.cob:884      [STATIC + MDA]
+├─ READER  APP-022  sql/dynamic_query.sql:51      [MDA RUNTIME GAP]
+└─ SCHED   APP-012  autosys/eod_nav.jil:18        [23:15 HKT EOD]`,
+              outcomeTag: 'EVIDENCE GROUNDED',
+              outcome:
+                'DBA and application owners resolve discrepancies against verifiable source lines rather than tribal knowledge.',
+            },
+            {
+              title: 'Enforce Shared-Table Wave Lock',
+              channel: 'Shared Ledger -> MCP factory_db_dependencies',
+              desc: 'Tables awaiting Oracle migration carry an active wave lock. Both Roadmap UI and IDE/AgentCore MCP queries automatically surface the cutover block.',
+              terminalLabel: 'MCP response — factory_db_dependencies("APP-012")',
+              code: `{
+  "appId": "APP-012",
+  "cutoverGate": "BLOCKED",
+  "blockingTables": [
+    {
+      "table": "dbo.NAV_VALUATION_DTL",
+      "requiredDataWave": "DB-Wave-3",
+      "dependentApps": ["APP-012", "APP-014", "APP-022"]
+    }
+  ]
+}`,
+              outcomeTag: 'LOCK ACTIVE',
+              outcome:
+                'Data-first cutover sequence enforced programmatically across Roadmap and PR review gates.',
+            },
+            {
+              title: 'Release Cutover Gate After Oracle Sync',
+              channel: 'Ledger Snapshot Update',
+              desc: 'Once DB-Wave-3 finishes dual-write validation, marking the data wave ready automatically clears the blocker across all dependent apps.',
+              terminalLabel: 'Ledger Event — DB-Wave-3 Cleared',
+              code: `[ledger]  DB-Wave-3 status -> READY (verified_by: z.chen)
+[roadmap] Unblocked 3 applications: APP-012, APP-014, APP-022
+[mcp]     pr_evidence_context refreshed -> cutoverGate: OPEN`,
+              outcomeTag: 'WAVE UNBLOCKED',
+              outcome:
+                'Application cutover queues synchronize automatically with real database readiness.',
+            },
+          ],
+        },
+        {
+          id: 'platform',
+          tag: 'FACTORY OPS',
+          name: 'Platform Lead / Operator',
+          scope: 'agent-kit governance, Batch PRs & KB indexing',
+          before:
+            'Chasing 15 teams for weekly status spreadsheets; outdated Confluence templates; repetitive scaffolding across 78 repos.',
+          after:
+            'Single SemVer @factory/agent-kit source; 1-time portal recording; deterministic Batch PR campaigns; telemetry-derived Roadmap.',
+          primaryWorkspaces: ['Batch PRs', 'Roadmap', 'Onboarding'],
+          guardrails: [
+            'Batch PRs strictly cover mechanical templates; zero business logic mutation.',
+            'Roadmap status is derived from PRs, receipts, and ledger snapshots — never manual checkboxes.',
+          ],
+          steps: [
+            {
+              title: 'Record Portal Recipe Once for 78 Apps',
+              channel: 'factory record <portal>',
+              desc: 'Platform operator performs one demonstration fill for the pilot app. CLI reverse-binds literal values into template variables and emits both CDP JSON and a Zero-CDP Bookmarklet.',
+              terminalLabel: 'zsh — factory record sailpoint --app APP-001',
+              code: `$ factory record sailpoint --app APP-001 --attach-cdp 9222
+[record]   Captured 22 DOM field interactions on sailpoint.corp
+[derive]   Reverse-bound 18 literals -> {{appId}}, {{costCenter}}, {{iamRole}}
+[emit]     packages/agent-kit/recipes/sailpoint-v2.json
+[fallback] Emitted Zero-CDP Bookmarklet for restricted workstations`,
+              outcomeTag: '77x REUSE READY',
+              outcome:
+                'Per-app onboarding effort drops from hours of manual entry to a 1-second autofill replay.',
+            },
+            {
+              title: 'Trigger Cloud Knowledge Builder on Merge',
+              channel: 'POST /api/agentcore/dispatch -> factory-knowledge-builder',
+              desc: 'On default-branch merge or manual dispatch, factory-knowledge-builder clones the pinned commit in an isolated ARM64 MicroVM, runs packages/scanner, and publishes a SHA-256 verified snapshot.',
+              terminalLabel: 'POST /invocations -> factory-knowledge-builder',
+              code: `{
+  "jobId": "kb_APP-012_e4f5g6h7",
+  "status": "PUBLISHED",
+  "snapshotId": "snap_20261130_004",
+  "factsStats": {
+    "filesScanned": 184,
+    "entities": 62,
+    "edges": 149,
+    "bundleSha256": "9f3a81e2...7d10"
+  },
+  "wikiStats": { "changedFiles": 4, "updatedPages": ["overview.md", "dependencies.md"] }
+}`,
+              outcomeTag: 'SNAPSHOT PUBLISHED',
+              outcome:
+                'All 78 repositories stay continuously indexed in one shared ledger without local multi-repo clones.',
+            },
+            {
+              title: 'Execute Dry-Run & Open Batch PRs',
+              channel: 'Web Console /batch-prs + factory batch-pr',
+              desc: 'Applies a versioned @factory/agent-kit recipe across a wave, previews unified diffs first, then opens isolated feature-branch PRs via Octokit.',
+              terminalLabel: 'zsh — factory batch-pr --recipe harness-pipeline-yaml --wave W2',
+              code: `$ factory batch-pr --recipe harness-pipeline-yaml --wave W2 --dry-run
+[dry-run] 18 target repos (16 clean additions, 2 updates, 0 conflicts)
++ templateRef: org.factory_ecs_asis_v2
++ vaultMount: secret/custody/{{appId}}/prod
++ wp00Gate: required
+
+$ factory batch-pr --recipe harness-pipeline-yaml --wave W2 --live
+[octokit] Opened 18 PRs on branch factory/harness-pipeline-yaml`,
+              outcomeTag: '18 PRS OPENED',
+              outcome:
+                'Consistent CI/CD, Dockerfile, and Vault scaffolding rolled out in minutes without touching default branches.',
+            },
+            {
+              title: 'Track Real Bottlenecks on Roadmap',
+              channel: 'Web Console — / (Roadmap)',
+              desc: 'Roadmap aggregates onboarding ticket latency, Batch PR merge rates, WP-00 sign-offs, and DB wave locks directly from system events.',
+              terminalLabel: 'Roadmap Derived Telemetry — Wave W2 (18 Apps)',
+              code: `Wave W2 · Derived from GHE + Receipts + Ledger
+├─ Onboarding Receipts : 16/18 approved (2 queued at CyberArk > 5d)
+├─ Batch PRs Merged    : 14/18 merged   (4 awaiting independent review)
+├─ WP-00 Baselines     : 15/18 signed   (3 sampling EOD batch snapshots)
+└─ Shared DB Locks     : 3 apps gated on DB-Wave-3`,
+              outcomeTag: 'LIVE TELEMETRY',
+              outcome:
+                'Bottlenecks surface automatically (CyberArk SLA & DB-Wave-3) with zero manual status reporting.',
+            },
+          ],
+        },
+        {
+          id: 'sme',
+          tag: 'COMPLIANCE',
+          name: 'SME & Release Approver',
+          scope: 'Business equivalence, WP-00 sign-off & audit trail',
+          before:
+            'Asked to sign off on thousands of lines of raw COBOL/SQL diffs; audit evidence assembled manually from emails and screenshots.',
+          after:
+            'Reviews grounded OpenWiki claims, WP-00 dual-run equivalence reports, and immutable artifact SHA-256 parity in one Sign-Off workspace.',
+          primaryWorkspaces: ['Sign-Off', 'CodeGraph', 'Roadmap'],
+          guardrails: [
+            'Separation of duties: PR approver cannot be the author or AgentCore initiator.',
+            'Golden samples remain in S3 Object Lock; ledger stores only URIs and SHA-256 hashes.',
+          ],
+          steps: [
+            {
+              title: 'Review Grounded OpenWiki Business Claims',
+              channel: 'Web Console — /codegraph (OpenWiki)',
+              desc: 'Instead of reading raw legacy COBOL line by line, the SME verifies aggregated business rules anchored directly to source line ranges and file hashes.',
+              terminalLabel: 'OpenWiki Claim — CLM-012-07',
+              code: `Claim #CLM-012-07 [VERIFIED]
+"EOD NAV valuation runs at 23:15 HKT, excludes non-trading calendar dates,
+ writes settled positions to NAV_VALUATION_DTL, and emits regulatory feed."
+└─ Anchor: APP-012/cobol/nav_calc.cbl#L210-L248 (sha256:4b8e...19)`,
+              outcomeTag: 'SOURCE ANCHORED',
+              outcome:
+                'Every business-level explanation traces back to exact source lines with hash verification.',
+            },
+            {
+              title: 'Inspect WP-00 Dual-Run Equivalence Report',
+              channel: 'Web Console — /signoff (WP-00 Baseline)',
+              desc: 'Compares legacy Golden Master output against cloud UAT output on identical anonymized inputs after deterministic noise filtering (timestamps, trace IDs).',
+              terminalLabel: 'WP-00 Dual-Run Diff Summary — APP-012',
+              code: `Golden Sample : s3://custody-golden-locked/app-012/2026-11-20.parquet
+Sample SHA256 : 8c41f9a2...e701 (S3 Object Lock: COMPLIANCE)
+Rows Compared : 148,920
+├─ Exact Match         : 148,908 (99.99%)
+├─ Deterministic Noise : 12 timestamp/traceId fields (filtered)
+└─ Business Mismatches : 0  [EQUIVALENCE PROVEN]`,
+              outcomeTag: '0 MISMATCHES',
+              outcome:
+                'Functional equivalence proven quantitatively before production cutover approval.',
+            },
+            {
+              title: 'Verify Same-Artifact Promotion & Peer Review',
+              channel: 'MCP pr_evidence_context("APP-012")',
+              desc: 'Confirms the exact container digest validated in UAT is promoted to PROD and that code changes passed independent non-author human review.',
+              terminalLabel: 'Evidence Check — Artifact & Review Parity',
+              code: `{
+  "appId": "APP-012",
+  "uatArtifactSha256": "sha256:7d2e99a0...4f12",
+  "prodArtifactSha256": "sha256:7d2e99a0...4f12",
+  "sameArtifactVerified": true,
+  "independentReview": { "author": "a.lin", "reviewer": "m.wang", "valid": true }
+}`,
+              outcomeTag: 'PARITY VERIFIED',
+              outcome:
+                'Satisfies regulated financial controls for immutable artifact promotion and four-eyes review.',
+            },
+            {
+              title: 'Record Immutable Sign-Off',
+              channel: 'Web Console — /signoff',
+              desc: 'Approver signs off once all Work Packages and dual-run checks pass, writing signer identity, timestamp, and evidence digests into the audit ledger.',
+              terminalLabel: 'Audit Ledger — Sign-Off Entry',
+              code: `[signoff]   APP-012 · WP-00 Baseline & Equivalence APPROVED
+signed_by : k.zhang (Custody SME Lead)
+timestamp : 2026-11-30T21:25:10+08:00
+evidence  : WP-00..WP-04 PASS | Dual-Run 0 diff | Artifact SHA-256 match
+cutover   : UNLOCKED FOR PRODUCTION WINDOW`,
+              outcomeTag: 'AUDIT COMPLETE',
+              outcome:
+                'Complete regulator-ready evidence bundle locked prior to production cutover.',
+            },
+          ],
+        },
+      ];
+
+      let activeRoleId = ROLES[0].id;
+      let activeStepIdx = 0;
+
+      const roleListEl = document.getElementById('role-list');
+      const roleBeforeEl = document.getElementById('role-before');
+      const roleAfterEl = document.getElementById('role-after');
+      const roleWorkspacesEl = document.getElementById('role-workspaces');
+      const roleGuardrailsEl = document.getElementById('role-guardrails');
+      const simRoleHeadingEl = document.getElementById('sim-role-heading');
+      const simRoleSubEl = document.getElementById('sim-role-sub');
+      const stepTabsEl = document.getElementById('step-tabs');
+      const stepTitleEl = document.getElementById('step-title');
+      const stepChannelEl = document.getElementById('step-channel');
+      const stepDescEl = document.getElementById('step-desc');
+      const stepTerminalLabelEl = document.getElementById('step-terminal-label');
+      const stepTerminalCodeEl = document.getElementById('step-terminal-code');
+      const stepOutcomeTagEl = document.getElementById('step-outcome-tag');
+      const stepOutcomeTextEl = document.getElementById('step-outcome-text');
+      const prevStepBtn = document.getElementById('btn-prev-step');
+      const nextStepBtn = document.getElementById('btn-next-step');
+      const copyCodeBtn = document.getElementById('btn-copy-code');
+
+      function renderRoleList() {
+        roleListEl.innerHTML = '';
+        ROLES.forEach((role) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'role-row' + (role.id === activeRoleId ? ' active' : '');
+          btn.innerHTML = `
+          <div class="role-row-top">
+            <span class="role-row-name">${role.name}</span>
+            <span class="tag mono">${role.tag}</span>
+          </div>
+          <span class="role-row-scope">${role.scope}</span>
+        `;
+          btn.addEventListener('click', () => {
+            activeRoleId = role.id;
+            activeStepIdx = 0;
+            renderRoleList();
+            renderActiveRole();
+          });
+          roleListEl.appendChild(btn);
+        });
+      }
+
+      function renderActiveRole() {
+        const role = ROLES.find((r) => r.id === activeRoleId) || ROLES[0];
+        roleBeforeEl.innerHTML = `<strong class="mono">Before</strong>${role.before}`;
+        roleAfterEl.innerHTML = `<strong class="mono">After</strong>${role.after}`;
+        simRoleHeadingEl.textContent = `${role.name} — End-to-End Walkthrough`;
+        simRoleSubEl.textContent = role.scope;
+
+        roleWorkspacesEl.innerHTML = '';
+        WORKSPACES.forEach((ws) => {
+          const chip = document.createElement('span');
+          const isPrimary = role.primaryWorkspaces.includes(ws);
+          chip.className = 'ws-chip mono' + (isPrimary ? ' primary' : '');
+          chip.textContent = ws;
+          roleWorkspacesEl.appendChild(chip);
+        });
+
+        roleGuardrailsEl.innerHTML = role.guardrails.map((g) => `<li>${g}</li>`).join('');
+        renderStepTabs(role);
+        renderStepDetail(role);
+      }
+
+      function renderStepTabs(role) {
+        stepTabsEl.innerHTML = '';
+        role.steps.forEach((step, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'step-tab' + (idx === activeStepIdx ? ' active' : '');
+          btn.innerHTML = `
+          <span class="step-num mono">0${idx + 1}</span>
+          <span class="step-name">${step.title}</span>
+        `;
+          btn.addEventListener('click', () => {
+            activeStepIdx = idx;
+            renderStepTabs(role);
+            renderStepDetail(role);
+          });
+          stepTabsEl.appendChild(btn);
+        });
+      }
+
+      function renderStepDetail(role) {
+        const step = role.steps[activeStepIdx] || role.steps[0];
+        stepTitleEl.textContent = `0${activeStepIdx + 1} / ${step.title}`;
+        stepChannelEl.textContent = step.channel;
+        stepDescEl.textContent = step.desc;
+        stepTerminalLabelEl.textContent = step.terminalLabel;
+        stepTerminalCodeEl.textContent = step.code;
+        stepOutcomeTagEl.textContent = step.outcomeTag;
+        stepOutcomeTextEl.textContent = step.outcome;
+        prevStepBtn.disabled = activeStepIdx === 0;
+        nextStepBtn.textContent = activeStepIdx === role.steps.length - 1 ? 'Restart' : 'Next Step';
+      }
+
+      prevStepBtn.addEventListener('click', () => {
+        const role = ROLES.find((r) => r.id === activeRoleId) || ROLES[0];
+        activeStepIdx = Math.max(0, activeStepIdx - 1);
+        renderStepTabs(role);
+        renderStepDetail(role);
+      });
+
+      nextStepBtn.addEventListener('click', () => {
+        const role = ROLES.find((r) => r.id === activeRoleId) || ROLES[0];
+        activeStepIdx = (activeStepIdx + 1) % role.steps.length;
+        renderStepTabs(role);
+        renderStepDetail(role);
+      });
+
+      copyCodeBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(stepTerminalCodeEl.textContent || '');
+          copyCodeBtn.textContent = 'Copied';
+          setTimeout(() => {
+            copyCodeBtn.textContent = 'Copy';
+          }, 1200);
+        } catch (_) {}
+      });
+
+      renderRoleList();
+      renderActiveRole();
+    </script>
+  </body>
+</html>
