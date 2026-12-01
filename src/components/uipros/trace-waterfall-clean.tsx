@@ -1,6 +1,15 @@
-"use client";
+'use client';
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
 /*
  * Trace Waterfall – where the time and the money of an agent run go, in a single self-contained file.
@@ -16,8 +25,8 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
  * Narrow containers stack the name above its bar. The styles are injected below, so no extra files are needed.
  */
 
-export type TraceSpanKind = "agent" | "subagent" | "llm" | "tool";
-export type TraceSpanStatus = "running" | "done" | "failed";
+export type TraceSpanKind = 'agent' | 'subagent' | 'llm' | 'tool';
+export type TraceSpanStatus = 'running' | 'done' | 'failed';
 
 export type TraceSpan = {
   id: string;
@@ -72,40 +81,68 @@ export type TraceWaterfallProps = {
 
 /* ---------- Helpers ---------- */
 
-const KIND: Record<TraceSpanKind, string> = { agent: "Agent run", subagent: "Sub-agent", llm: "LLM call", tool: "Tool call" };
-const STATUS: Record<TraceSpanStatus, string> = { running: "Running", done: "Done", failed: "Failed" };
+const KIND: Record<TraceSpanKind, string> = {
+  agent: 'Agent run',
+  subagent: 'Sub-agent',
+  llm: 'LLM call',
+  tool: 'Tool call',
+};
+const STATUS: Record<TraceSpanStatus, string> = {
+  running: 'Running',
+  done: 'Done',
+  failed: 'Failed',
+};
 const SEC = 1000;
 /** Ranges the axis snaps to, and the steps between its ticks */
-const RANGES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200].map((s) => s * SEC);
+const RANGES = [
+  5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200,
+].map((s) => s * SEC);
 const STEPS = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600].map((s) => s * SEC);
 /** Motion: the axis rescale, rows that leave, and the beat between rows that come or go together */
 const RESCALE = 720;
 const EXIT = 280;
 const STAGGER = 36;
 
-const dollars = (n: number) => (n === 0 ? "$0" : n < 0.001 ? "<$0.001" : n < 0.01 ? `$${n.toFixed(3)}` : n < 10 ? `$${n.toFixed(2)}` : `$${Math.round(n).toLocaleString("en-US")}`);
+const dollars = (n: number) =>
+  n === 0
+    ? '$0'
+    : n < 0.001
+      ? '<$0.001'
+      : n < 0.01
+        ? `$${n.toFixed(3)}`
+        : n < 10
+          ? `$${n.toFixed(2)}`
+          : `$${Math.round(n).toLocaleString('en-US')}`;
 const took = (ms: number) => {
   if (ms < SEC) return `${Math.max(0, Math.round(ms))}ms`;
   if (ms < 10 * SEC) return `${(ms / SEC).toFixed(1)}s`;
   const s = Math.round(ms / SEC);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
   // Long runs: hours, then days – never "195m 03s"
   const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+  return h < 24 ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 };
 const tickLabel = (v: number) => {
   const s = Math.round(v / SEC);
   if (s < 60) return `${s}s`;
-  if (s >= 3600) return s % 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${s / 3600}h`;
+  if (s >= 3600)
+    return s % 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${s / 3600}h`;
   return s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s / 60}m`;
 };
 const tokens = (n: number) =>
-  n < 1000 ? String(Math.round(n)) : n < 100_000 ? `${(n / 1000).toFixed(1)}k` : n < 999_500 ? `${Math.round(n / 1000)}k` : `${(n / 1_000_000).toFixed(1)}M`;
-const count = (n: number) => n.toLocaleString("en-US");
+  n < 1000
+    ? String(Math.round(n))
+    : n < 100_000
+      ? `${(n / 1000).toFixed(1)}k`
+      : n < 999_500
+        ? `${Math.round(n / 1000)}k`
+        : `${(n / 1_000_000).toFixed(1)}M`;
+const count = (n: number) => n.toLocaleString('en-US');
 const walk = (s: TraceSpan): TraceSpan[] => [s, ...(s.children ?? []).flatMap(walk)];
-const costOf = (s: TraceSpan): number => (s.cost ?? 0) + (s.children ?? []).reduce((sum, c) => sum + costOf(c), 0);
+const costOf = (s: TraceSpan): number =>
+  (s.cost ?? 0) + (s.children ?? []).reduce((sum, c) => sum + costOf(c), 0);
 const tokensOf = (s: TraceSpan): [number, number] =>
   (s.children ?? []).reduce<[number, number]>(
     (sum, c) => {
@@ -114,7 +151,8 @@ const tokensOf = (s: TraceSpan): [number, number] =>
     },
     [s.tokensIn ?? 0, s.tokensOut ?? 0],
   );
-const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 
 type Row = { span: TraceSpan; depth: number; parentId?: string; hidden: boolean; leaving?: number };
@@ -123,32 +161,77 @@ type Row = { span: TraceSpan; depth: number; parentId?: string; hidden: boolean;
 
 const Spark = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-    <path d="M7 1.2c.4 2.9 1.9 4.4 4.8 4.8-2.9.4-4.4 1.9-4.8 4.8C6.6 7.9 5.1 6.4 2.2 6 5.1 5.6 6.6 4.1 7 1.2Z" fill="currentColor" />
+    <path
+      d="M7 1.2c.4 2.9 1.9 4.4 4.8 4.8-2.9.4-4.4 1.9-4.8 4.8C6.6 7.9 5.1 6.4 2.2 6 5.1 5.6 6.6 4.1 7 1.2Z"
+      fill="currentColor"
+    />
     <circle cx="11.6" cy="11.4" r="1.1" fill="currentColor" opacity="0.55" />
   </svg>
 );
 /* Chevron, warning and cancel: Hugeicons Free (MIT, © Hugeicons, hugeicons.com); the loader is a plain arc */
 const Chevron = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+    <path
+      d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
   </svg>
 );
 const Warning = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M13.9248 21H10.0752C5.44476 21 3.12955 21 2.27636 19.4939C1.42317 17.9879 2.60736 15.9914 4.97574 11.9985L6.90057 8.75333C9.17559 4.91778 10.3131 3 12 3C13.6869 3 14.8244 4.91777 17.0994 8.75332L19.0243 11.9985C21.3926 15.9914 22.5768 17.9879 21.7236 19.4939C20.8704 21 18.5552 21 13.9248 21Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-    <path d="M12 9V13" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" />
-    <path d="M12 16.8V17" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.6" />
+    <path
+      d="M13.9248 21H10.0752C5.44476 21 3.12955 21 2.27636 19.4939C1.42317 17.9879 2.60736 15.9914 4.97574 11.9985L6.90057 8.75333C9.17559 4.91778 10.3131 3 12 3C13.6869 3 14.8244 4.91777 17.0994 8.75332L19.0243 11.9985C21.3926 15.9914 22.5768 17.9879 21.7236 19.4939C20.8704 21 18.5552 21 13.9248 21Z"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+    />
+    <path
+      d="M12 9V13"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2.2"
+    />
+    <path
+      d="M12 16.8V17"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2.6"
+    />
   </svg>
 );
 const Spinner = () => (
-  <svg className="ui-twc__spin" width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <svg
+    className="ui-twc__spin"
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+  >
     <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
-    <path d="M12 3.5A8.5 8.5 0 0 1 20.5 12" stroke="currentColor" strokeLinecap="round" strokeWidth="2.5" />
+    <path
+      d="M12 3.5A8.5 8.5 0 0 1 20.5 12"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeWidth="2.5"
+    />
   </svg>
 );
 const Cancel = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M19 5L5 19M5 5L19 19" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+    <path
+      d="M19 5L5 19M5 5L19 19"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
   </svg>
 );
 
@@ -181,26 +264,72 @@ type RowProps = {
 };
 
 /** A child's mark on its parent's bar – memoized too: a live root holds one for every span below it */
-const Mark = memo(function Mark({ kind, status, start, dur }: { kind: TraceSpanKind; status: TraceSpanStatus; start: number; dur: number }) {
-  return <span className="ui-twc__mark" data-kind={kind} data-status={status} style={{ "--s": start, "--d": dur } as CSSProperties} aria-hidden="true" />;
+const Mark = memo(function Mark({
+  kind,
+  status,
+  start,
+  dur,
+}: {
+  kind: TraceSpanKind;
+  status: TraceSpanStatus;
+  start: number;
+  dur: number;
+}) {
+  return (
+    <span
+      className="ui-twc__mark"
+      data-kind={kind}
+      data-status={status}
+      style={{ '--s': start, '--d': dur } as CSSProperties}
+      aria-hidden="true"
+    />
+  );
 });
 
-const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDelay, folded: isFolded, open, focusable, slowest: isSlowest, now, range, trackW, delay, formatCost, on }: RowProps) {
+const SpanRow = memo(function SpanRow({
+  span: s,
+  depth,
+  hidden,
+  leaving: leaveDelay,
+  folded: isFolded,
+  open,
+  focusable,
+  slowest: isSlowest,
+  now,
+  range,
+  trackW,
+  delay,
+  formatCost,
+  on,
+}: RowProps) {
   const kids = s.children ?? [];
   const leaving = leaveDelay !== undefined;
-  const endOf = (x: TraceSpan) => x.end ?? (x.status === "running" ? Math.max(now ?? x.start, x.start) : x.start);
+  const endOf = (x: TraceSpan) =>
+    x.end ?? (x.status === 'running' ? Math.max(now ?? x.start, x.start) : x.start);
   const durOf = (x: TraceSpan) => Math.max(0, endOf(x) - x.start);
   const dur = durOf(s);
   const cost = kids.length ? costOf(s) : s.cost;
-  const showCost = cost !== undefined && cost > 0 && (s.kind !== "tool" || s.cost !== undefined);
-  const label = `${took(dur)}${showCost ? ` · ${formatCost(cost!)}` : ""}`;
+  const showCost = cost !== undefined && cost > 0 && (s.kind !== 'tool' || s.cost !== undefined);
+  const label = `${took(dur)}${showCost ? ` · ${formatCost(cost!)}` : ''}`;
   // Where the duration goes: after the bar, inside its end, or before it – whichever fits the track
   const px = (v: number) => (v / range) * trackW;
   const need = label.length * 6.4 + (isSlowest ? 58 : 0) + 8;
-  const side = !trackW || px(s.start + dur) + 6 + need <= trackW ? "after" : px(dur) >= need + 10 ? "inside" : px(s.start) >= need + 6 ? "before" : "inside";
+  const side =
+    !trackW || px(s.start + dur) + 6 + need <= trackW
+      ? 'after'
+      : px(dur) >= need + 10
+        ? 'inside'
+        : px(s.start) >= need + 6
+          ? 'before'
+          : 'inside';
   const hiddenCount = isFolded ? walk(s).length - 1 : 0;
-  const marks = isFolded || kids.length ? walk(s).slice(1).filter((c) => c.kind === "llm" || c.kind === "tool") : [];
-  const vars = { "--s": s.start, "--d": dur } as CSSProperties;
+  const marks =
+    isFolded || kids.length
+      ? walk(s)
+          .slice(1)
+          .filter((c) => c.kind === 'llm' || c.kind === 'tool')
+      : [];
+  const vars = { '--s': s.start, '--d': dur } as CSSProperties;
   return (
     <div
       ref={leaving ? undefined : (el) => on.el(s.id, el)}
@@ -214,11 +343,11 @@ const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDe
       tabIndex={focusable ? 0 : -1}
       data-kind={s.kind}
       data-status={s.status}
-      data-parent={kids.length ? "" : undefined}
-      data-hidden={hidden ? "" : undefined}
-      data-folded={isFolded ? "" : undefined}
-      data-leaving={leaving ? "" : undefined}
-      data-open={open ? "" : undefined}
+      data-parent={kids.length ? '' : undefined}
+      data-hidden={hidden ? '' : undefined}
+      data-folded={isFolded ? '' : undefined}
+      data-leaving={leaving ? '' : undefined}
+      data-open={open ? '' : undefined}
       style={{ animationDelay: `${leaving ? leaveDelay : delay}ms` }}
       onClick={() => !leaving && on.click(s.id)}
       onFocus={(e) => e.target === e.currentTarget && on.focus(s.id)}
@@ -226,10 +355,16 @@ const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDe
     >
       <div className="ui-twc__name">
         {/* Deep trees stop indenting after a few levels, so the name always keeps its room */}
-        {depth > 0 && <span className="ui-twc__guides" style={{ width: `calc(min(${depth}, var(--ui-twc-depth)) * var(--ui-twc-indent))` }} aria-hidden="true" />}
+        {depth > 0 && (
+          <span
+            className="ui-twc__guides"
+            style={{ width: `calc(min(${depth}, var(--ui-twc-depth)) * var(--ui-twc-indent))` }}
+            aria-hidden="true"
+          />
+        )}
         <span
           className="ui-twc__chev"
-          data-leaf={kids.length ? undefined : ""}
+          data-leaf={kids.length ? undefined : ''}
           aria-hidden="true"
           onClick={(e) => {
             if (!kids.length || leaving) return;
@@ -239,7 +374,7 @@ const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDe
         >
           {kids.length > 0 && <Chevron />}
         </span>
-        <span className="ui-twc__icon" data-logo={s.icon ? "" : undefined}>
+        <span className="ui-twc__icon" data-logo={s.icon ? '' : undefined}>
           {s.icon ?? <span className="ui-twc__swatch" />}
         </span>
         <span className="ui-twc__label">
@@ -253,12 +388,12 @@ const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDe
           )}
         </span>
         {hiddenCount > 0 && <span className="ui-twc__more">+{count(hiddenCount)}</span>}
-        {s.status === "running" && !kids.length && (
+        {s.status === 'running' && !kids.length && (
           <span className="ui-twc__state" data-status="running">
             <Spinner />
           </span>
         )}
-        {s.status === "failed" && (
+        {s.status === 'failed' && (
           <span className="ui-twc__state" data-status="failed">
             <Warning />
           </span>
@@ -270,7 +405,7 @@ const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDe
               Slowest
             </span>
           )}
-          <span className="ui-twc__amount" data-live={s.status === "running" ? "" : undefined}>
+          <span className="ui-twc__amount" data-live={s.status === 'running' ? '' : undefined}>
             {took(dur)}
             {/* The cost steps aside on the narrowest screens – it stays in the details and the totals */}
             {showCost && <span className="ui-twc__meta-cost"> · {formatCost(cost!)}</span>}
@@ -278,12 +413,18 @@ const SpanRow = memo(function SpanRow({ span: s, depth, hidden, leaving: leaveDe
         </span>
       </div>
       <div className="ui-twc__track">
-        <span className="ui-twc__bar" data-bar="" data-kind={s.kind} data-status={s.status} style={{ ...vars, animationDelay: `${delay + 60}ms` }} />
+        <span
+          className="ui-twc__bar"
+          data-bar=""
+          data-kind={s.kind}
+          data-status={s.status}
+          style={{ ...vars, animationDelay: `${delay + 60}ms` }}
+        />
         {marks.map((m) => (
           <Mark key={m.id} kind={m.kind} status={m.status} start={m.start} dur={durOf(m)} />
         ))}
         <span className="ui-twc__tag" data-side={side} style={vars}>
-          <span className="ui-twc__amount" data-live={s.status === "running" ? "" : undefined}>
+          <span className="ui-twc__amount" data-live={s.status === 'running' ? '' : undefined}>
             {label}
           </span>
           {isSlowest && <span className="ui-twc__slow">Slowest</span>}
@@ -306,7 +447,7 @@ export function TraceWaterfall({
   markSlowest = true,
   minRange = 10 * SEC,
   formatCost = dollars,
-  title = "Trace",
+  title = 'Trace',
   className,
 }: TraceWaterfallProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -336,7 +477,7 @@ export function TraceWaterfall({
 
   /* ---------- The clock ---------- */
 
-  const live = all.some((s) => s.status === "running");
+  const live = all.some((s) => s.status === 'running');
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (nowProp !== undefined || startedAt === undefined || !live) return;
@@ -345,7 +486,8 @@ export function TraceWaterfall({
   }, [live, nowProp, startedAt]);
   const lastEnd = Math.max(0, ...all.map((s) => s.end ?? s.start));
   const now = nowProp ?? (startedAt !== undefined && live ? tick - startedAt : lastEnd);
-  const endOf = (s: TraceSpan) => s.end ?? (s.status === "running" ? Math.max(now, s.start) : s.start);
+  const endOf = (s: TraceSpan) =>
+    s.end ?? (s.status === 'running' ? Math.max(now, s.start) : s.start);
   const durOf = (s: TraceSpan) => Math.max(0, endOf(s) - s.start);
 
   /* ---------- The axis: a range that snaps to round numbers, ticks to fit the width ---------- */
@@ -362,13 +504,16 @@ export function TraceWaterfall({
   // Ticks that are no longer on the axis fade out where they are while the range glides
   const prevTicks = useRef<number[]>([]);
   const [fading, setFading] = useState<number[]>([]);
-  const tickKey = ticks.join(",");
+  const tickKey = ticks.join(',');
   useLayoutEffect(() => {
     const gone = prevTicks.current.filter((v) => !ticks.includes(v));
     prevTicks.current = ticks;
     if (!gone.length || reduced()) return;
     setFading((f) => [...f.filter((v) => !ticks.includes(v) && !gone.includes(v)), ...gone]);
-    window.setTimeout(() => setFading((f) => f.filter((v) => !gone.includes(v) || prevTicks.current.includes(v))), 520);
+    window.setTimeout(
+      () => setFading((f) => f.filter((v) => !gone.includes(v) || prevTicks.current.includes(v))),
+      520,
+    );
   }, [tickKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The range glides to its new value – written straight into a CSS variable, so bars and ticks move together every frame
@@ -380,7 +525,7 @@ export function TraceWaterfall({
     if (!el) return;
     const set = (v: number) => {
       shownRange.current = v;
-      el.style.setProperty("--ui-twc-range", String(v));
+      el.style.setProperty('--ui-twc-range', String(v));
     };
     cancelAnimationFrame(rangeRaf.current);
     if (firstRange.current || reduced()) {
@@ -421,8 +566,11 @@ export function TraceWaterfall({
 
   // Rows that leave (a new run, removed data) close up a beat after each other, bottom first
   // Rows that appear together slide in one after another; the first picture comes in row by row
-  const flatIdsKey = flat.map((r) => r.span.id).join("\0");
-  const [prevFlatState, setPrevFlatState] = useState<{ key: string; rows: Row[] }>({ key: flatIdsKey, rows: flat });
+  const flatIdsKey = flat.map((r) => r.span.id).join('\0');
+  const [prevFlatState, setPrevFlatState] = useState<{ key: string; rows: Row[] }>({
+    key: flatIdsKey,
+    rows: flat,
+  });
   const [ghosts, setGhosts] = useState<{ row: Row; index: number; gen: number }[]>([]);
   const [ghostGen, setGhostGen] = useState(0);
   const [delayMap, setDelayMap] = useState<Map<string, number>>(() => {
@@ -487,7 +635,12 @@ export function TraceWaterfall({
   const findRow = (id?: string) => rows.find((r) => r.span.id === id);
   let activeId = active;
   // A row that folded away or left hands the focus to its nearest shown parent
-  for (let r = findRow(activeId); r && (r.hidden || r.leaving !== undefined); r = findRow(r.parentId)) activeId = r.parentId ?? root.id;
+  for (
+    let r = findRow(activeId);
+    r && (r.hidden || r.leaving !== undefined);
+    r = findRow(r.parentId)
+  )
+    activeId = r.parentId ?? root.id;
   if (!shownRows.some((r) => r.span.id === activeId)) activeId = shownRows[0]?.span.id ?? root.id;
   const focusRow = (r?: Row) => {
     if (!r) return;
@@ -504,10 +657,11 @@ export function TraceWaterfall({
       ArrowUp: () => focusRow(shownRows[i - 1]),
       Home: () => focusRow(shownRows[0]),
       End: () => focusRow(shownRows[shownRows.length - 1]),
-      ArrowRight: () => (kids && isFolded ? toggle(r.span.id) : kids ? focusRow(shownRows[i + 1]) : undefined),
+      ArrowRight: () =>
+        kids && isFolded ? toggle(r.span.id) : kids ? focusRow(shownRows[i + 1]) : undefined,
       ArrowLeft: () => (kids && !isFolded ? toggle(r.span.id) : focusRow(findRow(r.parentId))),
       Enter: () => setOpen(wantOpen === r.span.id ? null : r.span.id),
-      " ": () => setOpen(wantOpen === r.span.id ? null : r.span.id),
+      ' ': () => setOpen(wantOpen === r.span.id ? null : r.span.id),
       Escape: () => wantOpen && setOpen(null),
     };
     const fn = keys[e.key];
@@ -539,8 +693,8 @@ export function TraceWaterfall({
       if (popRef.current?.contains(t) || rowsRef.current?.contains(t)) return;
       setOpen(null);
     };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
   });
 
   // Under its row, starting where its bar starts – above the row when there is no room below
@@ -552,7 +706,7 @@ export function TraceWaterfall({
     const b = body.getBoundingClientRect();
     const scale = body.offsetWidth ? b.width / body.offsetWidth : 1;
     const r = row.getBoundingClientRect();
-    const bar = row.querySelector<HTMLElement>("[data-bar]")?.getBoundingClientRect();
+    const bar = row.querySelector<HTMLElement>('[data-bar]')?.getBoundingClientRect();
     const w = pop.offsetWidth;
     const h = pop.offsetHeight;
     const rowTop = (r.top - b.top) / scale;
@@ -560,7 +714,9 @@ export function TraceWaterfall({
     const below = rowBottom + 6;
     // Above: its top edge snaps to a row boundary, so it never cuts through a row
     const rowH = row.offsetHeight || 1;
-    const first = rowsRef.current ? (rowsRef.current.getBoundingClientRect().top - b.top) / scale + 4 : 0;
+    const first = rowsRef.current
+      ? (rowsRef.current.getBoundingClientRect().top - b.top) / scale + 4
+      : 0;
     const raw = rowTop - h - 6;
     const snapped = first + Math.floor((raw - first) / rowH) * rowH;
     const up = snapped >= first ? snapped : raw;
@@ -568,29 +724,33 @@ export function TraceWaterfall({
     const start = bar ? (bar.left - b.left) / scale : 8;
     pop.style.left = `${Math.max(8, Math.min(start, body.offsetWidth - w - 8))}px`;
     pop.style.top = `${top}px`;
-    pop.dataset.side = top === up ? "above" : "below";
+    pop.dataset.side = top === up ? 'above' : 'below';
   });
 
   /* ---------- The run in numbers ---------- */
 
-  const leaves = all.filter((s) => s.kind === "llm" || s.kind === "tool");
+  const leaves = all.filter((s) => s.kind === 'llm' || s.kind === 'tool');
   const [tin, tout] = tokensOf(root);
-  const errors = all.filter((s) => s.status === "failed").length;
-  const finished = leaves.filter((s) => s.status !== "running" && s.end !== undefined);
-  const slowest = markSlowest && finished.length > 1 ? finished.reduce((a, b) => (durOf(b) > durOf(a) ? b : a)) : undefined;
-  const state: TraceSpanStatus = root.status === "running" || live ? "running" : root.status === "failed" ? "failed" : "done";
+  const errors = all.filter((s) => s.status === 'failed').length;
+  const finished = leaves.filter((s) => s.status !== 'running' && s.end !== undefined);
+  const slowest =
+    markSlowest && finished.length > 1
+      ? finished.reduce((a, b) => (durOf(b) > durOf(a) ? b : a))
+      : undefined;
+  const state: TraceSpanStatus =
+    root.status === 'running' || live ? 'running' : root.status === 'failed' ? 'failed' : 'done';
 
   // Rows that run, or hold something that runs – only they get the clock
   const liveIds = new Set<string>();
   const markLive = (s: TraceSpan): boolean => {
-    let running = s.status === "running";
+    let running = s.status === 'running';
     for (const c of s.children ?? []) if (markLive(c)) running = true;
     if (running) liveIds.add(s.id);
     return running;
   };
   markLive(root);
   // The rows call back through one stable object, so a memoized row doesn't re-render for a new handler
-  const actionsRef = useRef<Omit<RowHandlers, "el">>({
+  const actionsRef = useRef<Omit<RowHandlers, 'el'>>({
     click: () => {},
     fold: () => {},
     focus: () => {},
@@ -631,28 +791,38 @@ export function TraceWaterfall({
   const popCost = popSpan ? (popKids ? costOf(popSpan) : popSpan.cost) : undefined;
   const popStats: [string, string][] = popSpan
     ? [
-        ["Duration", took(durOf(popSpan))],
-        ["Started", `+${took(popSpan.start)}`],
-        ...(popCost !== undefined && popCost > 0 ? [["Cost", formatCost(popCost)] as [string, string]] : []),
-        ...(popTokens[0] > 0 ? [["Tokens in", tokens(popTokens[0])] as [string, string]] : []),
-        ...(popTokens[1] > 0 ? [["Tokens out", tokens(popTokens[1])] as [string, string]] : []),
-        ...(popKids ? [["Spans", count(walk(popSpan).length - 1)] as [string, string]] : []),
+        ['Duration', took(durOf(popSpan))],
+        ['Started', `+${took(popSpan.start)}`],
+        ...(popCost !== undefined && popCost > 0
+          ? [['Cost', formatCost(popCost)] as [string, string]]
+          : []),
+        ...(popTokens[0] > 0 ? [['Tokens in', tokens(popTokens[0])] as [string, string]] : []),
+        ...(popTokens[1] > 0 ? [['Tokens out', tokens(popTokens[1])] as [string, string]] : []),
+        ...(popKids ? [['Spans', count(walk(popSpan).length - 1)] as [string, string]] : []),
       ]
     : [];
 
   const stats: { label: string; value: string; live?: boolean; kind?: string }[] = [
-    { label: "Duration", value: took(durOf(root)), live: state === "running" },
-    { label: "Cost", value: formatCost(costOf(root)), live: state === "running" },
-    { label: "Tokens", value: tokens(tin + tout), live: state === "running" },
-    { label: "LLM calls", value: count(all.filter((s) => s.kind === "llm").length) },
-    { label: "Tool calls", value: count(all.filter((s) => s.kind === "tool").length) },
-    { label: "Errors", value: count(errors), kind: errors ? "failed" : undefined },
+    { label: 'Duration', value: took(durOf(root)), live: state === 'running' },
+    { label: 'Cost', value: formatCost(costOf(root)), live: state === 'running' },
+    { label: 'Tokens', value: tokens(tin + tout), live: state === 'running' },
+    { label: 'LLM', value: count(all.filter((s) => s.kind === 'llm').length) },
+    { label: 'Tools', value: count(all.filter((s) => s.kind === 'tool').length) },
+    { label: 'Errors', value: count(errors), kind: errors ? 'failed' : undefined },
   ];
 
-  const tickList = [...ticks.map((v) => ({ v, leaving: false })), ...fading.filter((v) => !ticks.includes(v)).map((v) => ({ v, leaving: true }))];
+  const tickList = [
+    ...ticks.map((v) => ({ v, leaving: false })),
+    ...fading.filter((v) => !ticks.includes(v)).map((v) => ({ v, leaving: true })),
+  ];
 
   return (
-    <div ref={rootRef} className={["ui-twc", className].filter(Boolean).join(" ")} data-live={state === "running" ? "" : undefined} style={{ "--ui-twc-at": now } as CSSProperties}>
+    <div
+      ref={rootRef}
+      className={['ui-twc', className].filter(Boolean).join(' ')}
+      data-live={state === 'running' ? '' : undefined}
+      style={{ '--ui-twc-at': now } as CSSProperties}
+    >
       <style href="ui-trace-waterfall-clean" precedence="default">
         {css}
       </style>
@@ -668,8 +838,8 @@ export function TraceWaterfall({
           {root.input ?? root.name}
         </span>
         <span className="ui-twc__pill" data-status={state} aria-live="polite">
-          {state === "running" && <span className="ui-twc__pulse" aria-hidden="true" />}
-          {state === "running" ? "Live" : STATUS[state]}
+          {state === 'running' && <span className="ui-twc__pulse" aria-hidden="true" />}
+          {state === 'running' ? 'Live' : STATUS[state]}
         </span>
       </header>
 
@@ -679,7 +849,7 @@ export function TraceWaterfall({
             <div key={s.label} className="ui-twc__stat" data-kind={s.kind}>
               <dt>{s.label}</dt>
               <dd>
-                <span className="ui-twc__amount" data-live={s.live ? "" : undefined}>
+                <span className="ui-twc__amount" data-live={s.live ? '' : undefined}>
                   {s.value}
                 </span>
               </dd>
@@ -691,11 +861,17 @@ export function TraceWaterfall({
           {/* Ticks, grid lines and the "now" line – positioned against the gliding range */}
           <div ref={layerRef} className="ui-twc__layer" aria-hidden="true">
             {tickList.map(({ v, leaving }) => (
-              <span key={v} className="ui-twc__tick" data-zero={v === 0 ? "" : undefined} data-leaving={leaving ? "" : undefined} style={{ "--v": v } as CSSProperties}>
+              <span
+                key={v}
+                className="ui-twc__tick"
+                data-zero={v === 0 ? '' : undefined}
+                data-leaving={leaving ? '' : undefined}
+                style={{ '--v': v } as CSSProperties}
+              >
                 <span>{tickLabel(v)}</span>
               </span>
             ))}
-            {state === "running" && <span className="ui-twc__now" />}
+            {state === 'running' && <span className="ui-twc__now" />}
           </div>
           <div className="ui-twc__axis" aria-hidden="true">
             <span>Span</span>
@@ -727,18 +903,18 @@ export function TraceWaterfall({
               className="ui-twc__pop"
               role="dialog"
               aria-label={`${popSpan.name} details`}
-              data-closing={openSpan ? undefined : ""}
+              data-closing={openSpan ? undefined : ''}
               data-kind={popSpan.kind}
               data-status={popSpan.status}
               onKeyDown={(e) => {
-                if (e.key !== "Escape") return;
+                if (e.key !== 'Escape') return;
                 e.stopPropagation();
                 setOpen(null);
                 rowEls.current.get(popSpan.id)?.focus();
               }}
             >
               <div className="ui-twc__pop-head">
-                <span className="ui-twc__icon" data-logo={popSpan.icon ? "" : undefined}>
+                <span className="ui-twc__icon" data-logo={popSpan.icon ? '' : undefined}>
                   {popSpan.icon ?? <span className="ui-twc__swatch" />}
                 </span>
                 <span className="ui-twc__pop-who">
@@ -747,7 +923,11 @@ export function TraceWaterfall({
                   </span>
                   <span className="ui-twc__pop-kind">
                     {KIND[popSpan.kind]}
-                    {popSpan.model ? ` · ${popSpan.model}` : popSpan.detail ? ` · ${popSpan.detail}` : ""}
+                    {popSpan.model
+                      ? ` · ${popSpan.model}`
+                      : popSpan.detail
+                        ? ` · ${popSpan.detail}`
+                        : ''}
                   </span>
                 </span>
                 <span className="ui-twc__pill" data-status={popSpan.status}>
@@ -800,7 +980,6 @@ export function TraceWaterfall({
     </div>
   );
 }
-
 
 const css = /* css */ `
 /* Colors, sizes and motion as variables – override them on .ui-twc */
@@ -867,7 +1046,7 @@ const css = /* css */ `
   background: var(--ui-twc-card);
   box-shadow: var(--ui-twc-shadow);
   container: ui-twc / inline-size;
-  font-family: "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
@@ -894,9 +1073,9 @@ const css = /* css */ `
 
 /* ----- The run in numbers, then the waterfall – all on the one card ----- */
 .ui-twc__stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 12px 0; border-bottom: 0.5px solid var(--ui-twc-line); }
-.ui-twc__stat { display: grid; gap: 2px; min-width: 0; padding: 0 16px; }
+.ui-twc__stat { display: grid; gap: 2px; min-width: 0; padding: 0 10px; }
 /* The first value a little further from the edge, the last one a little closer – so the row looks even */
-.ui-twc__stat:first-child { padding-left: 22px; }
+.ui-twc__stat:first-child { padding-left: 14px; }
 .ui-twc__stat:last-child { padding-right: 10px; }
 .ui-twc__stat + .ui-twc__stat { border-left: 0.5px solid var(--ui-twc-line); }
 .ui-twc__stat dt { overflow: hidden; font-size: 10px; font-weight: 500; line-height: 16px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--ui-twc-muted); white-space: nowrap; text-overflow: ellipsis; }

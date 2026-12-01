@@ -1,36 +1,13 @@
-import { useId, useMemo, useState } from 'react';
-import {
-  Bot,
-  Check,
-  CheckSquare,
-  ChevronRight,
-  ClipboardCheck,
-  ExternalLink,
-  FileCode2,
-  Package,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { Suspense, lazy, useId, useMemo, useState } from 'react';
+import { ArrowUpRight, Check, CheckSquare, FileCode, ShieldCheck, X } from '@phosphor-icons/react';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
-import {
-  Badge,
-  Button,
-  CheckboxField,
-  CollapsiblePanel,
-  CopyCommandBar,
-  EmptyState,
-  HairlineTabs,
-  StatusDot,
-  Tooltip,
-  type SignalTone,
-} from '@/components/ui/Primitives';
-import {
-  ApprovalGates,
-  type ApprovalGate,
-} from '@/components/uipros/approval-gates';
+import { CheckboxField, CollapsiblePanel, CopyCommandBar } from '@/components/ui/Primitives';
+import { ApprovalGates, type ApprovalGate } from '@/components/uipros/approval-gates';
 import { BlurCrossfade } from '@/components/uipros/blur-crossfade';
+import { HoldToConfirm } from '@/components/uipros/hold-to-confirm';
 import { NumberTicker } from '@/components/uipros/number-ticker';
-import { SegmentedControl } from '@/components/uipros/segmented-control-clean';
+import { SegmentedControl, type SegmentOption } from '@/components/uipros/segmented-control-clean';
+import { SegmentedProgressBar } from '@/components/uipros/segmented-progress-bar';
 import { useFactory } from '@/data/store';
 import {
   PROGRAM_TOTALS,
@@ -40,37 +17,60 @@ import {
   type SmeRuleItem,
   type VerificationRule,
 } from '@/data/types';
+import { renderInlineCode, renderSpecWithIdentifiers } from '@/lib/inlineCode';
 
-type PageTab = 'standards' | 'signoff';
-type SignoffSubView = 'gates' | 'sme';
+const LazyAuditDrawerModal = lazy(() =>
+  import('@/components/AuditDrawerModal').then((m) => ({ default: m.AuditDrawerModal })),
+);
+
+type PageTab = 'signoff' | 'standards';
 type RuleLayerFilter = 'ALL' | VerificationRule['layer'];
 type SignoffFilter = 'PENDING' | 'ALL';
 
 type SignoffSelection =
   | { kind: 'SME_GROUP'; id: string }
-  | { kind: 'DECISION'; id: string };
+  | { kind: 'DECISION'; id: string }
+  | { kind: 'GATES_LEDGER' };
 
 const LAYER_LABELS: Record<VerificationRule['layer'], string> = {
   LINT: 'Lint',
-  TYPE_SCHEMA: 'Type / Schema',
-  LOCAL_VERIFY: 'Local Verify',
+  TYPE_SCHEMA: 'Schema',
+  LOCAL_VERIFY: 'Local',
   PR_CI: 'PR CI',
 };
 
 const DECISION_KIND_LABEL: Record<DecisionQueueItem['kind'], string> = {
-  UNREGISTERED_DB: '未登记 DB 依赖',
-  DIFF_SIGNOFF: 'WP-00 差异签核',
-  WAIVER: '结构化豁免',
+  UNREGISTERED_DB: 'DB Lock',
+  DIFF_SIGNOFF: 'WP-00 Diff',
+  WAIVER: 'Waiver',
 };
 
-const RELEASE_STATUS_BADGE: Record<
-  AgentKitRelease['status'],
-  { tone: SignalTone; label: string }
-> = {
-  LATEST: { tone: 'accent', label: 'LATEST' },
-  SUPPORTED: { tone: 'neutral', label: 'SUPPORTED' },
-  DEPRECATED: { tone: 'danger', label: 'DEPRECATED' },
-};
+function getReleasePillStyle(status: AgentKitRelease['status']): {
+  bg: string;
+  color: string;
+  border: string;
+} {
+  switch (status) {
+    case 'LATEST':
+      return {
+        bg: 'var(--accent-soft)',
+        color: 'var(--accent-text)',
+        border: '1px solid var(--accent-border)',
+      };
+    case 'SUPPORTED':
+      return {
+        bg: 'var(--emerald-soft)',
+        color: 'var(--emerald-text)',
+        border: '1px solid var(--signal-ok-line)',
+      };
+    case 'DEPRECATED':
+      return {
+        bg: 'var(--rose-soft)',
+        color: 'var(--rose-text)',
+        border: '1px solid var(--signal-danger-line)',
+      };
+  }
+}
 
 function countPendingRules(group: SmeRuleGroup): number {
   return group.rules.filter((r) => r.status === 'PENDING').length;
@@ -83,6 +83,7 @@ export function StandardsReviewPage() {
     reviewBots,
     smeGroups,
     decisionQueue,
+    auditLog,
     confirmSmeRules,
     resolveDecisionItem,
     openInspector,
@@ -90,11 +91,11 @@ export function StandardsReviewPage() {
   } = useFactory();
 
   const tabIdPrefix = useId();
-  const [activeTab, setActiveTab] = useState<PageTab>('standards');
-  const [signoffSubView, setSignoffSubView] = useState<SignoffSubView>('gates');
-  const [layerFilter, setLayerFilter] = useState<RuleLayerFilter>('ALL');
+  const rejectInputId = useId();
+  const decisionInputId = useId();
 
-  // Signoff & SME Workbench state
+  const [activeTab, setActiveTab] = useState<PageTab>('signoff');
+  const [layerFilter, setLayerFilter] = useState<RuleLayerFilter>('ALL');
   const [signoffFilter, setSignoffFilter] = useState<SignoffFilter>('PENDING');
   const [selection, setSelection] = useState<SignoffSelection | null>(null);
   const [checkedRuleIdsByGroup, setCheckedRuleIdsByGroup] = useState<Record<string, string[]>>({});
@@ -102,13 +103,16 @@ export function StandardsReviewPage() {
   const [rejectRuleNote, setRejectRuleNote] = useState('');
   const [decisionNote, setDecisionNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   const pendingCounts = useMemo(() => {
     const pendingSmeRules = smeGroups.reduce((sum, g) => sum + countPendingRules(g), 0);
     const pendingDecisions = decisionQueue.filter((d) => d.status === 'PENDING').length;
+    const pendingGroupsCount = smeGroups.filter((g) => countPendingRules(g) > 0).length;
     return {
       pendingSmeRules,
       pendingDecisions,
+      pendingQueueItems: pendingGroupsCount + pendingDecisions,
       total: pendingSmeRules + pendingDecisions,
     };
   }, [decisionQueue, smeGroups]);
@@ -132,19 +136,13 @@ export function StandardsReviewPage() {
     return decisionQueue;
   }, [decisionQueue, signoffFilter]);
 
-  // Derive active selection safely without effect cascades
-  const activeSelection = useMemo<SignoffSelection | null>(() => {
+  const activeSelection = useMemo<SignoffSelection>(() => {
     if (selection) {
-      if (
-        selection.kind === 'SME_GROUP' &&
-        visibleSmeGroups.some((g) => g.id === selection.id)
-      ) {
+      if (selection.kind === 'GATES_LEDGER') return selection;
+      if (selection.kind === 'SME_GROUP' && visibleSmeGroups.some((g) => g.id === selection.id)) {
         return selection;
       }
-      if (
-        selection.kind === 'DECISION' &&
-        visibleDecisions.some((d) => d.id === selection.id)
-      ) {
+      if (selection.kind === 'DECISION' && visibleDecisions.some((d) => d.id === selection.id)) {
         return selection;
       }
     }
@@ -152,20 +150,19 @@ export function StandardsReviewPage() {
     if (firstGroup) return { kind: 'SME_GROUP', id: firstGroup.id };
     const firstDecision = visibleDecisions[0];
     if (firstDecision) return { kind: 'DECISION', id: firstDecision.id };
-    return null;
+    return { kind: 'GATES_LEDGER' };
   }, [selection, visibleDecisions, visibleSmeGroups]);
 
   const activeSmeGroup = useMemo(() => {
-    if (activeSelection?.kind !== 'SME_GROUP') return null;
+    if (activeSelection.kind !== 'SME_GROUP') return null;
     return smeGroups.find((g) => g.id === activeSelection.id) ?? null;
   }, [activeSelection, smeGroups]);
 
   const activeDecision = useMemo(() => {
-    if (activeSelection?.kind !== 'DECISION') return null;
+    if (activeSelection.kind !== 'DECISION') return null;
     return decisionQueue.find((d) => d.id === activeSelection.id) ?? null;
   }, [activeSelection, decisionQueue]);
 
-  // Checked pending rules for the currently selected SME group
   const activeCheckedRuleIds = useMemo(() => {
     if (!activeSmeGroup) return [];
     const pendingIds = new Set(
@@ -254,8 +251,8 @@ export function StandardsReviewPage() {
   const approvalGates = useMemo<ApprovalGate[]>(() => {
     const agentByKind: Record<DecisionQueueItem['kind'], string> = {
       UNREGISTERED_DB: 'Sybase MDA Scanner',
-      DIFF_SIGNOFF: 'WP-00 Parity Harness',
-      WAIVER: 'AgentCore Policy Gate',
+      DIFF_SIGNOFF: 'WP-00 Harness',
+      WAIVER: 'Policy Gate',
     };
     const gateKindByItemKind: Record<DecisionQueueItem['kind'], ApprovalGate['kind']> = {
       UNREGISTERED_DB: 'tool',
@@ -263,9 +260,9 @@ export function StandardsReviewPage() {
       WAIVER: 'message',
     };
     const holdsByKind: Record<DecisionQueueItem['kind'], string[]> = {
-      UNREGISTERED_DB: ['Cutover 数据库硬锁解锁', 'Wave 放行签核'],
-      DIFF_SIGNOFF: ['WP-00 黄金基线封存', 'Blitzy 出口门禁放行'],
-      WAIVER: ['CI 豁免凭证签发', 'SHA-256 审计账本归档'],
+      UNREGISTERED_DB: ['Cutover Unlock', 'Wave Release'],
+      DIFF_SIGNOFF: ['WP-00 Seal', 'Blitzy Exit Gate'],
+      WAIVER: ['CI Waiver', 'SHA-256 Archive'],
     };
 
     return decisionQueue.map((item) => {
@@ -276,13 +273,12 @@ export function StandardsReviewPage() {
       if (item.jiraKey) {
         evidenceRecord.Jira = item.jiraKey;
       }
-      evidenceRecord['影响说明'] = item.detailText;
 
       return {
         id: item.id,
         agent: agentByKind[item.kind],
         kind: gateKindByItemKind[item.kind],
-        action: `[${item.unitCode}] ${item.title}`,
+        action: `${item.unitCode} ${item.title}`,
         reason: item.subtitle,
         status:
           item.status === 'APPROVED'
@@ -299,90 +295,143 @@ export function StandardsReviewPage() {
     });
   }, [decisionQueue]);
 
+  const pageTabOptions = useMemo<SegmentOption<PageTab>[]>(
+    () => [
+      {
+        value: 'signoff',
+        label: 'Human Sign-Off',
+        count: pendingCounts.total,
+        controls: `${tabIdPrefix}-panel-signoff`,
+      },
+      {
+        value: 'standards',
+        label: 'Rules & Releases',
+        count: verificationRules.length,
+        controls: `${tabIdPrefix}-panel-standards`,
+      },
+    ],
+    [pendingCounts.total, tabIdPrefix, verificationRules.length],
+  );
+
+  const signoffFilterOptions = useMemo<SegmentOption<SignoffFilter>[]>(
+    () => [
+      { value: 'PENDING', label: 'Pending', count: pendingCounts.pendingQueueItems },
+      { value: 'ALL', label: 'All', count: smeGroups.length + decisionQueue.length },
+    ],
+    [decisionQueue.length, pendingCounts.pendingQueueItems, smeGroups.length],
+  );
+
+  const layerFilterOptions = useMemo<SegmentOption<RuleLayerFilter>[]>(
+    () => [
+      { value: 'ALL', label: 'All', count: verificationRules.length },
+      {
+        value: 'LINT',
+        label: 'Lint',
+        count: verificationRules.filter((r) => r.layer === 'LINT').length,
+      },
+      {
+        value: 'TYPE_SCHEMA',
+        label: 'Schema',
+        count: verificationRules.filter((r) => r.layer === 'TYPE_SCHEMA').length,
+      },
+      {
+        value: 'LOCAL_VERIFY',
+        label: 'Local',
+        count: verificationRules.filter((r) => r.layer === 'LOCAL_VERIFY').length,
+      },
+      {
+        value: 'PR_CI',
+        label: 'PR CI',
+        count: verificationRules.filter((r) => r.layer === 'PR_CI').length,
+      },
+    ],
+    [verificationRules],
+  );
+
   const ruleColumns = useMemo<DataTableColumn<VerificationRule>[]>(
     () => [
       {
         id: 'code',
-        header: '规则编号',
+        header: 'Code',
         isRowHeader: true,
-        width: '170px',
         accessor: (row) => row.code,
         cell: (row) => (
-          <div className="space-y-0.5">
-            <div
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span
               className="font-mono-tabular text-[12px] font-semibold"
-              style={{ color: 'var(--ink)' }}
+              style={{ color: 'var(--text-primary)' }}
             >
               {row.code}
-            </div>
-            <div>
-              {row.status === 'ENFORCED' ? (
-                <StatusDot tone="ok" label="Enforced" mono />
-              ) : row.status === 'WARN' ? (
-                <Badge tone="warn" mono>
-                  WARN
-                </Badge>
-              ) : (
-                <Badge tone="accent" mono>
-                  NEW
-                </Badge>
-              )}
-            </div>
+            </span>
+            {row.status !== 'ENFORCED' && (
+              <span
+                className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                style={{
+                  background: row.status === 'NEW' ? 'var(--accent-soft)' : 'var(--amber-soft)',
+                  color: row.status === 'NEW' ? 'var(--accent-text)' : 'var(--amber-text)',
+                  border:
+                    row.status === 'NEW'
+                      ? '1px solid var(--accent-border)'
+                      : '1px solid var(--signal-warn-line)',
+                }}
+              >
+                {row.status === 'NEW' ? 'New' : row.status}
+              </span>
+            )}
           </div>
         ),
       },
       {
         id: 'name',
-        header: '规则名称与下沉说明',
-        width: '320px',
+        header: 'Rule',
         accessor: (row) => row.name,
         cell: (row) => (
-          <div className="max-w-[330px] space-y-0.5">
-            <div className="text-[12.5px] font-medium" style={{ color: 'var(--ink)' }}>
-              {row.name}
-            </div>
-            <p className="text-[11.5px] text-pretty" style={{ color: 'var(--ink-muted)' }}>
-              {row.description}
-            </p>
-          </div>
-        ),
-      },
-      {
-        id: 'layer',
-        header: '层级',
-        width: '115px',
-        accessor: (row) => row.layer,
-        cell: (row) => <Badge mono>{LAYER_LABELS[row.layer]}</Badge>,
-      },
-      {
-        id: 'tool',
-        header: '执行工具',
-        width: '165px',
-        accessor: (row) => row.tool,
-        cell: (row) => (
-          <span className="text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-            {row.tool}
+          <span className="text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+            {row.name}
           </span>
         ),
       },
       {
+        id: 'layer',
+        header: 'Layer',
+        accessor: (row) => row.layer,
+        cell: (row) => (
+          <span
+            className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+            style={{
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {LAYER_LABELS[row.layer]}
+          </span>
+        ),
+      },
+      {
+        id: 'tool',
+        header: 'Tool',
+        accessor: (row) => row.tool,
+      },
+      {
         id: 'wpScope',
-        header: 'WP 范围',
-        width: '125px',
-        mono: true,
+        header: 'WP',
         accessor: (row) => row.wpScope,
+        cell: (row) => (
+          <span className="font-mono text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+            {row.wpScope}
+          </span>
+        ),
       },
       {
         id: 'intercepts30d',
-        header: '30d 拦截',
+        header: '30d Catches',
         align: 'right',
-        width: '88px',
-        mono: true,
         accessor: (row) => row.intercepts30d,
         cell: (row) => (
           <span
-            className="font-mono-tabular text-[12.5px] font-medium"
-            style={{ color: 'var(--ink)' }}
+            className="font-mono text-[12px] tabular-nums"
+            style={{ color: 'var(--text-primary)' }}
           >
             {row.intercepts30d}
           </span>
@@ -390,34 +439,15 @@ export function StandardsReviewPage() {
       },
       {
         id: 'passRate',
-        header: '通过率',
+        header: 'Pass Rate',
         align: 'right',
-        width: '84px',
-        mono: true,
         accessor: (row) => row.passRate,
         cell: (row) => (
           <span
-            className="font-mono-tabular text-[12px]"
-            style={{
-              color: row.passRate < 90 ? 'var(--signal-warn)' : 'var(--ink-secondary)',
-            }}
+            className="font-mono text-[12px] tabular-nums"
+            style={{ color: row.passRate < 90 ? 'var(--amber-text)' : 'var(--emerald-text)' }}
           >
             {row.passRate.toFixed(1)}%
-          </span>
-        ),
-      },
-      {
-        id: 'sourceCaseJira',
-        header: '源案例 Jira',
-        width: '104px',
-        mono: true,
-        accessor: (row) => row.sourceCaseJira,
-        cell: (row) => (
-          <span
-            className="font-mono-tabular text-[12px] font-medium"
-            style={{ color: 'var(--accent)' }}
-          >
-            {row.sourceCaseJira}
           </span>
         ),
       },
@@ -425,1147 +455,726 @@ export function StandardsReviewPage() {
     [],
   );
 
+  const selectionKey =
+    activeSelection.kind === 'GATES_LEDGER'
+      ? 'gates-ledger'
+      : `${activeSelection.kind}:${activeSelection.id}`;
+
   return (
-    <div className="space-y-4">
-      {/* Compact Header */}
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1
-              className="text-[16px] font-semibold tracking-[-0.015em]"
-              style={{ color: 'var(--ink)' }}
-            >
-              标准与签字 · Standards & Human Sign-Off
-            </h1>
-            <Badge mono>Governance</Badge>
-          </div>
-          <p className="text-[12.5px]" style={{ color: 'var(--ink-muted)' }}>
-            管理 Artifactory{' '}
-            <code className="font-mono-tabular" style={{ color: 'var(--ink-secondary)' }}>
-              agent-kit
-            </code>{' '}
-            版本治理、下沉确定性 Verification Rules、只读 Review Bots 及人类 SME 签字队列。
-          </p>
-        </div>
+    <section
+      className="flex flex-1 min-h-0 flex-col overflow-hidden"
+      aria-label="Standards and Human Sign-Off"
+    >
+      {/* Top Linear-style Toolbar Strip (replaces KPI card bloat) */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-2 text-[12px] shrink-0"
+        style={{
+          borderColor: 'var(--border-hairline)',
+          background: 'var(--bg-subtle)',
+        }}
+      >
+        <SegmentedControl<PageTab>
+          aria-label="Standards and sign-off views"
+          kind="tabs"
+          variant="tray"
+          size="sm"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={pageTabOptions}
+        />
 
-        {/* Inline Pending Counters */}
         <div
-          className="mcp-surface flex flex-wrap items-center divide-x px-1 py-1.5"
-          style={{ borderColor: 'var(--line)' }}
-          aria-label="待签字与门禁汇总"
+          className="flex flex-wrap items-center gap-3 text-[12px] tabular-nums"
+          style={{ color: 'var(--text-secondary)' }}
         >
-          <div className="px-3 flex items-baseline gap-1.5">
-            <span className="text-[11.5px]" style={{ color: 'var(--ink-muted)' }}>
-              总待签字
-            </span>
-            <span
-              className="font-mono-tabular text-[13px] font-semibold"
+          <span>
+            Pending{' '}
+            <strong
+              className="font-mono font-medium"
               style={{
-                color: pendingCounts.total > 0 ? 'var(--signal-warn)' : 'var(--ink)',
+                color: pendingCounts.total > 0 ? 'var(--amber-text)' : 'var(--text-primary)',
               }}
             >
-              <NumberTicker value={pendingCounts.total} duration={380} />
-            </span>
-          </div>
-          <div className="px-3 flex items-baseline gap-1.5" style={{ borderColor: 'var(--line)' }}>
-            <span className="text-[11.5px]" style={{ color: 'var(--ink-muted)' }}>
-              决策门禁
-            </span>
-            <span
-              className="font-mono-tabular text-[13px] font-semibold"
-              style={{
-                color:
-                  pendingCounts.pendingDecisions > 0 ? 'var(--signal-warn)' : 'var(--ink)',
-              }}
-            >
-              <NumberTicker value={pendingCounts.pendingDecisions} duration={380} />
-            </span>
-          </div>
-          <div className="px-3 flex items-baseline gap-1.5" style={{ borderColor: 'var(--line)' }}>
-            <span className="text-[11.5px]" style={{ color: 'var(--ink-muted)' }}>
-              SME 规则
-            </span>
-            <span
-              className="font-mono-tabular text-[13px] font-semibold"
-              style={{
-                color:
-                  pendingCounts.pendingSmeRules > 0 ? 'var(--signal-warn)' : 'var(--ink)',
-              }}
-            >
-              <NumberTicker value={pendingCounts.pendingSmeRules} duration={380} />
-            </span>
-          </div>
+              <NumberTicker value={pendingCounts.total} duration={240} />
+            </strong>
+          </span>
+          <span style={{ color: 'var(--text-tertiary)' }}>·</span>
+          <span>
+            Gates{' '}
+            <strong className="font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
+              <NumberTicker value={pendingCounts.pendingDecisions} duration={240} />
+            </strong>
+          </span>
+          <span style={{ color: 'var(--text-tertiary)' }}>·</span>
+          <span>
+            SME{' '}
+            <strong className="font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
+              <NumberTicker value={pendingCounts.pendingSmeRules} duration={240} />
+            </strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setAuditOpen(true)}
+            className="btn-secondary h-7 px-2.5 text-[12px] ml-1"
+          >
+            <ShieldCheck size={13} />
+            <span>Audit Ledger ({auditLog.length})</span>
+          </button>
         </div>
-      </header>
+      </div>
 
-      {/* Top Hairline Tabs */}
-      <HairlineTabs<PageTab>
-        ariaLabel="标准与签字子视图"
-        value={activeTab}
-        onChange={setActiveTab}
-        options={[
-          {
-            id: `${tabIdPrefix}-tab-standards`,
-            value: 'standards',
-            label: 'agent-kit 与 Verification Loop',
-            count: verificationRules.length,
-          },
-          {
-            id: `${tabIdPrefix}-tab-signoff`,
-            value: 'signoff',
-            label: '人类签字与 SME 规则台',
-            count: pendingCounts.total,
-            dotTone: pendingCounts.total > 0 ? 'warn' : 'ok',
-          },
-        ]}
-      />
-
-      <BlurCrossfade id={activeTab} duration={160} blur={3} morph="none">
-        {/* ====================================================================
-            Tab 1: agent-kit Releases, Verification Rules & Read-Only Review Bots
-            ==================================================================== */}
-        {activeTab === 'standards' ? (
-          <div
-            role="tabpanel"
-            aria-labelledby={`${tabIdPrefix}-tab-standards`}
-            className="space-y-6"
+      {/* Main Content Area */}
+      {activeTab === 'signoff' ? (
+        <div
+          id={`${tabIdPrefix}-panel-signoff`}
+          role="tabpanel"
+          aria-label="Human Sign-Off"
+          className="grid flex-1 min-h-0 overflow-hidden"
+          style={{ gridTemplateColumns: '296px 1fr' }}
+        >
+          {/* LEFT PANE: Hairline Sign-Off Queue (matches Onboarding queue) */}
+          <aside
+            aria-label="Sign-off queue"
+            className="flex flex-col min-h-0 overflow-hidden"
+            style={{
+              borderRight: '1px solid var(--border-hairline)',
+              background: 'var(--bg-surface)',
+            }}
           >
-          {/* Section 1: Artifactory agent-kit Releases */}
-          <section className="space-y-3" aria-label="Artifactory agent-kit 发版版本">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Package className="h-4 w-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <h2 className="text-[13.5px] font-semibold" style={{ color: 'var(--ink)' }}>
-                  Artifactory{' '}
-                  <code className="font-mono-tabular">agent-kit</code>{' '}
-                  发版治理 (TanStack Intent 分层分发)
-                </h2>
-              </div>
-              <span
-                className="font-mono-tabular text-[11px]"
-                style={{ color: 'var(--ink-faint)' }}
-              >
-                {PROGRAM_TOTALS.artifactoryRegistry}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {agentKitReleases.map((rel) => {
-                const badgeMeta = RELEASE_STATUS_BADGE[rel.status];
-                const isLatest = rel.status === 'LATEST';
-                return (
-                  <article
-                    key={rel.version}
-                    className="mcp-surface p-3.5 flex flex-col justify-between gap-3"
-                    style={{
-                      borderColor: isLatest ? 'var(--accent-line)' : 'var(--line)',
-                    }}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="font-mono-tabular text-[14px] font-semibold"
-                            style={{ color: 'var(--ink)' }}
-                          >
-                            {rel.version}
-                          </span>
-                          <Badge tone={badgeMeta.tone} mono>
-                            {badgeMeta.label}
-                          </Badge>
-                        </div>
-                        <span
-                          className="font-mono-tabular text-[11px]"
-                          style={{ color: 'var(--ink-faint)' }}
-                        >
-                          {rel.publishedAt}
-                        </span>
-                      </div>
-
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]"
-                        style={{
-                          borderTop: '1px solid var(--line-subtle)',
-                          borderBottom: '1px solid var(--line-subtle)',
-                        }}
-                      >
-                        <span style={{ color: 'var(--ink-secondary)' }}>
-                          采用应用：
-                          <strong
-                            className="font-mono-tabular font-semibold"
-                            style={{ color: 'var(--ink)' }}
-                          >
-                            {rel.adoptedApps}
-                          </strong>
-                          <span className="font-mono-tabular" style={{ color: 'var(--ink-faint)' }}>
-                            /{PROGRAM_TOTALS.totalApps}
-                          </span>
-                        </span>
-                        {rel.sourceAwareDriftCount === 0 ? (
-                          <StatusDot tone="ok" label="0 项漂移" mono />
-                        ) : (
-                          <StatusDot
-                            tone={rel.status === 'DEPRECATED' ? 'danger' : 'warn'}
-                            label={`${rel.sourceAwareDriftCount} 项 Source-Aware 漂移`}
-                            mono
-                          />
-                        )}
-                      </div>
-
-                      <ul className="space-y-1.5 text-[12px]" style={{ color: 'var(--ink-secondary)' }}>
-                        {rel.highlights.map((item) => (
-                          <li key={item} className="flex items-start gap-1.5 text-pretty">
-                            <span
-                              className="mt-1.5 h-1 w-1 rounded-full shrink-0"
-                              style={{ backgroundColor: 'var(--ink-faint)' }}
-                              aria-hidden="true"
-                            />
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div
-                      className="flex items-center justify-between text-[11px] font-mono-tabular pt-1"
-                      style={{ color: 'var(--ink-faint)' }}
-                    >
-                      <span>Channel: {rel.channel}</span>
-                      <span>
-                        占比 {Math.round((rel.adoptedApps / PROGRAM_TOTALS.totalApps) * 100)}%
-                      </span>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-
-            <CopyCommandBar
-              command="pnpm dlx @custody/agent-kit@1.4.0 sync --registry artifactory"
-              label="升级并同步最新 agent-kit v1.4.0 规则包"
-              description="通过内网 Artifactory 同步 router / playbooks / skills 与本机 Verification Loop"
-              onCopy={() => notifyCopied('agent-kit@1.4.0 sync 升级命令')}
-            />
-          </section>
-
-          {/* Section 2: Crystallized Verification Rules */}
-          <section className="space-y-2.5" aria-label="已结晶确定性校验规则">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck
-                    className="h-4 w-4"
-                    style={{ color: 'var(--accent)' }}
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-[13.5px] font-semibold" style={{ color: 'var(--ink)' }}>
-                    已结晶确定性校验规则 (Verification Loop · Structure over Text)
-                  </h2>
-                </div>
-                <p className="text-[12px]" style={{ color: 'var(--ink-muted)' }}>
-                  每次真实故障修复 (Red → Green) 均下沉为机械化 Lint / Zod Schema / 本机 Verify / PR CI 规则，彻底替代长篇 Prompt 口头提醒。
-                </p>
-              </div>
-
-              <HairlineTabs<RuleLayerFilter>
-                ariaLabel="按验证层级筛选规则"
-                size="sm"
-                value={layerFilter}
-                onChange={setLayerFilter}
-                options={[
-                  {
-                    id: `${tabIdPrefix}-layer-ALL`,
-                    value: 'ALL',
-                    label: '全部层级',
-                    count: verificationRules.length,
-                  },
-                  {
-                    id: `${tabIdPrefix}-layer-LINT`,
-                    value: 'LINT',
-                    label: 'Lint',
-                    count: verificationRules.filter((r) => r.layer === 'LINT').length,
-                  },
-                  {
-                    id: `${tabIdPrefix}-layer-TYPE_SCHEMA`,
-                    value: 'TYPE_SCHEMA',
-                    label: 'Type / Schema',
-                    count: verificationRules.filter((r) => r.layer === 'TYPE_SCHEMA').length,
-                  },
-                  {
-                    id: `${tabIdPrefix}-layer-LOCAL_VERIFY`,
-                    value: 'LOCAL_VERIFY',
-                    label: 'Local Verify',
-                    count: verificationRules.filter((r) => r.layer === 'LOCAL_VERIFY').length,
-                  },
-                  {
-                    id: `${tabIdPrefix}-layer-PR_CI`,
-                    value: 'PR_CI',
-                    label: 'PR CI',
-                    count: verificationRules.filter((r) => r.layer === 'PR_CI').length,
-                  },
-                ]}
-              />
-            </div>
-
-            <div role="tabpanel" aria-labelledby={`${tabIdPrefix}-layer-${layerFilter}`}>
-              <DataTable<VerificationRule>
-                caption="已下沉至本地与 PR CI 的确定性校验规则表"
-                data={filteredRules}
-                columns={ruleColumns}
-                getRowId={(r) => r.id}
-                initialSorting={[{ id: 'intercepts30d', desc: true }]}
-                density="dense"
-              />
-            </div>
-          </section>
-
-          {/* Section 3: Specialized Read-Only Review Bots */}
-          <section className="space-y-2.5" aria-label="专用只读 Review Bots">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <h2 className="text-[13.5px] font-semibold" style={{ color: 'var(--ink)' }}>
-                  专用 Review Bots 权限隔离矩阵 (Bot Separation)
-                </h2>
-              </div>
-              <p className="text-[12px]" style={{ color: 'var(--ink-muted)' }}>
-                代码生成（本机 Copilot / 黑盒 Blitzy）与只读预审物理分离；云端 Bots 跑在 AWS AgentCore Firecracker MicroVM 内并由 Cedar Policy 硬件级锁死权限。
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              {reviewBots.map((bot) => (
-                <article
-                  key={bot.id}
-                  className="mcp-surface p-3.5 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3
-                        className="text-[13px] font-semibold truncate"
-                        style={{ color: 'var(--ink)' }}
-                      >
-                        {bot.name}
-                      </h3>
-                      <StatusDot tone="ok" label="Active" mono />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        tone={bot.permission === 'READ_ONLY' ? 'neutral' : 'accent'}
-                        mono
-                      >
-                        {bot.permission === 'READ_ONLY'
-                          ? 'READ_ONLY · 只读'
-                          : 'RESTRICTED_JIRA_WRITE'}
-                      </Badge>
-                      {bot.runtime && (
-                        <Badge
-                          tone={
-                            bot.runtime === 'Local Copilot Squad' ? 'neutral' : 'accent'
-                          }
-                          mono
-                        >
-                          {bot.runtime}
-                        </Badge>
-                      )}
-                    </div>
-
-                    <p
-                      className="text-[12px] leading-[1.5] text-pretty"
-                      style={{ color: 'var(--ink-secondary)' }}
-                    >
-                      {bot.role}
-                    </p>
-                  </div>
-
-                  <div
-                    className="pt-2.5 space-y-1 text-[11px] font-mono-tabular"
-                    style={{
-                      borderTop: '1px solid var(--line-subtle)',
-                      color: 'var(--ink-faint)',
-                    }}
-                  >
-                    <div className="truncate" title={bot.trigger}>
-                      触发：{bot.trigger}
-                    </div>
-                    {bot.cedarPolicy && (
-                      <Tooltip content={bot.cedarPolicy} side="top">
-                        <div
-                          tabIndex={0}
-                          className="truncate cursor-help"
-                          style={{ color: 'var(--ink-muted)' }}
-                        >
-                          Cedar: {bot.cedarPolicy}
-                        </div>
-                      </Tooltip>
-                    )}
-                    <div className="flex items-center justify-between">
-                      <span>30d 运行 {bot.runs30d}</span>
-                      <span
-                        style={{
-                          color: bot.catches30d > 0 ? 'var(--ink-secondary)' : 'var(--ink-faint)',
-                        }}
-                      >
-                        检出 {bot.catches30d}
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-          </div>
-        ) : (
-          /* ==================================================================
-             Tab 2: Human Sign-Off & SME Business Rule Workbench
-             ================================================================== */
-          <div
-            role="tabpanel"
-            aria-labelledby={`${tabIdPrefix}-tab-signoff`}
-            className="space-y-4"
-          >
-            <HairlineTabs<SignoffSubView>
-              ariaLabel="签字子视图切换"
-              size="sm"
-              value={signoffSubView}
-              onChange={setSignoffSubView}
-              options={[
-                {
-                  id: `${tabIdPrefix}-subtab-gates`,
-                  value: 'gates',
-                  label: '人类决策门禁 · Approval Gates',
-                  count: pendingCounts.pendingDecisions,
-                  dotTone: pendingCounts.pendingDecisions > 0 ? 'warn' : 'ok',
-                },
-                {
-                  id: `${tabIdPrefix}-subtab-sme`,
-                  value: 'sme',
-                  label: 'Modernize SME 业务规则台',
-                  count: pendingCounts.pendingSmeRules,
-                  dotTone: pendingCounts.pendingSmeRules > 0 ? 'warn' : 'ok',
-                },
-              ]}
-            />
-
-            <BlurCrossfade id={signoffSubView} duration={160} blur={3} morph="none">
-              {signoffSubView === 'gates' ? (
-                <div
-                  role="tabpanel"
-                  aria-labelledby={`${tabIdPrefix}-subtab-gates`}
-                  className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start"
-                >
-              <div className="min-w-0">
-                <ApprovalGates
-                  title="人类签核门禁 · Approval Gates"
-                  task="Sybase 隐式依赖登记 / WP-00 基线差签 / 结构化 CI 豁免"
-                  live
-                  gates={approvalGates}
-                  onDecide={(id, decision, value) => {
-                    const resolvedNote =
-                      value?.trim() ||
-                      (decision === 'edited' ? '附带修改条件批准（Approval Gate）' : undefined);
-                    void resolveDecisionItem(
-                      id,
-                      decision === 'rejected' ? 'REJECTED' : 'APPROVED',
-                      resolvedNote,
-                    );
-                  }}
-                />
-              </div>
-
-              <aside className="mcp-surface p-3.5 space-y-3" aria-label="签核关联应用与审计说明">
-                <div className="space-y-1">
-                  <h3 className="text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
-                    关联应用快查与依赖抽屉
-                  </h3>
-                  <p className="text-[11.5px] leading-[1.45]" style={{ color: 'var(--ink-muted)' }}>
-                    在卡片堆栈批准/退回前，可随时打开对应应用的侧边抽屉复核源码切片、Sybase 依赖锁与 WP-00 双跑指标。
-                  </p>
-                </div>
-
-                <ul className="divide-y" style={{ borderColor: 'var(--line-subtle)' }}>
-                  {decisionQueue.map((item) => (
-                    <li
-                      key={item.id}
-                      className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
-                      style={{ borderColor: 'var(--line-subtle)' }}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="font-mono-tabular text-[11.5px] font-semibold"
-                            style={{ color: 'var(--ink)' }}
-                          >
-                            {item.unitCode}
-                          </span>
-                          <Badge
-                            mono
-                            tone={
-                              item.status === 'APPROVED'
-                                ? 'ok'
-                                : item.status === 'REJECTED'
-                                  ? 'neutral'
-                                  : item.severity === 'HIGH'
-                                    ? 'danger'
-                                    : 'warn'
-                            }
-                          >
-                            {item.status === 'PENDING'
-                              ? '待批'
-                              : item.status === 'APPROVED'
-                                ? '已批准'
-                                : '已驳回'}
-                          </Badge>
-                        </div>
-                        <div
-                          className="mt-0.5 truncate text-[11.5px]"
-                          style={{ color: 'var(--ink-secondary)' }}
-                        >
-                          {item.title}
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() =>
-                          openInspector(
-                            item.unitId,
-                            item.kind === 'UNREGISTERED_DB' ? 'deps' : 'trace',
-                          )
-                        }
-                        className="shrink-0"
-                      >
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        详情
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-
-                <div
-                  className="mcp-well px-3 py-2 text-[11.5px] leading-[1.5]"
-                  style={{ color: 'var(--ink-muted)' }}
-                >
-                  每次批准、附注通过或驳回均实时追加至浏览器 Web Crypto SHA-256 防篡改账本，可在左下角「SHA-256 审计账本」逐条验签。
-                </div>
-              </aside>
-            </div>
-              ) : (
-                <div
-                  role="tabpanel"
-                  aria-labelledby={`${tabIdPrefix}-subtab-sme`}
-                  className="grid grid-cols-1 lg:grid-cols-[336px_minmax(0,1fr)] gap-4 items-start"
-                >
-          {/* Left Master Queue */}
-          <aside className="mcp-surface overflow-hidden" aria-label="人类签字与 SME 待办队列">
+            {/* Queue Header */}
             <div
-              className="flex items-center justify-between gap-2 px-3 py-2"
+              className="flex items-center justify-between px-4 py-2.5 shrink-0"
               style={{
-                borderBottom: '1px solid var(--line)',
-                backgroundColor: 'var(--bg-sidebar)',
+                borderBottom: '1px solid var(--border-hairline)',
+                background: 'var(--bg-subtle)',
               }}
             >
-              <span
-                className="inline-flex items-center gap-1 text-[12px] font-medium truncate"
-                style={{ color: 'var(--ink)' }}
-              >
-                <span>待签字队列</span>
-                <span className="font-mono-tabular" style={{ color: 'var(--ink-muted)' }}>
-                  (<NumberTicker value={pendingCounts.total} duration={380} />)
-                </span>
+              <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>
+                Sign-Off Queue
               </span>
+              <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                <span className="font-mono">
+                  <NumberTicker
+                    value={visibleSmeGroups.length + visibleDecisions.length}
+                    duration={200}
+                  />
+                </span>{' '}
+                groups ·{' '}
+                <span className="font-mono">
+                  <NumberTicker value={pendingCounts.total} duration={200} />
+                </span>{' '}
+                pending
+              </span>
+            </div>
+
+            {/* Pending / All Filter */}
+            <div
+              className="px-3 py-2 shrink-0"
+              style={{
+                borderBottom: '1px solid var(--border-hairline)',
+                background: 'var(--bg-subtle)',
+              }}
+            >
               <SegmentedControl<SignoffFilter>
-                aria-label="筛选待签字队列"
+                aria-label="Filter sign-off queue"
                 variant="tray"
                 size="sm"
-                className="shrink-0"
+                kind="radio"
+                fullWidth
                 value={signoffFilter}
                 onChange={setSignoffFilter}
-                options={[
-                  { value: 'PENDING', label: '仅待处理' },
-                  { value: 'ALL', label: '全部记录' },
-                ]}
+                options={signoffFilterOptions}
               />
             </div>
 
-            {visibleSmeGroups.length === 0 && visibleDecisions.length === 0 ? (
-              <EmptyState
-                icon={<ClipboardCheck className="h-4 w-4" />}
-                title="所有待签字项均已处理"
-                description="可切换至「全部记录」回顾历史签核与 SME 锁定规则。"
-                action={
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => setSignoffFilter('ALL')}
-                  >
-                    查看全部记录
-                  </Button>
-                }
-              />
-            ) : (
-              <div className="max-h-[680px] overflow-y-auto">
-                {/* Group 1: Modernize SME Rule Groups */}
-                {visibleSmeGroups.length > 0 && (
-                  <div>
-                    <div
-                      className="px-3 py-1.5 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--bg-subtle)',
-                        borderBottom: '1px solid var(--line-subtle)',
-                        color: 'var(--ink-muted)',
-                      }}
-                    >
-                      Modernize SME 业务规则台 ({visibleSmeGroups.length})
-                    </div>
-                    <ul className="divide-y" style={{ borderColor: 'var(--line-subtle)' }}>
-                      {visibleSmeGroups.map((group) => {
-                        const pending = countPendingRules(group);
-                        const isSelected =
-                          activeSelection?.kind === 'SME_GROUP' &&
-                          activeSelection.id === group.id;
-                        return (
-                          <li key={group.id} style={{ borderColor: 'var(--line-subtle)' }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelection({ kind: 'SME_GROUP', id: group.id });
-                                setRejectingRuleId(null);
-                                setRejectRuleNote('');
-                              }}
-                              aria-current={isSelected ? 'true' : undefined}
-                              className={`w-full px-3 py-2.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
-                                isSelected ? '' : 'hover:bg-[var(--bg-hover)]'
-                              }`}
-                              style={{
-                                backgroundColor: isSelected
-                                  ? 'var(--accent-soft)'
-                                  : undefined,
-                                boxShadow: isSelected
-                                  ? 'inset 2px 0 0 var(--accent)'
-                                  : 'none',
-                              }}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className="font-mono-tabular text-[12px] font-semibold"
-                                  style={{ color: 'var(--ink)' }}
-                                >
-                                  {group.unitId}
-                                </span>
-                                {pending > 0 ? (
-                                  <StatusDot
-                                    tone="warn"
-                                    label={`${pending} 条待确认`}
-                                    mono
-                                  />
-                                ) : (
-                                  <StatusDot tone="ok" label="已全锁" mono />
-                                )}
-                              </div>
-                              <div
-                                className="mt-0.5 truncate text-[12px] font-medium"
-                                style={{ color: 'var(--ink-secondary)' }}
-                              >
-                                {group.unitName}
-                              </div>
-                              <div
-                                className="mt-0.5 truncate text-[11px]"
-                                style={{ color: 'var(--ink-faint)' }}
-                              >
-                                {group.l2Flow}
-                              </div>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Group 2: Human Decision Queue */}
-                {visibleDecisions.length > 0 && (
-                  <div>
-                    <div
-                      className="px-3 py-1.5 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--bg-subtle)',
-                        borderTop:
-                          visibleSmeGroups.length > 0
-                            ? '1px solid var(--line)'
-                            : undefined,
-                        borderBottom: '1px solid var(--line-subtle)',
-                        color: 'var(--ink-muted)',
-                      }}
-                    >
-                      人类决策签核队列 ({visibleDecisions.length})
-                    </div>
-                    <ul className="divide-y" style={{ borderColor: 'var(--line-subtle)' }}>
-                      {visibleDecisions.map((item) => {
-                        const isSelected =
-                          activeSelection?.kind === 'DECISION' &&
-                          activeSelection.id === item.id;
-                        const dotTone: SignalTone =
-                          item.status === 'APPROVED'
-                            ? 'ok'
-                            : item.status === 'REJECTED'
-                              ? 'neutral'
-                              : item.severity === 'HIGH'
-                                ? 'danger'
-                                : 'warn';
-
-                        return (
-                          <li key={item.id} style={{ borderColor: 'var(--line-subtle)' }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelection({ kind: 'DECISION', id: item.id });
-                                setDecisionNote('');
-                              }}
-                              aria-current={isSelected ? 'true' : undefined}
-                              className={`w-full px-3 py-2.5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
-                                isSelected ? '' : 'hover:bg-[var(--bg-hover)]'
-                              }`}
-                              style={{
-                                backgroundColor: isSelected
-                                  ? 'var(--accent-soft)'
-                                  : undefined,
-                                boxShadow: isSelected
-                                  ? 'inset 2px 0 0 var(--accent)'
-                                  : 'none',
-                              }}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span
-                                    className="font-mono-tabular text-[11.5px] font-semibold"
-                                    style={{ color: 'var(--ink)' }}
-                                  >
-                                    {item.unitCode}
-                                  </span>
-                                  <span
-                                    className="text-[11px] truncate"
-                                    style={{ color: 'var(--ink-muted)' }}
-                                  >
-                                    {DECISION_KIND_LABEL[item.kind]}
-                                  </span>
-                                </div>
-                                <StatusDot
-                                  tone={dotTone}
-                                  label={
-                                    item.status === 'PENDING'
-                                      ? item.severity === 'HIGH'
-                                        ? '高优待批'
-                                        : '待批'
-                                      : item.status === 'APPROVED'
-                                        ? '已批准'
-                                        : '已驳回'
-                                  }
-                                />
-                              </div>
-                              <div
-                                className="mt-1 line-clamp-2 text-[12px] text-pretty"
-                                style={{ color: 'var(--ink-secondary)' }}
-                              >
-                                {item.title}
-                              </div>
-                              <div
-                                className="mt-1 font-mono-tabular text-[10.5px]"
-                                style={{ color: 'var(--ink-faint)' }}
-                              >
-                                {item.jiraKey ? `${item.jiraKey} · ` : ''}
-                                {item.createdAt}
-                              </div>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-          </aside>
-
-          {/* Right Calm Detail & Sign-Off Surface */}
-          <section className="mcp-surface p-4 sm:p-5 min-w-0" aria-label="签字与审批详情面板">
-            {/* Case A: SME Business Rule Group */}
-            {activeSmeGroup && (
-              <div className="space-y-4">
-                <div
-                  className="flex flex-wrap items-start justify-between gap-3 pb-3.5"
-                  style={{ borderBottom: '1px solid var(--line)' }}
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div
-                      className="flex flex-wrap items-center gap-1.5 text-[11.5px]"
-                      style={{ color: 'var(--ink-muted)' }}
-                    >
-                      <span>{activeSmeGroup.l1Domain}</span>
-                      <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span style={{ color: 'var(--ink)' }}>{activeSmeGroup.l2Flow}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2
-                        className="font-mono-tabular text-[15px] font-semibold"
-                        style={{ color: 'var(--ink)' }}
-                      >
-                        {activeSmeGroup.unitId}
-                      </h2>
-                      <span className="text-[14px] font-medium" style={{ color: 'var(--ink)' }}>
-                        {activeSmeGroup.unitName}
-                      </span>
-                    </div>
-                  </div>
-
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => openInspector(activeSmeGroup.unitId, 'trace')}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    打开应用详情
-                  </Button>
-                </div>
-
-                {/* Blitzy Input Spec Binding Note */}
-                {activeSmeGroup.blitzyInputBound && (
-                  <div className="mcp-well flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Badge tone="accent" mono>
-                        Blitzy Input Spec 绑定
-                      </Badge>
-                      <span style={{ color: 'var(--ink-secondary)' }}>
-                        人类 SME 签字锁定后，下列业务规则将作为 Modernize (Blitzy) 入口权威规格并写入 SHA-256 审计账本。
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Batch Action Bar */}
-                {(() => {
-                  const pendingInGroup = activeSmeGroup.rules.filter(
-                    (r) => r.status === 'PENDING',
-                  );
-                  const allPendingChecked =
-                    pendingInGroup.length > 0 &&
-                    pendingInGroup.every((r) => activeCheckedRuleIds.includes(r.id));
-
-                  return (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-2 text-[12px] cursor-pointer select-none">
-                        <CheckboxField
-                          checked={allPendingChecked}
-                          indeterminate={
-                            pendingInGroup.length > 0 &&
-                            activeCheckedRuleIds.length > 0 &&
-                            !allPendingChecked
-                          }
-                          disabled={pendingInGroup.length === 0}
-                          onCheckedChange={() => toggleSelectAllPendingInGroup(activeSmeGroup)}
-                          ariaLabel="全选当前应用全部待确认业务规则"
-                        />
-                        <span style={{ color: 'var(--ink-secondary)' }}>
-                          全选待确认规则 ({activeCheckedRuleIds.length}/{pendingInGroup.length})
-                        </span>
-                      </label>
-
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={submitting || activeCheckedRuleIds.length === 0}
-                        onClick={() => void handleBatchConfirmRules(activeSmeGroup)}
-                      >
-                        <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                        确认所选规则 ({activeCheckedRuleIds.length})
-                      </Button>
-                    </div>
-                  );
-                })()}
-
-                {/* Clean 3-Column Business Rule Table */}
-                <div
-                  className="rounded-[8px] overflow-hidden"
-                  style={{ border: '1px solid var(--line)' }}
-                >
-                  <div
-                    className="hidden md:grid md:grid-cols-[120px_1fr_1.35fr_1fr] gap-3 px-3.5 py-2 text-[11.5px] font-medium"
+            {/* Hairline Queue List */}
+            <div className="flex-1 overflow-y-auto">
+              {/* Approval Gates Ledger Overview Row */}
+              {(() => {
+                const isLedgerSelected = activeSelection.kind === 'GATES_LEDGER';
+                return (
+                  <button
+                    type="button"
+                    aria-current={isLedgerSelected ? 'true' : undefined}
+                    data-selected={isLedgerSelected || undefined}
+                    onClick={() => setSelection({ kind: 'GATES_LEDGER' })}
+                    className="row-item w-full text-left px-4 py-3 flex items-center justify-between gap-2 cursor-pointer"
                     style={{
-                      backgroundColor: 'var(--bg-sidebar)',
-                      borderBottom: '1px solid var(--line)',
-                      color: 'var(--ink-muted)',
+                      borderBottom: '1px solid var(--border-hairline)',
                     }}
                   >
-                    <div>规则编号</div>
-                    <div>输入 Input</div>
-                    <div>核算 / 校验逻辑</div>
-                    <div>输出 Output</div>
-                  </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <ShieldCheck
+                          size={13}
+                          color={isLedgerSelected ? 'var(--accent-text)' : 'var(--text-secondary)'}
+                        />
+                        <span
+                          className="text-[12.5px] font-medium truncate"
+                          style={{
+                            color: isLedgerSelected ? 'var(--accent-text)' : 'var(--text-primary)',
+                          }}
+                        >
+                          Approval Gates Ledger
+                        </span>
+                      </div>
+                      <div
+                        className="text-[11.5px] truncate tabular-nums"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {pendingCounts.pendingDecisions} open · {decisionQueue.length} gates total
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className="text-[11px] font-medium px-1.5 py-0.5 rounded-[5px]"
+                        style={{
+                          background: 'var(--bg-subtle)',
+                          border: '1px solid var(--border-hairline)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        Ledger
+                      </span>
+                      <span
+                        className="w-[7px] h-[7px] rounded-full shrink-0"
+                        style={{
+                          background:
+                            pendingCounts.pendingDecisions > 0 ? 'var(--amber)' : 'var(--emerald)',
+                        }}
+                      />
+                    </div>
+                  </button>
+                );
+              })()}
 
-                  <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+              {visibleSmeGroups.length === 0 && visibleDecisions.length === 0 ? (
+                <div className="px-4 py-8 text-center space-y-2.5">
+                  <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                    All pending sign-off items resolved.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-ghost h-7 px-2.5"
+                    onClick={() => setSignoffFilter('ALL')}
+                  >
+                    Show all items
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {visibleSmeGroups.map((group) => {
+                    const pending = countPendingRules(group);
+                    const isSelected =
+                      activeSelection.kind === 'SME_GROUP' && activeSelection.id === group.id;
+                    const dotColor = pending > 0 ? 'var(--amber)' : 'var(--emerald)';
+                    const metaText =
+                      pending > 0
+                        ? `${pending}/${group.rules.length} rules pending SME`
+                        : `All ${group.rules.length} rules locked`;
+
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        aria-current={isSelected ? 'true' : undefined}
+                        data-selected={isSelected || undefined}
+                        onClick={() => {
+                          setSelection({ kind: 'SME_GROUP', id: group.id });
+                          setRejectingRuleId(null);
+                          setRejectRuleNote('');
+                        }}
+                        className="row-item w-full text-left px-4 py-3 flex items-center justify-between gap-2 cursor-pointer"
+                        style={{
+                          borderBottom: '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <span className="text-[12.5px] font-medium truncate">
+                              <span
+                                className="tabular-nums"
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  color: isSelected ? 'var(--accent-text)' : 'var(--text-primary)',
+                                }}
+                              >
+                                {group.unitId}
+                              </span>{' '}
+                              <span style={{ color: 'var(--text-primary)' }}>
+                                · {group.unitName}
+                              </span>
+                            </span>
+                          </div>
+                          <div
+                            className="text-[11.5px] truncate tabular-nums"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            {metaText}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className="text-[11px] font-medium px-1.5 py-0.5 rounded-[5px]"
+                            style={{
+                              background: 'var(--bg-subtle)',
+                              border: '1px solid var(--border-hairline)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            SME
+                          </span>
+                          <span
+                            className="w-[7px] h-[7px] rounded-full shrink-0"
+                            style={{ background: dotColor }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {visibleDecisions.map((item) => {
+                    const isSelected =
+                      activeSelection.kind === 'DECISION' && activeSelection.id === item.id;
+                    const dotColor =
+                      item.status === 'APPROVED'
+                        ? 'var(--emerald)'
+                        : item.status === 'REJECTED'
+                          ? 'var(--rose)'
+                          : item.severity === 'HIGH'
+                            ? 'var(--rose)'
+                            : 'var(--amber)';
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-current={isSelected ? 'true' : undefined}
+                        data-selected={isSelected || undefined}
+                        onClick={() => {
+                          setSelection({ kind: 'DECISION', id: item.id });
+                          setDecisionNote('');
+                        }}
+                        className="row-item w-full text-left px-4 py-3 flex items-center justify-between gap-2 cursor-pointer"
+                        style={{
+                          borderBottom: '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <span className="text-[12.5px] font-medium truncate">
+                              <span
+                                className="tabular-nums"
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  color: isSelected ? 'var(--accent-text)' : 'var(--text-primary)',
+                                }}
+                              >
+                                {item.unitCode}
+                              </span>{' '}
+                              <span style={{ color: 'var(--text-primary)' }}>· {item.title}</span>
+                            </span>
+                          </div>
+                          <div
+                            className="text-[11.5px] truncate"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            {DECISION_KIND_LABEL[item.kind]} ·{' '}
+                            {item.status === 'PENDING' ? 'Pending sign-off' : item.status}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className="text-[11px] font-medium px-1.5 py-0.5 rounded-[5px]"
+                            style={{
+                              background: 'var(--bg-subtle)',
+                              border: '1px solid var(--border-hairline)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            Gate
+                          </span>
+                          <span
+                            className="w-[7px] h-[7px] rounded-full shrink-0"
+                            style={{ background: dotColor }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </aside>
+
+          {/* RIGHT PANE: Dense Sign-Off Workbench */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
+            <BlurCrossfade id={selectionKey} duration={140} blur={2} morph="none">
+              {/* Case A: SME Rule Group Workbench */}
+              {activeSmeGroup && (
+                <div className="flex flex-col gap-4">
+                  {(() => {
+                    const pendingInGroup = activeSmeGroup.rules.filter(
+                      (r) => r.status === 'PENDING',
+                    );
+                    const confirmedCount = activeSmeGroup.rules.filter(
+                      (r) => r.status === 'CONFIRMED',
+                    ).length;
+                    const allPendingChecked =
+                      pendingInGroup.length > 0 &&
+                      pendingInGroup.every((r) => activeCheckedRuleIds.includes(r.id));
+
+                    const firstPendingId = pendingInGroup[0]?.id;
+                    const segments = activeSmeGroup.rules.map((r) => ({
+                      id: r.id,
+                      label: r.code,
+                      state:
+                        r.status === 'CONFIRMED'
+                          ? ('done' as const)
+                          : r.id === firstPendingId
+                            ? ('active' as const)
+                            : ('pending' as const),
+                    }));
+
+                    return (
+                      <>
+                        {/* Detail Header */}
+                        <div
+                          className="flex flex-col gap-3 pb-3.5"
+                          style={{ borderBottom: '1px solid var(--border-hairline)' }}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-4">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2 mb-1">
+                                <h2
+                                  className="text-[16px] font-semibold tracking-[-0.022em]"
+                                  style={{ color: 'var(--text-primary)' }}
+                                >
+                                  <span className="font-mono">{activeSmeGroup.unitId}</span> ·{' '}
+                                  {activeSmeGroup.unitName}
+                                </h2>
+                                <span
+                                  className="text-[11px] font-medium px-1.5 py-0.5 rounded-[5px]"
+                                  style={{
+                                    background: 'var(--bg-subtle)',
+                                    border: '1px solid var(--border-hairline)',
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  SME Rule Sign-Off
+                                </span>
+                                <span
+                                  className="text-[11.5px] tabular-nums"
+                                  style={{
+                                    color:
+                                      pendingInGroup.length === 0
+                                        ? 'var(--emerald-text)'
+                                        : 'var(--text-secondary)',
+                                  }}
+                                >
+                                  <span className="font-mono">
+                                    <NumberTicker value={confirmedCount} duration={220} />/
+                                    {activeSmeGroup.rules.length}
+                                  </span>{' '}
+                                  confirmed
+                                </span>
+                              </div>
+                              <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                                Extracted business rules require explicit human SME confirmation
+                                before WP-00 baseline seal.
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => openInspector(activeSmeGroup.unitId, 'trace')}
+                              className="btn-ghost h-7 px-2.5"
+                            >
+                              <ArrowUpRight size={13} />
+                              <span>Inspect App</span>
+                            </button>
+                          </div>
+
+                          <SegmentedProgressBar
+                            ariaLabel={`${activeSmeGroup.unitId} rule sign-off progress`}
+                            segments={segments}
+                          />
+                        </div>
+
+                        {/* Unboxed Hairline Batch Selection Strip */}
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-3 pb-3"
+                          style={{
+                            borderBottom: '1px solid var(--border-hairline)',
+                          }}
+                        >
+                          <label className="inline-flex items-center gap-2.5 text-[12px] cursor-pointer select-none">
+                            <CheckboxField
+                              checked={allPendingChecked}
+                              indeterminate={
+                                pendingInGroup.length > 0 &&
+                                activeCheckedRuleIds.length > 0 &&
+                                !allPendingChecked
+                              }
+                              disabled={pendingInGroup.length === 0 || submitting}
+                              onCheckedChange={() => toggleSelectAllPendingInGroup(activeSmeGroup)}
+                              ariaLabel="Select all pending rules"
+                            />
+                            <span style={{ color: 'var(--text-secondary)' }}>
+                              Select all pending (
+                              <span className="font-mono tabular-nums">
+                                {activeCheckedRuleIds.length}/{pendingInGroup.length}
+                              </span>
+                              )
+                            </span>
+                          </label>
+
+                          {activeCheckedRuleIds.length > 0 ? (
+                            <HoldToConfirm
+                              label={`Hold to Confirm (${activeCheckedRuleIds.length})`}
+                              holdingLabel={`Confirming ${activeCheckedRuleIds.length}…`}
+                              disabled={submitting}
+                              onConfirm={() => handleBatchConfirmRules(activeSmeGroup)}
+                            />
+                          ) : (
+                            <button type="button" disabled className="btn-primary h-7 px-3">
+                              <CheckSquare size={13} weight="duotone" />
+                              <span>Confirm Selected (0)</span>
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {/* Hairline Rule Cards */}
+                  <div className="flex flex-col gap-3">
                     {activeSmeGroup.rules.map((rule) => {
                       const isPending = rule.status === 'PENDING';
                       const isChecked = activeCheckedRuleIds.includes(rule.id);
                       const isRejecting = rejectingRuleId === rule.id;
 
+                      const statusDotColor =
+                        rule.status === 'CONFIRMED'
+                          ? 'var(--emerald)'
+                          : rule.status === 'REJECTED'
+                            ? 'var(--rose)'
+                            : 'var(--amber)';
+                      const statusTextColor =
+                        rule.status === 'CONFIRMED'
+                          ? 'var(--emerald-text)'
+                          : rule.status === 'REJECTED'
+                            ? 'var(--rose-text)'
+                            : 'var(--amber-text)';
+                      const statusLabel =
+                        rule.status === 'CONFIRMED'
+                          ? 'Locked'
+                          : rule.status === 'REJECTED'
+                            ? 'Rejected'
+                            : 'Pending';
+
                       return (
                         <div
                           key={rule.id}
-                          className="p-3.5 space-y-3"
+                          className="rounded-[7px] overflow-hidden"
                           style={{
-                            borderColor: 'var(--line)',
-                            backgroundColor: isChecked
-                              ? 'var(--accent-soft)'
-                              : 'var(--bg-surface)',
+                            background: 'var(--bg-surface)',
+                            border: isChecked
+                              ? '1px solid var(--accent-border)'
+                              : '1px solid var(--border-hairline)',
                           }}
                         >
-                          <div className="grid grid-cols-1 md:grid-cols-[120px_1fr_1.35fr_1fr] gap-3 items-start">
-                            {/* Rule Code + Checkbox + Status */}
-                            <div className="space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <CheckboxField
-                                  ariaLabel={`选择规则 ${rule.code}`}
-                                  disabled={!isPending}
-                                  checked={isChecked}
-                                  onCheckedChange={() =>
-                                    toggleRuleChecked(activeSmeGroup.id, rule.id)
-                                  }
-                                />
-                                <span
-                                  className="font-mono-tabular text-[12.5px] font-semibold"
-                                  style={{ color: 'var(--ink)' }}
-                                >
-                                  {rule.code}
-                                </span>
-                              </div>
-                              <div>
-                                {rule.status === 'CONFIRMED' ? (
-                                  <StatusDot tone="ok" label="已签字锁定" />
-                                ) : rule.status === 'REJECTED' ? (
-                                  <StatusDot tone="danger" label="已驳回" />
-                                ) : (
-                                  <StatusDot tone="warn" label="待 SME 确认" />
-                                )}
-                              </div>
-                              <div
-                                className="font-mono-tabular text-[11px]"
-                                style={{ color: 'var(--ink-faint)' }}
-                              >
-                                提取置信度 {rule.confidence}%
-                              </div>
-                            </div>
-
-                            {/* Input */}
-                            <div className="space-y-0.5">
-                              <div
-                                className="md:hidden text-[11px] font-medium"
-                                style={{ color: 'var(--ink-muted)' }}
-                              >
-                                输入 Input
-                              </div>
-                              <p
-                                className="text-[12.5px] text-pretty"
-                                style={{ color: 'var(--ink-secondary)' }}
-                              >
-                                {rule.inputSpec}
-                              </p>
-                            </div>
-
-                            {/* Logic */}
-                            <div className="space-y-0.5">
-                              <div
-                                className="md:hidden text-[11px] font-medium"
-                                style={{ color: 'var(--ink-muted)' }}
-                              >
-                                核算 / 校验逻辑
-                              </div>
-                              <p
-                                className="text-[12.5px] font-medium text-pretty"
-                                style={{ color: 'var(--ink)' }}
-                              >
-                                {rule.logicSpec}
-                              </p>
-                            </div>
-
-                            {/* Output */}
-                            <div className="space-y-0.5">
-                              <div
-                                className="md:hidden text-[11px] font-medium"
-                                style={{ color: 'var(--ink-muted)' }}
-                              >
-                                输出 Output
-                              </div>
-                              <p
-                                className="text-[12.5px] text-pretty"
-                                style={{ color: 'var(--ink-secondary)' }}
-                              >
-                                {rule.outputSpec}
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Existing SME Note */}
-                          {rule.smeNote && (
-                            <div
-                              className="rounded-[6px] px-2.5 py-1.5 text-[12px]"
-                              style={{
-                                backgroundColor: 'var(--bg-well)',
-                                border: '1px solid var(--line)',
-                                color: 'var(--ink-secondary)',
-                              }}
-                            >
-                              <span className="font-medium" style={{ color: 'var(--ink)' }}>
-                                SME 批注：
-                              </span>
-                              {rule.smeNote}
-                            </div>
-                          )}
-
-                          {/* Bottom Bar: Base UI Collapsible Original Code + WP-00 Example + Inline Actions */}
+                          {/* Rule Header Row (Approve / Reject ALWAYS visible) */}
                           <div
-                            className="flex flex-wrap items-start justify-between gap-2 pt-2"
-                            style={{ borderTop: '1px solid var(--line-subtle)' }}
+                            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2"
+                            style={{
+                              background: isChecked ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                              borderBottom: '1px solid var(--border-hairline)',
+                            }}
                           >
-                            <CollapsiblePanel
-                              className="flex-1 min-w-[240px]"
-                              trigger={
-                                <>
-                                  <FileCode2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                  <span>
-                                    展开源码 ({rule.sourceRef}) 与 WP-00 基线真值样例
-                                  </span>
-                                </>
-                              }
-                            >
-                              <div className="pt-2.5 space-y-2.5">
-                                <div className="space-y-1">
-                                  <div
-                                    className="font-mono-tabular text-[11px]"
-                                    style={{ color: 'var(--ink-muted)' }}
-                                  >
-                                    Source: {rule.sourceRef}
-                                  </div>
-                                  <pre
-                                    className="mcp-well p-3 font-mono-tabular text-[11.5px] leading-[1.6] overflow-x-auto"
-                                    style={{ color: 'var(--ink)' }}
-                                  >
-                                    {rule.sourceSnippet}
-                                  </pre>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <div className="mcp-well p-2.5 space-y-0.5">
-                                    <div
-                                      className="font-mono-tabular text-[10.5px]"
-                                      style={{ color: 'var(--ink-faint)' }}
-                                    >
-                                      WP-00 BASELINE INPUT
-                                    </div>
-                                    <div
-                                      className="font-mono-tabular text-[11.5px]"
-                                      style={{ color: 'var(--ink)' }}
-                                    >
-                                      {rule.baselineExampleIn}
-                                    </div>
-                                  </div>
-                                  <div className="mcp-well p-2.5 space-y-0.5">
-                                    <div
-                                      className="font-mono-tabular text-[10.5px]"
-                                      style={{ color: 'var(--ink-faint)' }}
-                                    >
-                                      WP-00 BASELINE OUTPUT
-                                    </div>
-                                    <div
-                                      className="font-mono-tabular text-[11.5px]"
-                                      style={{ color: 'var(--ink)' }}
-                                    >
-                                      {rule.baselineExampleOut}
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            </CollapsiblePanel>
+                            <div className="flex items-center gap-2.5">
+                              <CheckboxField
+                                ariaLabel={`Select rule ${rule.code}`}
+                                disabled={!isPending || submitting}
+                                checked={isChecked}
+                                onCheckedChange={() =>
+                                  toggleRuleChecked(activeSmeGroup.id, rule.id)
+                                }
+                              />
+                              <span
+                                className="font-mono text-[12.5px] font-semibold tabular-nums"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {rule.code}
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium">
+                                <span
+                                  className="h-[7px] w-[7px] rounded-full shrink-0"
+                                  style={{ background: statusDotColor }}
+                                />
+                                <span style={{ color: statusTextColor }}>{statusLabel}</span>
+                              </span>
+                            </div>
 
                             {isPending && !isRejecting && (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <Button
-                                  variant="ghost"
-                                  size="xs"
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
                                   disabled={submitting}
                                   onClick={() => {
                                     setRejectingRuleId(rule.id);
                                     setRejectRuleNote('');
                                   }}
+                                  className="btn-ghost h-7 px-2.5"
                                 >
-                                  <X className="h-3 w-3" aria-hidden="true" />
-                                  驳回并批注
-                                </Button>
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
+                                  <X size={12} />
+                                  <span>Reject</span>
+                                </button>
+                                <button
+                                  type="button"
                                   disabled={submitting}
                                   onClick={() =>
                                     void handleConfirmSingleRule(activeSmeGroup, rule.id)
                                   }
+                                  className="btn-secondary h-7 px-2.5"
                                 >
-                                  <Check className="h-3 w-3" aria-hidden="true" />
-                                  单独确认
-                                </Button>
+                                  <Check size={12} weight="bold" color="var(--emerald-text)" />
+                                  <span>Confirm</span>
+                                </button>
                               </div>
                             )}
                           </div>
 
-                          {/* Inline Reject Form */}
+                          {/* Hairline Input / Logic / Output Table */}
+                          <div className="grid grid-cols-1 md:grid-cols-3">
+                            <div
+                              className="px-3.5 py-2.5 border-b md:border-b-0 md:border-r min-w-0"
+                              style={{ borderColor: 'var(--border-hairline)' }}
+                            >
+                              <div
+                                className="text-[11px] font-medium mb-1"
+                                style={{ color: 'var(--text-tertiary)' }}
+                              >
+                                Input
+                              </div>
+                              <p
+                                className="text-[12.5px] leading-[1.5] [overflow-wrap:break-word]"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {renderSpecWithIdentifiers(rule.inputSpec)}
+                              </p>
+                            </div>
+
+                            <div
+                              className="px-3.5 py-2.5 border-b md:border-b-0 md:border-r min-w-0"
+                              style={{ borderColor: 'var(--border-hairline)' }}
+                            >
+                              <div
+                                className="text-[11px] font-medium mb-1"
+                                style={{ color: 'var(--text-tertiary)' }}
+                              >
+                                Logic
+                              </div>
+                              <p
+                                className="text-[12.5px] font-medium leading-[1.5] [overflow-wrap:break-word]"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {renderSpecWithIdentifiers(rule.logicSpec)}
+                              </p>
+                            </div>
+
+                            <div className="px-3.5 py-2.5 min-w-0">
+                              <div
+                                className="text-[11px] font-medium mb-1"
+                                style={{ color: 'var(--text-tertiary)' }}
+                              >
+                                Output
+                              </div>
+                              <p
+                                className="text-[12.5px] leading-[1.5] [overflow-wrap:break-word]"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {renderSpecWithIdentifiers(rule.outputSpec)}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Source Snippet Disclosure */}
+                          <div
+                            className="px-3.5 py-2"
+                            style={{ borderTop: '1px solid var(--border-hairline)' }}
+                          >
+                            <CollapsiblePanel
+                              trigger={
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px]">
+                                  <FileCode size={13} />
+                                  <span>{rule.sourceRef}</span>
+                                </span>
+                              }
+                            >
+                              <pre
+                                className="mt-2 rounded-[7px] p-3 font-mono text-[11.5px] leading-[1.6] overflow-x-auto"
+                                style={{
+                                  background: 'var(--bg-canvas)',
+                                  border: '1px solid var(--border-hairline)',
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                {rule.sourceSnippet}
+                              </pre>
+                            </CollapsiblePanel>
+                          </div>
+
+                          {/* Reject Rationale Input Bar (28px control height + explicit label + hairline border) */}
                           {isPending && isRejecting && (
                             <div
-                              className="rounded-[6px] p-2.5 space-y-2"
+                              className="px-3.5 py-2.5 space-y-2"
                               style={{
-                                backgroundColor: 'var(--signal-danger-soft)',
-                                border: '1px solid var(--signal-danger-line)',
+                                borderTop: '1px solid var(--border-hairline)',
+                                background: 'var(--bg-subtle)',
                               }}
                             >
-                              <label className="block space-y-1">
-                                <span
-                                  className="text-[11.5px] font-medium"
-                                  style={{ color: 'var(--signal-danger)' }}
-                                >
-                                  填写 SME 驳回意见（将写入审计日志并退回修正规格）
-                                </span>
+                              <label
+                                htmlFor={`${rejectInputId}-${rule.id}`}
+                                className="block text-[11px] font-medium"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                Rejection rationale (required)
+                              </label>
+                              <div className="flex flex-wrap items-center gap-2">
                                 <input
+                                  id={`${rejectInputId}-${rule.id}`}
                                   type="text"
                                   value={rejectRuleNote}
                                   onChange={(e) => setRejectRuleNote(e.target.value)}
-                                  placeholder="例如：闰年特例仅适用 2022 前签署的 LEGACY_INST 合同，请补充生效日期条件"
-                                  className="w-full h-8 rounded-[6px] px-2.5 text-[12px] outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                                  placeholder="Explain why extracted rule diverges from production logic..."
+                                  className="flex-1 min-w-[220px] h-7 rounded-[5px] px-2.5 text-[12px]"
                                   style={{
-                                    backgroundColor: 'var(--bg-surface)',
-                                    border: '1px solid var(--line-strong)',
-                                    color: 'var(--ink)',
+                                    background: 'var(--bg-canvas)',
+                                    border: '1px solid var(--border-hairline)',
+                                    color: 'var(--text-primary)',
                                   }}
                                 />
-                              </label>
-                              <div className="flex items-center justify-end gap-1.5">
-                                <Button
-                                  variant="ghost"
-                                  size="xs"
+                                <button
+                                  type="button"
                                   onClick={() => {
                                     setRejectingRuleId(null);
                                     setRejectRuleNote('');
                                   }}
+                                  className="btn-ghost h-7 px-2.5"
                                 >
-                                  取消
-                                </Button>
-                                <Button
-                                  variant="danger"
-                                  size="xs"
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
                                   disabled={submitting || rejectRuleNote.trim().length === 0}
-                                  onClick={() =>
-                                    void handleRejectSingleRule(activeSmeGroup, rule)
-                                  }
+                                  onClick={() => void handleRejectSingleRule(activeSmeGroup, rule)}
+                                  className="btn-danger-compact h-7 px-2.5"
                                 >
-                                  确认驳回 {rule.code}
-                                </Button>
+                                  Confirm Reject
+                                </button>
                               </div>
                             </div>
                           )}
@@ -1574,219 +1183,505 @@ export function StandardsReviewPage() {
                     })}
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Case B: DecisionQueueItem */}
-            {activeDecision && (
-              <div className="space-y-4">
-                <div
-                  className="flex flex-wrap items-start justify-between gap-3 pb-3.5"
-                  style={{ borderBottom: '1px solid var(--line)' }}
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge mono>{DECISION_KIND_LABEL[activeDecision.kind]}</Badge>
-                      {activeDecision.status === 'PENDING' ? (
-                        <Badge
-                          tone={activeDecision.severity === 'HIGH' ? 'danger' : 'warn'}
-                          mono
+              {/* Case B: Individual Decision Gate Workbench */}
+              {activeDecision && (
+                <div className="flex flex-col gap-4">
+                  <div
+                    className="flex flex-wrap items-start justify-between gap-4 pb-3.5"
+                    style={{ borderBottom: '1px solid var(--border-hairline)' }}
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <h2
+                          className="text-[16px] font-semibold tracking-[-0.022em]"
+                          style={{ color: 'var(--text-primary)' }}
                         >
-                          {activeDecision.severity} PRIORITY
-                        </Badge>
-                      ) : (
-                        <StatusDot
-                          tone={activeDecision.status === 'APPROVED' ? 'ok' : 'neutral'}
-                          label={
-                            activeDecision.status === 'APPROVED' ? '已批准 / 确认' : '已驳回'
-                          }
-                        />
-                      )}
-                      {activeDecision.jiraKey && (
+                          <span className="font-mono">{activeDecision.unitCode}</span> ·{' '}
+                          {activeDecision.title}
+                        </h2>
                         <span
-                          className="font-mono-tabular text-[12px] font-medium"
-                          style={{ color: 'var(--accent)' }}
+                          className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                          style={{
+                            background:
+                              activeDecision.severity === 'HIGH'
+                                ? 'var(--rose-soft)'
+                                : 'var(--amber-soft)',
+                            color:
+                              activeDecision.severity === 'HIGH'
+                                ? 'var(--rose-text)'
+                                : 'var(--amber-text)',
+                            border:
+                              activeDecision.severity === 'HIGH'
+                                ? '1px solid var(--signal-danger-line)'
+                                : '1px solid var(--signal-warn-line)',
+                          }}
                         >
-                          {activeDecision.jiraKey}
+                          {activeDecision.severity === 'HIGH'
+                            ? 'High Risk'
+                            : activeDecision.severity}
                         </span>
-                      )}
-                      <span
-                        className="font-mono-tabular text-[11.5px]"
-                        style={{ color: 'var(--ink-faint)' }}
-                      >
-                        {activeDecision.createdAt}
-                      </span>
+                        <span className="text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
+                          {DECISION_KIND_LABEL[activeDecision.kind]} ·{' '}
+                          <span className="font-mono">{activeDecision.createdAt}</span>
+                        </span>
+                      </div>
+                      <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                        {activeDecision.detailText}
+                      </p>
                     </div>
 
-                    <h2
-                      className="text-[15px] font-semibold text-pretty"
-                      style={{ color: 'var(--ink)' }}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openInspector(
+                          activeDecision.unitId,
+                          activeDecision.kind === 'UNREGISTERED_DB' ? 'deps' : 'trace',
+                        )
+                      }
+                      className="btn-ghost h-7 px-2.5"
                     >
-                      {activeDecision.title}
-                    </h2>
-                    <p className="text-[12.5px] text-pretty" style={{ color: 'var(--ink-muted)' }}>
-                      {activeDecision.subtitle}
-                    </p>
+                      <ArrowUpRight size={13} />
+                      <span>Inspect App</span>
+                    </button>
                   </div>
 
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      openInspector(
-                        activeDecision.unitId,
-                        activeDecision.kind === 'UNREGISTERED_DB' ? 'deps' : 'trace',
-                      )
-                    }
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    查看 {activeDecision.unitCode}
-                  </Button>
-                </div>
-
-                {/* Evidence Key-Value Table */}
-                <div className="space-y-1.5">
-                  <h3 className="text-[12px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-                    结构化审计证据 (Evidence Snapshot)
-                  </h3>
+                  {/* Hairline Evidence Table */}
                   <div
-                    className="rounded-[8px] overflow-hidden"
-                    style={{ border: '1px solid var(--line)' }}
-                  >
-                    <table className="w-full border-collapse text-left">
-                      <tbody className="divide-y" style={{ borderColor: 'var(--line-subtle)' }}>
-                        {activeDecision.evidence.map((row) => (
-                          <tr
-                            key={row.label}
-                            style={{ borderColor: 'var(--line-subtle)' }}
-                          >
-                            <th
-                              scope="row"
-                              className="w-40 px-3.5 py-2.5 text-[12px] font-medium align-top"
-                              style={{
-                                backgroundColor: 'var(--bg-sidebar)',
-                                color: 'var(--ink-muted)',
-                              }}
-                            >
-                              {row.label}
-                            </th>
-                            <td
-                              className="px-3.5 py-2.5 text-[12.5px] font-mono-tabular"
-                              style={{ color: 'var(--ink)' }}
-                            >
-                              {row.value}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Detail Summary */}
-                <div className="space-y-1.5">
-                  <h3 className="text-[12px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-                    决策背景与影响说明
-                  </h3>
-                  <p
-                    className="mcp-well p-3.5 text-[13px] leading-[1.6] text-pretty"
-                    style={{ color: 'var(--ink-secondary)' }}
-                  >
-                    {activeDecision.detailText}
-                  </p>
-                </div>
-
-                {/* Sign-Off Actions or Resolved Summary */}
-                {activeDecision.status === 'PENDING' ? (
-                  <div
-                    className="pt-3 space-y-3"
-                    style={{ borderTop: '1px solid var(--line)' }}
-                  >
-                    <label className="block space-y-1.5">
-                      <span
-                        className="text-[12px] font-medium"
-                        style={{ color: 'var(--ink)' }}
-                      >
-                        签核批注（可选，将随决定写入不可变 SHA-256 审计账本）
-                      </span>
-                      <textarea
-                        rows={2}
-                        value={decisionNote}
-                        onChange={(e) => setDecisionNote(e.target.value)}
-                        placeholder="补充 DBA 桥接排期、豁免前提条件或退回修复要求…"
-                        className="w-full rounded-[6px] px-3 py-2 text-[12.5px] outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          border: '1px solid var(--line-strong)',
-                          color: 'var(--ink)',
-                        }}
-                      />
-                    </label>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <Button
-                        variant="danger"
-                        size="md"
-                        disabled={submitting}
-                        onClick={() => void handleResolveDecision(activeDecision, 'REJECTED')}
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        驳回
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="md"
-                        disabled={submitting}
-                        onClick={() => void handleResolveDecision(activeDecision, 'APPROVED')}
-                      >
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        批准 / 确认
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    className="mcp-well px-3.5 py-3 space-y-1"
+                    className="rounded-[7px] overflow-hidden"
                     style={{
-                      borderColor:
-                        activeDecision.status === 'APPROVED'
-                          ? 'var(--signal-ok-line)'
-                          : 'var(--line)',
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--bg-surface)',
                     }}
                   >
-                    <StatusDot
-                      tone={activeDecision.status === 'APPROVED' ? 'ok' : 'neutral'}
-                      label={
-                        activeDecision.status === 'APPROVED'
-                          ? '该项决策已签字批准并写入 SHA-256 审计账本'
-                          : '该项决策已驳回并退回本机修复'
-                      }
-                    />
-                    {activeDecision.decisionNote && (
-                      <p className="text-[12px] pl-3" style={{ color: 'var(--ink-secondary)' }}>
-                        批注：{activeDecision.decisionNote}
-                      </p>
-                    )}
+                    <div
+                      className="grid items-center px-3.5 py-2 text-[11px] font-medium"
+                      style={{
+                        gridTemplateColumns: '180px minmax(0, 1fr)',
+                        background: 'var(--bg-subtle)',
+                        borderBottom: '1px solid var(--border-hairline)',
+                        color: 'var(--text-tertiary)',
+                      }}
+                    >
+                      <span>Evidence Field</span>
+                      <span>Verified Value</span>
+                    </div>
+                    {activeDecision.evidence.map((ev, idx) => {
+                      const isLast = idx === activeDecision.evidence.length - 1;
+                      return (
+                        <div
+                          key={ev.label}
+                          className="grid items-center px-3.5 py-2.5 text-[12px]"
+                          style={{
+                            gridTemplateColumns: '180px minmax(0, 1fr)',
+                            borderBottom: isLast ? 'none' : '1px solid var(--border-hairline)',
+                          }}
+                        >
+                          <span style={{ color: 'var(--text-secondary)' }}>{ev.label}</span>
+                          <span
+                            className="font-mono text-[12px] tabular-nums"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {ev.value}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
-              </div>
-            )}
 
-            {/* Empty Detail Placeholder */}
-            {!activeSmeGroup && !activeDecision && (
-              <EmptyState
-                icon={<ClipboardCheck className="h-4 w-4" />}
-                title="暂无选中的签字或审批项"
-                description="请从左侧队列选择一组 Modernize SME 业务规则或人工决策待办进行核验。"
-              />
-            )}
-          </section>
+                  {/* Always-visible Decision Resolution Controls */}
+                  {activeDecision.status === 'PENDING' ? (
+                    <div
+                      className="rounded-[7px] p-3.5 space-y-2.5"
+                      style={{
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      <label
+                        htmlFor={decisionInputId}
+                        className="block text-[11px] font-medium"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        Approval / rejection note (optional)
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          id={decisionInputId}
+                          type="text"
+                          value={decisionNote}
+                          onChange={(e) => setDecisionNote(e.target.value)}
+                          placeholder="Add audit note or Jira reference..."
+                          className="flex-1 min-w-[220px] h-7 rounded-[5px] px-2.5 text-[12px]"
+                          style={{
+                            background: 'var(--bg-canvas)',
+                            border: '1px solid var(--border-hairline)',
+                            color: 'var(--text-primary)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => void handleResolveDecision(activeDecision, 'REJECTED')}
+                          className="btn-secondary h-7 px-3"
+                        >
+                          <X size={12} />
+                          <span>Reject</span>
+                        </button>
+                        <HoldToConfirm
+                          label="Hold to Approve"
+                          holdingLabel="Approving gate…"
+                          disabled={submitting}
+                          onConfirm={() => handleResolveDecision(activeDecision, 'APPROVED')}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className="rounded-[7px] px-3.5 py-2.5 flex items-center justify-between text-[12px]"
+                      style={{
+                        background:
+                          activeDecision.status === 'APPROVED'
+                            ? 'var(--emerald-soft)'
+                            : 'var(--rose-soft)',
+                        border:
+                          activeDecision.status === 'APPROVED'
+                            ? '1px solid var(--signal-ok-line)'
+                            : '1px solid var(--signal-danger-line)',
+                        color:
+                          activeDecision.status === 'APPROVED'
+                            ? 'var(--emerald-text)'
+                            : 'var(--rose-text)',
+                      }}
+                    >
+                      <span className="font-medium">
+                        Decision {activeDecision.status.toLowerCase()}
+                        {activeDecision.decisionNote ? ` — "${activeDecision.decisionNote}"` : ''}
+                      </span>
+                      {activeDecision.jiraKey && (
+                        <span className="font-mono text-[11px]">{activeDecision.jiraKey}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Case C: Approval Gates Ledger View (keeps ApprovalGates widget intact) */}
+              {activeSelection.kind === 'GATES_LEDGER' && (
+                <div className="flex flex-col gap-5">
+                  <ApprovalGates
+                    title="Approval Gates"
+                    live
+                    gates={approvalGates}
+                    onDecide={(id, decision, value) => {
+                      const resolvedNote = value?.trim() || undefined;
+                      void resolveDecisionItem(
+                        id,
+                        decision === 'rejected' ? 'REJECTED' : 'APPROVED',
+                        resolvedNote,
+                      );
+                    }}
+                  />
+
+                  <div
+                    className="rounded-[7px] overflow-hidden"
+                    style={{
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--bg-surface)',
+                    }}
+                  >
+                    <div
+                      className="px-3.5 py-2 text-[11px] font-medium"
+                      style={{
+                        background: 'var(--bg-subtle)',
+                        borderBottom: '1px solid var(--border-hairline)',
+                        color: 'var(--text-tertiary)',
+                      }}
+                    >
+                      Related Applications
+                    </div>
+                    {decisionQueue.map((item, idx) => {
+                      const isLast = idx === decisionQueue.length - 1;
+                      return (
+                        <div
+                          key={item.id}
+                          className="row-item flex items-center justify-between gap-3 px-3.5 py-2.5 text-[12.5px]"
+                          style={{
+                            borderBottom: isLast ? 'none' : '1px solid var(--border-hairline)',
+                          }}
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span
+                              className="font-mono text-[12px] font-semibold shrink-0"
+                              style={{ color: 'var(--text-primary)' }}
+                            >
+                              {item.unitCode}
+                            </span>
+                            <span className="truncate" style={{ color: 'var(--text-secondary)' }}>
+                              {item.title}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openInspector(
+                                item.unitId,
+                                item.kind === 'UNREGISTERED_DB' ? 'deps' : 'trace',
+                              )
+                            }
+                            className="btn-ghost h-7 px-2.5 shrink-0"
+                          >
+                            <span>Inspect</span>
+                            <ArrowUpRight size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </BlurCrossfade>
           </div>
-        )}
-      </BlurCrossfade>
-    </div>
+        </div>
+      ) : (
+        /* Rules & Releases Tab: Compact Hairline Tables & Rows */
+        <div
+          id={`${tabIdPrefix}-panel-standards`}
+          role="tabpanel"
+          aria-label="Rules and Releases"
+          className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-6"
+        >
+          {/* Section 1: agent-kit Releases Hairline Table */}
+          <section className="space-y-2.5" aria-label="agent-kit releases">
+            <div className="flex items-center justify-between gap-3">
+              <h2
+                className="text-[13.5px] font-semibold tracking-[-0.02em]"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                agent-kit Releases
+              </h2>
+              <span className="text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
+                {PROGRAM_TOTALS.totalApps} portfolio apps tracked
+              </span>
+            </div>
+
+            <div
+              className="rounded-[7px] overflow-hidden"
+              style={{
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-surface)',
+              }}
+            >
+              <div
+                className="grid items-center gap-3 px-3.5 py-2 text-[11px] font-medium"
+                style={{
+                  gridTemplateColumns: '96px 104px 116px 104px minmax(0, 1fr)',
+                  background: 'var(--bg-subtle)',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  color: 'var(--text-tertiary)',
+                }}
+              >
+                <span>Version</span>
+                <span>Status</span>
+                <span>Adoption</span>
+                <span>Published</span>
+                <span>Highlights</span>
+              </div>
+
+              {agentKitReleases.map((rel, idx) => {
+                const pill = getReleasePillStyle(rel.status);
+                const isLast = idx === agentKitReleases.length - 1;
+                return (
+                  <div
+                    key={rel.version}
+                    className="row-item grid items-center gap-3 px-3.5 py-2.5 text-[12.5px]"
+                    style={{
+                      gridTemplateColumns: '96px 104px 116px 104px minmax(0, 1fr)',
+                      borderBottom: isLast ? 'none' : '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <span
+                      className="font-mono text-[12.5px] font-semibold tabular-nums"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {rel.version}
+                    </span>
+                    <span>
+                      <span
+                        className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                        style={{
+                          background: pill.bg,
+                          color: pill.color,
+                          border: pill.border,
+                        }}
+                      >
+                        {rel.status === 'LATEST'
+                          ? 'Latest'
+                          : rel.status === 'SUPPORTED'
+                            ? 'Supported'
+                            : 'Deprecated'}
+                      </span>
+                    </span>
+                    <span
+                      className="font-mono text-[12px] tabular-nums"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {rel.adoptedApps}/{PROGRAM_TOTALS.totalApps} apps
+                    </span>
+                    <span
+                      className="font-mono text-[11.5px] tabular-nums"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {rel.publishedAt}
+                    </span>
+                    <span
+                      className="truncate text-[12px]"
+                      title={rel.highlights.join(' · ')}
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {renderInlineCode(rel.highlights.join(' · '))}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <CopyCommandBar
+              command="pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory"
+              onCopy={() => notifyCopied('agent-kit sync command')}
+            />
+          </section>
+
+          {/* Section 2: Verification Rules Dense Table */}
+          <section className="space-y-2.5" aria-label="Verification rules">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2
+                className="text-[13.5px] font-semibold tracking-[-0.02em]"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                Verification Rules
+              </h2>
+              <SegmentedControl<RuleLayerFilter>
+                aria-label="Filter rules by layer"
+                variant="tray"
+                size="sm"
+                kind="radio"
+                value={layerFilter}
+                onChange={setLayerFilter}
+                options={layerFilterOptions}
+              />
+            </div>
+
+            <DataTable<VerificationRule>
+              caption="Verification Rules"
+              data={filteredRules}
+              columns={ruleColumns}
+              getRowId={(r) => r.id}
+              initialSorting={[{ id: 'intercepts30d', desc: true }]}
+              density="dense"
+            />
+          </section>
+
+          {/* Section 3: Review Bots Hairline Rows */}
+          <section className="space-y-2.5" aria-label="Review Bots">
+            <h2
+              className="text-[13.5px] font-semibold tracking-[-0.02em]"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              Review Bots
+            </h2>
+            <div
+              className="rounded-[7px] overflow-hidden"
+              style={{
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-surface)',
+              }}
+            >
+              <div
+                className="grid items-center gap-3 px-3.5 py-2 text-[11px] font-medium"
+                style={{
+                  gridTemplateColumns: '200px 116px minmax(0, 1fr) 150px',
+                  background: 'var(--bg-subtle)',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  color: 'var(--text-tertiary)',
+                }}
+              >
+                <span>Bot</span>
+                <span>Permission</span>
+                <span>Role</span>
+                <span className="text-right">30d Telemetry</span>
+              </div>
+
+              {reviewBots.map((bot, idx) => {
+                const isLast = idx === reviewBots.length - 1;
+                return (
+                  <div
+                    key={bot.id}
+                    className="row-item grid items-center gap-3 px-3.5 py-2.5 text-[12.5px]"
+                    style={{
+                      gridTemplateColumns: '200px 116px minmax(0, 1fr) 150px',
+                      borderBottom: isLast ? 'none' : '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="h-[7px] w-[7px] rounded-full shrink-0"
+                        style={{ background: 'var(--emerald)' }}
+                      />
+                      <span
+                        className="font-medium truncate"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {bot.name}
+                      </span>
+                    </div>
+                    <span>
+                      <span
+                        className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                        style={{
+                          background:
+                            bot.permission === 'READ_ONLY'
+                              ? 'var(--bg-subtle)'
+                              : 'var(--accent-soft)',
+                          color:
+                            bot.permission === 'READ_ONLY'
+                              ? 'var(--text-secondary)'
+                              : 'var(--accent-text)',
+                          border:
+                            bot.permission === 'READ_ONLY'
+                              ? '1px solid var(--border-hairline)'
+                              : '1px solid var(--accent-border)',
+                        }}
+                      >
+                        {bot.permission === 'READ_ONLY' ? 'Read only' : 'Write'}
+                      </span>
+                    </span>
+                    <span
+                      className="truncate text-[12px]"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {bot.role}
+                    </span>
+                    <span
+                      className="text-right font-mono text-[11.5px] tabular-nums"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {bot.runs30d} runs · {bot.catches30d} catches
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {auditOpen && (
+        <Suspense fallback={null}>
+          <LazyAuditDrawerModal open={auditOpen} onClose={() => setAuditOpen(false)} />
+        </Suspense>
+      )}
+    </section>
   );
 }

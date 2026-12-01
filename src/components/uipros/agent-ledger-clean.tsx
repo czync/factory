@@ -1,6 +1,14 @@
-"use client";
+'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 
 /*
  * Agent Ledger – everything an agent changed in your systems, each change with an undo, in a single
@@ -56,7 +64,7 @@ export type AgentLedgerProps = {
 
 const ago = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 10) return "just now";
+  if (s < 10) return 'just now';
   if (s < 60) return `${s}s ago`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ago`;
@@ -68,15 +76,20 @@ const when = (at: number, now: number) => {
   const ms = now - at;
   if (ms > -60_000 && ms < 30 * 86_400_000) return ago(ms);
   const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" }).format(at);
+  return new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+    year: sameYear ? undefined : 'numeric',
+  }).format(at);
 };
 /** The first letter or digit, whole – an emoji or a space in front doesn't split it */
-const firstLetter = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "·").toUpperCase();
+const firstLetter = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? '·').toUpperCase();
 
 /** Who builds directly on each change – looked up once, so a long ledger stays quick */
 const childrenOf = (entries: LedgerEntry[]) => {
   const map = new Map<string, LedgerEntry[]>();
-  for (const e of entries) for (const parent of e.dependsOn ?? []) map.set(parent, [...(map.get(parent) ?? []), e]);
+  for (const e of entries)
+    for (const parent of e.dependsOn ?? []) map.set(parent, [...(map.get(parent) ?? []), e]);
   return map;
 };
 /** Everything that builds on a change, directly or through others */
@@ -104,30 +117,80 @@ const dependentsOf = (id: string, children: Map<string, LedgerEntry[]>): LedgerE
 const LedgerMark = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <rect x="2" y="1.8" width="12" height="12.4" rx="2.6" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M5 5.4h6M5 8h6M5 10.6h3.6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    <path
+      d="M5 5.4h6M5 8h6M5 10.6h3.6"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
   </svg>
 );
 /* Undo, redo and lock: Hugeicons Free (MIT, © Hugeicons, hugeicons.com) */
 const UndoIcon = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M4 7H15C18.3137 7 21 9.68629 21 13C21 16.3137 18.3137 19 15 19H8" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
-    <path d="M8 3L4 7L8 11" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+    <path
+      d="M4 7H15C18.3137 7 21 9.68629 21 13C21 16.3137 18.3137 19 15 19H8"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
+    <path
+      d="M8 3L4 7L8 11"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
   </svg>
 );
 const RedoIcon = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M20 7H9C5.68629 7 3 9.68629 3 13C3 16.3137 5.68629 19 9 19H16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
-    <path d="M16 3L20 7L16 11" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+    <path
+      d="M20 7H9C5.68629 7 3 9.68629 3 13C3 16.3137 5.68629 19 9 19H16"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
+    <path
+      d="M16 3L20 7L16 11"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
   </svg>
 );
 const Lock = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M4.26781 18.8447C4.49269 20.515 5.87613 21.8235 7.55966 21.9009C8.97627 21.966 10.4153 22 12 22C13.5847 22 15.0237 21.966 16.4403 21.9009C18.1239 21.8235 19.5073 20.515 19.7322 18.8447C19.879 17.7547 20 16.6376 20 15.5C20 14.3624 19.879 13.2453 19.7322 12.1553C19.5073 10.485 18.1239 9.17649 16.4403 9.09909C15.0237 9.03397 13.5847 9 12 9C10.4153 9 8.97627 9.03397 7.55966 9.09909C5.87613 9.17649 4.49269 10.485 4.26781 12.1553C4.12104 13.2453 4 14.3624 4 15.5C4 16.6376 4.12104 17.7547 4.26781 18.8447Z" stroke="currentColor" strokeWidth="1.8" />
-    <path d="M7.5 9V6.5C7.5 4.01472 9.51472 2 12 2C14.4853 2 16.5 4.01472 16.5 6.5V9" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+    <path
+      d="M4.26781 18.8447C4.49269 20.515 5.87613 21.8235 7.55966 21.9009C8.97627 21.966 10.4153 22 12 22C13.5847 22 15.0237 21.966 16.4403 21.9009C18.1239 21.8235 19.5073 20.515 19.7322 18.8447C19.879 17.7547 20 16.6376 20 15.5C20 14.3624 19.879 13.2453 19.7322 12.1553C19.5073 10.485 18.1239 9.17649 16.4403 9.09909C15.0237 9.03397 13.5847 9 12 9C10.4153 9 8.97627 9.03397 7.55966 9.09909C5.87613 9.17649 4.49269 10.485 4.26781 12.1553C4.12104 13.2453 4 14.3624 4 15.5C4 16.6376 4.12104 17.7547 4.26781 18.8447Z"
+      stroke="currentColor"
+      strokeWidth="1.8"
+    />
+    <path
+      d="M7.5 9V6.5C7.5 4.01472 9.51472 2 12 2C14.4853 2 16.5 4.01472 16.5 6.5V9"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
   </svg>
 );
 
-export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, defaultUndone = [], onUndo, onRedo, pointAt = null, title = "Ledger", className }: AgentLedgerProps) {
+export function AgentLedger({
+  entries,
+  agent,
+  now: nowProp,
+  undone: undoneProp,
+  defaultUndone = [],
+  onUndo,
+  onRedo,
+  pointAt = null,
+  title = 'Ledger',
+  className,
+}: AgentLedgerProps) {
   const label = useId();
   // The changes already there when the ledger appears just show – only the ones added later grow in
   const [initial] = useState(() => new Set(entries.map((e) => e.id)));
@@ -159,10 +222,17 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
   const chainOf = (id: string) => dependentsOf(id, children).filter((e) => !undone.has(e.id));
   const lit = preview ?? pointAt;
   const previewChain = lit ? chainOf(lit) : [];
-  const previewIds = new Map(previewChain.map((e) => [e.id, e.reversible !== false ? "also" : "kept"] as const));
+  const previewIds = new Map(
+    previewChain.map((e) => [e.id, e.reversible !== false ? 'also' : 'kept'] as const),
+  );
 
   const undo = (e: LedgerEntry) => {
-    const ids = [e.id, ...chainOf(e.id).filter((d) => d.reversible !== false).map((d) => d.id)];
+    const ids = [
+      e.id,
+      ...chainOf(e.id)
+        .filter((d) => d.reversible !== false)
+        .map((d) => d.id),
+    ];
     setOrder(Object.fromEntries(ids.map((id, i) => [id, i])));
     setOwnUndone((u) => [...u, ...ids.filter((id) => !u.includes(id))]);
     setPreview(null);
@@ -170,7 +240,12 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
   };
   const redo = (e: LedgerEntry) => {
     // Back with it come the ones that went with it
-    const ids = [e.id, ...dependentsOf(e.id, children).filter((d) => undone.has(d.id)).map((d) => d.id)];
+    const ids = [
+      e.id,
+      ...dependentsOf(e.id, children)
+        .filter((d) => undone.has(d.id))
+        .map((d) => d.id),
+    ];
     setOrder({});
     setOwnUndone((u) => u.filter((id) => !ids.includes(id)));
     onRedo?.(ids);
@@ -180,7 +255,7 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
   const undoneCount = entries.filter((e) => undone.has(e.id)).length;
 
   return (
-    <div className={["ui-alc", className].filter(Boolean).join(" ")}>
+    <div className={['ui-alc', className].filter(Boolean).join(' ')}>
       <style href="ui-agent-ledger-clean" precedence="default">
         {css}
       </style>
@@ -195,11 +270,11 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
         {agent && <span className="ui-alc__agent">{agent}</span>}
         <span className="ui-alc__sum">
           <span>
-            <b>{count.toLocaleString("en-US")}</b> {count === 1 ? "change" : "changes"}
+            <b>{count.toLocaleString('en-US')}</b> {count === 1 ? 'change' : 'changes'}
           </span>
           {undoneCount > 0 && (
             <span className="ui-alc__sum-undone">
-              <b>{undoneCount.toLocaleString("en-US")}</b> undone
+              <b>{undoneCount.toLocaleString('en-US')}</b> undone
             </span>
           )}
         </span>
@@ -211,22 +286,26 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
           const mark = previewIds.get(e.id);
           const blocked = e.reversible === false;
           const builtOn = isUndone || blocked ? 0 : chainOf(e.id).length;
-          const change = e.change && (e.change[0].trim() || e.change[1].trim()) ? e.change : undefined;
+          const change =
+            e.change && (e.change[0].trim() || e.change[1].trim()) ? e.change : undefined;
           return (
             <li
               key={e.id}
               className="ui-alc__row"
-              data-undone={isUndone ? "" : undefined}
-              data-initial={initial.has(e.id) ? "" : undefined}
-              data-preview={lit === e.id ? "" : undefined}
+              data-undone={isUndone ? '' : undefined}
+              data-initial={initial.has(e.id) ? '' : undefined}
+              data-preview={lit === e.id ? '' : undefined}
               data-chain={mark}
-              style={{ "--o": order[e.id] ?? 0 } as CSSProperties}
+              style={{ '--o': order[e.id] ?? 0 } as CSSProperties}
             >
               <span className="ui-alc__icon" aria-hidden="true">
                 {e.icon ?? firstLetter(e.system)}
               </span>
               <div className="ui-alc__main">
-                <span className="ui-alc__what" title={e.target ? `${e.action} ${e.target}` : e.action}>
+                <span
+                  className="ui-alc__what"
+                  title={e.target ? `${e.action} ${e.target}` : e.action}
+                >
                   <span className="ui-alc__action" dir="auto">
                     {e.action}
                   </span>
@@ -238,7 +317,10 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
                   {/* The strike: a line drawn across what was done when it's undone */}
                   <span className="ui-alc__strike" aria-hidden="true" />
                 </span>
-                <span className="ui-alc__change" title={change ? `${change[0]} → ${change[1]}` : e.detail}>
+                <span
+                  className="ui-alc__change"
+                  title={change ? `${change[0]} → ${change[1]}` : e.detail}
+                >
                   {change ? (
                     <>
                       <span className="ui-alc__before" dir="auto">
@@ -263,8 +345,8 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
               <div className="ui-alc__end">
                 {mark ? (
                   <span className="ui-alc__flag" data-kind={mark}>
-                    {mark === "also" ? (
-                      "Also undone"
+                    {mark === 'also' ? (
+                      'Also undone'
                     ) : (
                       <>
                         <Lock />
@@ -274,9 +356,12 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
                   </span>
                 ) : (
                   <>
-                    <span className="ui-alc__time" data-hide={isUndone || !blocked ? "" : undefined}>
+                    <span
+                      className="ui-alc__time"
+                      data-hide={isUndone || !blocked ? '' : undefined}
+                    >
                       {isUndone ? (
-                        "Undone"
+                        'Undone'
                       ) : (
                         <>
                           {when(e.at, now)}
@@ -285,7 +370,12 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
                       )}
                     </span>
                     {isUndone ? (
-                      <button type="button" className="ui-alc__act" onClick={() => redo(e)} aria-label={`Redo: ${e.action}${e.target ? ` ${e.target}` : ""}`}>
+                      <button
+                        type="button"
+                        className="ui-alc__act"
+                        onClick={() => redo(e)}
+                        aria-label={`Redo: ${e.action}${e.target ? ` ${e.target}` : ''}`}
+                      >
                         <RedoIcon />
                         <span className="ui-alc__act-label">Redo</span>
                       </button>
@@ -298,7 +388,7 @@ export function AgentLedger({ entries, agent, now: nowProp, undone: undoneProp, 
                         onFocus={() => setPreview(e.id)}
                         onBlur={() => setPreview((p) => (p === e.id ? null : p))}
                         onClick={() => undo(e)}
-                        aria-label={`Undo: ${e.action}${e.target ? ` ${e.target}` : ""}${builtOn ? ` – and ${builtOn} that build on it` : ""}`}
+                        aria-label={`Undo: ${e.action}${e.target ? ` ${e.target}` : ''}${builtOn ? ` – and ${builtOn} that build on it` : ''}`}
                       >
                         <UndoIcon />
                         <span className="ui-alc__act-label">Undo</span>
@@ -345,7 +435,7 @@ const css = /* css */ `
   width: 100%;
   min-width: 0;
   container: ui-alc / inline-size;
-  font-family: "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
@@ -388,8 +478,8 @@ const css = /* css */ `
 .ui-alc__main { position: relative; display: grid; min-width: 0; }
 .ui-alc__what { position: relative; display: flex; align-items: baseline; gap: 6px; justify-self: start; min-width: 0; max-width: 100%; white-space: nowrap; }
 /* The target gives way first, then the action – both end in "…", the full line is in the tooltip */
-.ui-alc__action { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--ui-alc-ink); transition: color 300ms ease; }
-.ui-alc__target { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--ui-alc-text); text-overflow: ellipsis; transition: color 300ms ease; }
+.ui-alc__action { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--ui-alc-ink); transition: color 300ms ease; }
+.ui-alc__target { flex: 0 0 auto; white-space: nowrap; color: var(--ui-alc-text); transition: color 300ms ease; }
 .ui-alc__change { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; font-size: 12px; line-height: 17px; color: var(--ui-alc-muted); white-space: nowrap; text-overflow: ellipsis; }
 /* Before gives way, the new value stays readable */
 .ui-alc__before { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: line-through; text-decoration-color: var(--ui-alc-faint); }

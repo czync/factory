@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 /*
  * Number Ticker – animated numbers like an odometer, in a single self-contained file.
@@ -20,6 +20,8 @@ export type NumberTickerProps = {
   duration?: number;
   /** Wait before the first count-in, in ms */
   delay?: number;
+  /** Announce dynamic updates via aria-live="polite" (opt-in, default false) */
+  live?: boolean;
   className?: string;
 };
 
@@ -34,7 +36,7 @@ function split(text: string): Part[] {
   for (let i = chars.length - 1; i >= 0; i--) {
     const c = chars[i];
     if (c === undefined) continue;
-    if (c >= "0" && c <= "9") parts.unshift({ key: `d${d++}`, digit: c.charCodeAt(0) - 48 });
+    if (c >= '0' && c <= '9') parts.unshift({ key: `d${d++}`, digit: c.charCodeAt(0) - 48 });
     else parts.unshift({ key: `s${s++}`, char: c });
   }
   return parts;
@@ -49,7 +51,15 @@ const place = (el: HTMLElement, pos: number) => {
 
 type Roll = { pos: number; from: number; to: number };
 
-export function NumberTicker({ value, format, locale, duration = 900, delay = 0, className }: NumberTickerProps) {
+export function NumberTicker({
+  value,
+  format,
+  locale,
+  duration = 900,
+  delay = 0,
+  live = false,
+  className,
+}: NumberTickerProps) {
   const fmtKey = JSON.stringify(format ?? {});
   const text = useMemo(
     () => new Intl.NumberFormat(locale, format).format(value),
@@ -64,7 +74,7 @@ export function NumberTicker({ value, format, locale, duration = 900, delay = 0,
   const prev = useRef(0);
   const up = useRef(true);
   const digitKeys = useMemo(
-    () => parts.filter((p): p is { key: string; digit: number } => "digit" in p).map((p) => p.key),
+    () => parts.filter((p): p is { key: string; digit: number } => 'digit' in p).map((p) => p.key),
     [parts],
   );
   const [seenKeys, setSeenKeys] = useState<Set<string>>(() => new Set(digitKeys));
@@ -89,7 +99,7 @@ export function NumberTicker({ value, format, locale, duration = 900, delay = 0,
   // Start once the number scrolls into view
   useEffect(() => {
     const el = root.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
+    if (!el || typeof IntersectionObserver === 'undefined') {
       const timer = window.setTimeout(() => setStarted(true), delay);
       return () => clearTimeout(timer);
     }
@@ -116,11 +126,11 @@ export function NumberTicker({ value, format, locale, duration = 900, delay = 0,
     // Same value again (e.g. a format change) keeps the last direction
     if (value !== prev.current) up.current = value > prev.current;
     prev.current = value;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const keys = new Set<string>();
 
     for (const p of parts) {
-      if (!("digit" in p)) continue;
+      if (!('digit' in p)) continue;
       keys.add(p.key);
       const r = rolls.current.get(p.key) ?? { pos: 0, from: 0, to: 0 };
       const delta = up.current ? mod10(p.digit - r.pos) : -mod10(r.pos - p.digit);
@@ -157,12 +167,20 @@ export function NumberTicker({ value, format, locale, duration = 900, delay = 0,
       <style href="ui-number-ticker" precedence="default">
         {css}
       </style>
-      <span ref={root} className={["ui-nt", className].filter(Boolean).join(" ")} aria-live="polite">
+      <span
+        ref={root}
+        className={['ui-nt', className].filter(Boolean).join(' ')}
+        aria-live={live ? 'polite' : undefined}
+      >
         <span className="ui-nt__sr">{text}</span>
         <span className="ui-nt__track" aria-hidden="true">
           {parts.map((p) =>
-            "digit" in p ? (
-              <span key={p.key} className="ui-nt__col" data-enter={enteringKeys.has(p.key) || undefined}>
+            'digit' in p ? (
+              <span
+                key={p.key}
+                className="ui-nt__col"
+                data-enter={enteringKeys.has(p.key) || undefined}
+              >
                 <span
                   className="ui-nt__stack"
                   ref={(el) => {

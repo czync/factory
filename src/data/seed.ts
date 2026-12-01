@@ -21,61 +21,61 @@ export const INITIAL_WAVES: WaveRecord[] = [
     id: 'W0',
     milestone: 'M7',
     targetMonth: '2027-04',
-    title: '首个合规上线闭环（Pilot）',
+    title: 'First Compliant Go-Live Loop (Pilot)',
     totalAppsInProgram: 2,
     status: 'ACTIVE',
     dbTablesCount: 2,
     dbTablesReady: 2,
     batchChangeReady: true,
-    note: '2 个低关键度 As-Is 试点，验证 agent-kit v1.4.0 本地验证环 + PR CI 门禁 + 同制品 SHA-256 对账。',
+    note: '2 low-criticality As-Is pilots validating agent-kit 2.4.1 local verify loop, PR CI gates, and artifact SHA-256 reconciliation.',
   },
   {
     id: 'W1',
     milestone: 'M13',
     targetMonth: '2027-10',
-    title: 'As-Is 标准定型与 WP-00~07 全覆盖',
+    title: 'As-Is Standardization & Full WP-00~07 Coverage',
     totalAppsInProgram: 10,
     status: 'ACTIVE',
     dbTablesCount: 4,
     dbTablesReady: 2,
     batchChangeReady: true,
-    note: '8 个 As-Is + 2 个 Retire，全面跑通 Local Copilot Squad + 中央知识仓 OpenWiki / Graphify 增量刷新。',
+    note: '8 As-Is + 2 Retire apps validating Local Copilot Squad and incremental OpenWiki / Graphify sync.',
   },
   {
     id: 'W2',
     milestone: 'M18',
     targetMonth: '2028-03',
-    title: 'Modernize (Blitzy) 与中枢共享库并轨',
+    title: 'Modernize (Blitzy) & Core Shared DB Convergence',
     totalAppsInProgram: 18,
     status: 'PREPARING',
     dbTablesCount: 6,
     dbTablesReady: 2,
     batchChangeReady: false,
-    note: '覆盖首批 Modernize（Blitzy 黑盒严格控入口 Spec 与出口 PR/WP-00）与核心 Sybase 账务表双写就绪。',
+    note: 'First Modernize batch (Blitzy black-box strict input Spec & exit PR/WP-00) plus core Sybase dual-write readiness.',
   },
   {
     id: 'W3',
     milestone: 'M21',
     targetMonth: '2028-06',
-    title: '核心下游读取方批量迁移与退库',
+    title: 'Downstream Reader Batch Migration & Decommission',
     totalAppsInProgram: 18,
     status: 'SCHEDULED',
     dbTablesCount: 8,
     dbTablesReady: 2,
     batchChangeReady: false,
-    note: '待上游账务表切至 Oracle Ready 后，按双源依赖账本顺序推进下游报表与税务引擎。',
+    note: 'Advance downstream reporting & tax engines in dual-source dependency order once upstream tables reach Oracle Ready.',
   },
   {
     id: 'W4',
     milestone: 'M23',
     targetMonth: '2028-08',
-    title: 'M23 单月 30 应用洪峰切换',
+    title: 'M23 Peak Cutover (30 Applications)',
     totalAppsInProgram: 30,
     status: 'PEAK_RISK',
     dbTablesCount: 8,
     dbTablesReady: 2,
     batchChangeReady: false,
-    note: '需提前批准 Wave 级批量预授权变更 (Batch Change)，并以中央共享 DB 依赖锁排序切换窗口。',
+    note: 'Requires pre-approved Wave Batch Change and cutover sequencing via shared DB dependency locks.',
   },
 ];
 
@@ -89,7 +89,7 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 2,
     unregisteredReaders: 0,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: 'Oracle 主表已上线，旧库只读归档',
+    bridgeStrategy: 'Oracle primary live; legacy DB archived read-only',
   },
   {
     name: 'SYB_FX_RATES',
@@ -100,7 +100,7 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 5,
     unregisteredReaders: 0,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: 'Oracle 主表已就绪，零未登记读取方',
+    bridgeStrategy: 'Oracle primary ready; zero unregistered readers',
   },
   {
     name: 'SYB_COLLATERAL_MTM',
@@ -111,7 +111,8 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 7,
     unregisteredReaders: 1,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: 'GoldenGate 准实时双写，待确认 APP-012 夜间隐式读取',
+    bridgeStrategy:
+      'GoldenGate near-real-time dual-write; pending APP-012 nightly read confirmation',
   },
   {
     name: 'SYB_CORE_POSITIONS',
@@ -122,7 +123,8 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 19,
     unregisteredReaders: 1,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: 'W2 切换前保持 Sybase 主写；W1 下游需审批只读桥接或顺延',
+    bridgeStrategy:
+      'Sybase primary until W2 cutover; W1 consumers need read-only bridge or deferral',
   },
   {
     name: 'SYB_SETTLEMENT_TX',
@@ -133,7 +135,7 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 14,
     unregisteredReaders: 0,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: '随 APP-MOD-01A 在 W2 切换并开放 Oracle 视图',
+    bridgeStrategy: 'Cuts over with APP-MOD-01A in W2 and exposes Oracle view',
   },
   {
     name: 'SYB_CLIENT_MASTER',
@@ -144,7 +146,7 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 11,
     unregisteredReaders: 1,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: '待架构组与 DBA 定锚目标 Wave（影响 APP-024 W1 切换）',
+    bridgeStrategy: 'Pending architecture & DBA target wave anchoring (blocks APP-024 W1 cutover)',
   },
   {
     name: 'SYB_CORP_EVENTS',
@@ -155,7 +157,8 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 9,
     unregisteredReaders: 1,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: 'Blitzy 新库 Oracle 双写验证中，捕获 APP-067 隐式读取',
+    bridgeStrategy:
+      'Blitzy Oracle dual-write validation in progress; captured APP-067 implicit read',
   },
   {
     name: 'SYB_TAX_TREATY_RATES',
@@ -166,7 +169,7 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
     readersCount: 6,
     unregisteredReaders: 0,
     lastAuditScanAt: '2027-03-21 04:00',
-    bridgeStrategy: 'W3 切换窗口，当前所有读取方已静态核验登记',
+    bridgeStrategy: 'W3 cutover window; all readers statically verified and registered',
   },
 ];
 
@@ -182,7 +185,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W0',
     dbAccount: 'svc_fee_calc_rw',
     runtimeHits30d: 48200,
-    note: '本应用主表，已完成 Oracle 切换与只读对账。',
+    note: 'Primary table for this app; Oracle cutover and read-only reconciliation complete.',
   },
   {
     id: 'DEP-02',
@@ -195,7 +198,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W0',
     dbAccount: 'svc_fx_sync_rw',
     runtimeHits30d: 91500,
-    note: '汇率主数据表，Oracle 已就绪。',
+    note: 'FX reference master table; Oracle ready.',
   },
   {
     id: 'DEP-03',
@@ -232,7 +235,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'Wave-Unknown',
     dbAccount: 'svc_collat_ro',
     runtimeHits30d: 1420,
-    note: '旧存储过程动态拼接 SQL 访问，静态代码扫描与 Graphify 均未检出，仅 Sybase MDA 日志命中。',
+    note: 'Dynamic SQL in legacy stored procedure; missed by static scan and Graphify, caught by Sybase MDA log.',
   },
   {
     id: 'DEP-06',
@@ -245,7 +248,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W2',
     dbAccount: 'svc_reg_eod_ro',
     runtimeHits30d: 8940,
-    note: 'W1 应用依赖 W2 主表，Cutover 排期倒挂锁已激活。',
+    note: 'W1 app depends on W2 primary table; Cutover wave-inversion lock active.',
   },
   {
     id: 'DEP-07',
@@ -276,7 +279,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W2',
     dbAccount: 'svc_tradeconf_mq',
     runtimeHits30d: 28,
-    note: '月末补单低频路径通过 ODBC 直连读取 W2 核心持仓表，静态扫描盲区。',
+    note: 'Low-frequency EOM replay reads W2 core positions via ODBC; static scan blind spot.',
   },
   {
     id: 'DEP-10',
@@ -301,7 +304,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W1',
     dbAccount: 'svc_feerecon_batch',
     runtimeHits30d: 312,
-    note: '夜间对账 ksh 脚本通过 isql 外挂模板读取抵押品估值快照。',
+    note: 'Nightly recon ksh script reads collateral valuation snapshot via dynamic isql template.',
   },
   {
     id: 'DEP-12',
@@ -326,7 +329,7 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W2',
     dbAccount: 'svc_corpfeed_ro',
     runtimeHits30d: 640,
-    note: 'Sybase 运行时日志显示定时批处理读取公司行动事件表，尚未列入 apps.yaml 登记项。',
+    note: 'Sybase runtime log shows scheduled batch reading corp events table; missing from apps.yaml.',
   },
   {
     id: 'DEP-14',
@@ -348,10 +351,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-3001',
     code: 'APP-W0-01',
     name: 'Custody Fee Calc',
-    domain: '托管计费',
+    domain: 'Custody Billing',
     disposition: 'As-Is',
     wave: 'W0',
-    owner: '周明 (M. Zhou)',
+    owner: 'Ming Zhou (M. Zhou)',
     ownerHandle: 'm.zhou',
     isMine: true,
     techStack: 'Java 17 · ECS Fargate · Oracle',
@@ -359,17 +362,19 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Verify',
     observedStage: 'Verify',
     controlledStage: 'Verify',
-    observedActivity: 'PR #284 (WP-06) 已合并并完成 UAT 同制品部署，WP-00 148,200 行零差异',
+    observedActivity:
+      'PR #284 (WP-06) merged and deployed to UAT with matching artifact; WP-00 148,200 rows zero diff',
     riskLevel: 'ON_TRACK',
     waitDays: 2,
     targetCutover: '2027-04-20',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1001',
     activePrs: [
       {
         prNumber: 'PR #284',
-        title: 'WP-06: Sybase 计费存储过程迁移至 Oracle PL/SQL 并补齐 TRUNC 精度断言',
+        title:
+          'WP-06: Migrate Sybase billing stored procs to Oracle PL/SQL with TRUNC precision assertions',
         branch: 'mig/w0/app-w0-01/wp-06-oracle-fee',
         jiraKey: 'MIG-1001',
         jiraStatus: 'DONE',
@@ -377,7 +382,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-06',
         aiExecutor: 'Copilot Squad',
         aiModel: 'claude-sonnet-4.5 (Copilot)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -400,18 +405,21 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: 'Graphify 确认仅触及 4 个脚本与配置节点，未触碰核心计费逻辑。',
+              summary:
+                'Graphify confirmed only 4 script/config nodes touched; core billing logic untouched.',
               graphImpactNodes: 4,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: 'OpenWiki 校验 RHEL9 Shell 与 Vault 注入语义完全一致，无 Solaris 残留。',
+              summary:
+                'OpenWiki verified RHEL9 shell and Vault injection parity with zero Solaris remnants.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: 'WP-00 148,200 行黄金样本等价通过，Commit Trailer 与 Jira Work Log 齐全。',
+              summary:
+                'WP-00 148,200-row golden parity passed; Commit Trailer and Jira Work Log complete.',
             },
           ],
         },
@@ -442,15 +450,16 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 680,
       graphEdgesInferred: 54,
       graphEdgesAmbiguous: 6,
-      legacyCoverageNote: 'Java 17 + SQL + AutoSys JIL 100% 完成 tree-sitter AST 解析（零 LLM 成本）。',
+      legacyCoverageNote:
+        'Java 17 + SQL + AutoSys JIL 100% parsed via tree-sitter AST (zero LLM cost).',
       centralRepoPath: 'migration-knowledge/app-w0-01/',
       indexPreviewMd: `# APP-W0-01 Custody Fee Calc (OKF v0.2)
 
-- [计费批次入口与调度流](batch-entry.md) — AutoSys EOD 触发链路与参数约定
-- [阶梯托管费率引擎](fee-tier-engine.md) — Oracle PL/SQL 截断语义与 WP-00 对账基准
-- [Vault 密钥注入与 ECS 运行配置](runtime-secrets.md) — WP-01/WP-03 改造后配置清单
+- [Billing Batch Entry & Scheduling](batch-entry.md) — AutoSys EOD trigger chain and parameter contract
+- [Tiered Custody Fee Engine](fee-tier-engine.md) — Oracle PL/SQL truncation semantics and WP-00 parity baseline
+- [Vault Secret Injection & ECS Config](runtime-secrets.md) — Post-WP-01/WP-03 runtime configuration manifest
 
-> Grounded Claims: 14/14 SHA-256 哈希全部有效 (OPENWIKI_TELEMETRY_DISABLED=1)`,
+> Grounded Claims: 14/14 SHA-256 verified (OPENWIKI_TELEMETRY_DISABLED=1)`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-W0-01
 - Parser: tree-sitter (java, sql, yaml) · 0 LLM tokens
 - Nodes: 412 | Edges: EXTRACTED 680 · INFERRED 54 · AMBIGUOUS 6
@@ -463,13 +472,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 4,
       p90Exceeded: false,
-      nextActionLabel: '全部 Onboarding 已完成，待推进 PROD 切换对账',
+      nextActionLabel: 'All onboarding complete; ready for PROD cutover reconciliation',
     },
     onboardingSteps: [
       {
         id: 'OB-W01-1',
         order: 1,
-        title: 'SailPoint 角色组与 EntraID SCIM 映射',
+        title: 'SailPoint Role Groups & EntraID SCIM Mapping',
         system: 'SailPoint',
         status: 'DONE',
         ticketId: 'SP-87104',
@@ -484,7 +493,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-W01-2',
         order: 2,
-        title: 'Harness Pipeline & Artifactory 仓库绑定',
+        title: 'Harness Pipeline & Artifactory Repo Binding',
         system: 'Harness',
         status: 'DONE',
         ticketId: 'HRN-4420',
@@ -521,10 +530,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-3002',
     code: 'APP-W0-02',
     name: 'FX Static Sync',
-    domain: '汇率主数据',
+    domain: 'FX Reference Data',
     disposition: 'As-Is',
     wave: 'W0',
-    owner: '许薇 (W. Xu)',
+    owner: 'Wei Xu (W. Xu)',
     ownerHandle: 'w.xu',
     isMine: false,
     techStack: 'Python 3.12 · Linux EC2 · Oracle',
@@ -532,17 +541,19 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'ProdParallel',
     observedStage: 'ProdParallel',
     controlledStage: 'ProdParallel',
-    observedActivity: 'UAT/PROD 同制品 SHA-256 对账 100% 一致，14 天影子零差异（待审批 W0 缩短并行豁免）',
+    observedActivity:
+      'UAT/PROD artifact SHA-256 100% matched; 14-day shadow zero diff (pending W0 shortened-parallel waiver)',
     riskLevel: 'ON_TRACK',
     waitDays: 1,
     targetCutover: '2027-04-28',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1004',
     activePrs: [
       {
         prNumber: 'PR #261',
-        title: 'WP-02: 固化 Harness 制品 SHA-256 证据 Manifest 与影子回放校验',
+        title:
+          'WP-02: Lock Harness artifact SHA-256 evidence manifest and shadow replay verification',
         branch: 'mig/w0/app-w0-02/wp-02-harness-manifest',
         jiraKey: 'MIG-1004',
         jiraStatus: 'DONE',
@@ -550,7 +561,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-02',
         aiExecutor: 'Deterministic Script',
         aiModel: 'N/A (Deterministic)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -573,18 +584,21 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: '确定性脚本仅生成标准 Harness Pipeline 与 Dockerfile，影响节点 2 个。',
+              summary:
+                'Deterministic script generated standard Harness pipeline and Dockerfile (2 nodes impacted).',
               graphImpactNodes: 2,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: '引用企业私有 Terraform Registry 模块，TFE 零漂移校验通过。',
+              summary:
+                'Uses enterprise private Terraform Registry modules; TFE zero-drift verified.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: '制品 SHA-256 与 WP-00 基线全部闭环，预审放行进入人工独立 Review。',
+              summary:
+                'Artifact SHA-256 and WP-00 baseline closed; approved for independent human review.',
             },
           ],
         },
@@ -615,14 +629,14 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 314,
       graphEdgesInferred: 21,
       graphEdgesAmbiguous: 2,
-      legacyCoverageNote: 'Python 3.12 + SQL 完整覆盖；所有 Claims 均已绑定源码 SHA-256。',
+      legacyCoverageNote: 'Python 3.12 + SQL full coverage; all claims bound to source SHA-256.',
       centralRepoPath: 'migration-knowledge/app-w0-02/',
       indexPreviewMd: `# APP-W0-02 FX Static Sync (OKF v0.2)
 
-- [WM/Reuters 汇率拉取管道](fx-ingest.md) — 幂等重试与断路策略
-- [Oracle 主表写入与 SYB_FX_RATES 兼容视图](oracle-writer.md) — W0 切换契约
+- [WM/Reuters FX Ingest Pipeline](fx-ingest.md) — Idempotent retry and circuit-breaker policy
+- [Oracle Writer & SYB_FX_RATES Compat View](oracle-writer.md) — W0 cutover contract
 
-> Grounded Claims: 9/9 SHA-256 全部通过确定性校验`,
+> Grounded Claims: 9/9 SHA-256 verified deterministically`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-W0-02
 - Parser: tree-sitter (python, sql) · 0 LLM tokens
 - Nodes: 198 | Edges: EXTRACTED 314 · INFERRED 21 · AMBIGUOUS 2
@@ -634,13 +648,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 3,
       p90Exceeded: false,
-      nextActionLabel: '全部 Onboarding 已就绪',
+      nextActionLabel: 'All onboarding steps ready',
     },
     onboardingSteps: [
       {
         id: 'OB-W02-1',
         order: 1,
-        title: '全套 AWS Account / VPC / IAM Onboarding 已完成',
+        title: 'AWS Account / VPC / IAM Onboarding Complete',
         system: 'AWS',
         status: 'DONE',
         ticketId: 'RITM0089011',
@@ -678,10 +692,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4012',
     code: 'APP-012',
     name: 'Settlement Fee Recon',
-    domain: '托管对账',
+    domain: 'Custody Reconciliation',
     disposition: 'As-Is',
     wave: 'W1',
-    owner: '周明 (M. Zhou)',
+    owner: 'Ming Zhou (M. Zhou)',
     ownerHandle: 'm.zhou',
     isMine: true,
     techStack: 'Java 11 · Solaris ksh · Sybase',
@@ -689,18 +703,20 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Build',
     observedStage: 'Build',
     controlledStage: 'Spec',
-    observedActivity: 'PR #318 触发 3 项 PR CI 拦截（ksh 数组语法 / 脏文件 / 缺 Trailer），且 agent-kit 落后至 v1.2.4',
+    observedActivity:
+      'PR #318 blocked by 3 CI checks (ksh array syntax / dirty file / missing trailer); agent-kit outdated at 2.2.0',
     riskLevel: 'HIGH',
-    blockerSummary: '缺少 WP-00 基线签名；PR #318 未通过 Semgrep/Trailer 检查且检出 1 个 .mp4 脏文件；agent-kit v1.2.4 已弃用',
+    blockerSummary:
+      'Missing WP-00 baseline seal; PR #318 failed Semgrep/Trailer with 1 .mp4 dirty file; agent-kit 2.2.0 deprecated',
     waitDays: 6,
     targetCutover: '2027-09-18',
-    agentKitVersion: 'v1.2.4',
+    agentKitVersion: '2.2.0',
     agentKitOutdated: true,
     jiraKey: 'MIG-1042',
     activePrs: [
       {
         prNumber: 'PR #318',
-        title: 'WP-07: Solaris ksh93 对账批次脚本迁移至 RHEL9 bash',
+        title: 'WP-07: Migrate Solaris ksh93 recon batch scripts to RHEL9 bash',
         branch: 'mig/w1/app-012/wp-07-ksh-linux',
         jiraKey: 'MIG-1042',
         jiraStatus: 'BLOCKED',
@@ -708,7 +724,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-07',
         aiExecutor: 'Copilot Squad',
         aiModel: 'gpt-5-codex (Copilot)',
-        agentKitVersion: 'v1.2.4',
+        agentKitVersion: '2.2.0',
         commitTrailerComplete: false,
         lintPassed: false,
         schemaPassed: false,
@@ -718,7 +734,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         dirtyFilesCount: 1,
         updatedAt: '2027-03-21 10:15',
         failingCheckSummary:
-          'SEMGREP-KSH-002 拦截 set -A 数组语法；Compliance-Sicko Bot 检出 docs/demo.mp4 脏文件与缺失 Migration-WP Trailer',
+          'SEMGREP-KSH-002 blocked set -A array syntax; Compliance-Sicko Bot flagged docs/demo.mp4 dirty file and missing Migration-WP trailer',
         url: 'https://ghe.custody.internal/custody-apps/app-012/pull/318',
         autoReview: {
           sessionId: 'ac-rt-318f02',
@@ -733,25 +749,28 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'WARN',
-              summary: '除 ksh 迁移外额外改动 2 处对账汇总逻辑（影响 11 个 Graphify 节点），建议拆分。',
+              summary:
+                'Touched 2 recon aggregation functions beyond ksh migration (11 Graphify nodes); split recommended.',
               graphImpactNodes: 11,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'BLOCK',
-              summary: 'Stage 1 SEMGREP-KSH-002 拦下 `set -A` 数组语法，且命中未登记 SYB_COLLATERAL_MTM 读取。',
+              summary:
+                'Stage 1 SEMGREP-KSH-002 blocked `set -A` array syntax and hit unregistered SYB_COLLATERAL_MTM read.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'BLOCK',
-              summary: '检出脏文件 `docs/demo.mp4`、缺失 `Migration-WP` Trailer，且缺少 WP-00 封存基线。',
+              summary:
+                'Flagged dirty file `docs/demo.mp4`, missing `Migration-WP` trailer, and unsealed WP-00 baseline.',
             },
           ],
         },
       },
       {
         prNumber: 'PR #311',
-        title: 'WP-01: 替换硬编码 Sybase 口令为 Vault Agent 模板注入',
+        title: 'WP-01: Replace hardcoded Sybase password with Vault Agent template injection',
         branch: 'mig/w1/app-012/wp-01-vault-secret',
         jiraKey: 'MIG-1043',
         jiraStatus: 'IN_REVIEW',
@@ -759,7 +778,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-01',
         aiExecutor: 'Deterministic Script',
         aiModel: 'N/A (Deterministic)',
-        agentKitVersion: 'v1.2.4',
+        agentKitVersion: '2.2.0',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -782,18 +801,19 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: '仅替换连接串配置模板（3 个节点），无业务代码改动。',
+              summary: 'Connection template update only (3 nodes); zero business logic modified.',
               graphImpactNodes: 3,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: '符合 WP-01 Vault Agent 动态注入规范，零明文密钥残留。',
+              summary:
+                'Compliant with WP-01 Vault Agent dynamic injection; zero plaintext secrets.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'WARN',
-              summary: '建议同步将仓内 agent-kit 从已弃用 v1.2.4 升级至 v1.4.0。',
+              summary: 'Upgrade repo agent-kit from deprecated 2.2.0 to 2.4.1.',
             },
           ],
         },
@@ -818,7 +838,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 790,
       graphEdgesInferred: 92,
       graphEdgesAmbiguous: 18,
-      legacyCoverageNote: 'Java 11 完整覆盖；Solaris ksh 脚本通过 tree-sitter-bash 解析，存在 18 条动态 eval 模糊边。',
+      legacyCoverageNote:
+        'Java 11 full coverage; Solaris ksh parsed via tree-sitter-bash with 18 dynamic eval ambiguous edges.',
       centralRepoPath: 'migration-knowledge/app-012/',
       staleClaimFiles: [
         'openwiki/.claims/ksh-batch-entry.json',
@@ -827,15 +848,15 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       ],
       indexPreviewMd: `# APP-012 Settlement Fee Recon (OKF v0.2)
 
-- [日终费用对账批次](ksh-batch-entry.md) — ⚠️ 2 条 Claim SHA-256 已过期 (scripts/eod_recon.ksh 已修改)
-- [Vault 凭证接入](vault-secret-wiring.md) — ⚠️ 1 条 Claim 过期 (PR #311)
-- [对账差异输出表](fee-recon-sql.md) — 关联 SYB_CUSTODY_FEES
+- [EOD Fee Recon Batch](ksh-batch-entry.md) — ⚠️ 2 Claim SHA-256 hashes stale (scripts/eod_recon.ksh modified)
+- [Vault Credential Wiring](vault-secret-wiring.md) — ⚠️ 1 Claim stale (PR #311)
+- [Recon Diff Output Table](fee-recon-sql.md) — Linked to SYB_CUSTODY_FEES
 
-> 建议：在 PR #318 标记 Ready 前于本机运行 \`agent-kit wiki sync --pr 318\``,
+> Action: Run \`agent-kit wiki sync --pr 318\` locally before marking PR #318 Ready`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-012
 - Parser: tree-sitter (java, bash, sql) · 0 LLM tokens
 - Nodes: 528 | Edges: EXTRACTED 790 · INFERRED 92 · AMBIGUOUS 18
-- Warning: scripts/eod_recon.ksh#L144 动态拼接 isql 命令，静态图未见 SYB_COLLATERAL_MTM`,
+- Warning: scripts/eod_recon.ksh#L144 builds dynamic isql command; static graph missed SYB_COLLATERAL_MTM`,
     },
     onboardingSummary: {
       completedSteps: 2,
@@ -843,13 +864,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 5,
       p90Exceeded: false,
-      nextActionLabel: '待复制 Bookmarklet 提交 CyberArk Vault Namespace 工单',
+      nextActionLabel: 'Copy bookmarklet to submit CyberArk Vault Namespace ticket',
     },
     onboardingSteps: [
       {
         id: 'OB-012-1',
         order: 1,
-        title: 'SailPoint 批量创建 6 个 AWS / DevOps 角色组',
+        title: 'SailPoint Bulk Provision 6 AWS / DevOps Role Groups',
         system: 'SailPoint',
         status: 'DONE',
         ticketId: 'SP-88341',
@@ -869,7 +890,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-012-2',
         order: 2,
-        title: 'ServiceNow TFE Workspace (DEV/UAT/PROD) 开通',
+        title: 'ServiceNow TFE Workspace (DEV/UAT/PROD) Provisioning',
         system: 'TFE',
         status: 'DONE',
         ticketId: 'RITM0094102',
@@ -889,7 +910,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-012-3',
         order: 3,
-        title: 'CyberArk Safe 与 Vault Namespace 路径申请',
+        title: 'CyberArk Safe & Vault Namespace Path Request',
         system: 'CyberArk',
         status: 'READY',
         waitDays: 0,
@@ -919,7 +940,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       verify: 'agent-kit verify --app APP-012 --wp WP-07 --fix-trailers',
       wikiSync: 'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-012 --pr 318',
       graphExtract: 'graphify extract . --out ../migration-knowledge/app-012/graph',
-      kitUpgrade: 'pnpm dlx @custody/agent-kit@1.4.0 sync --registry artifactory',
+      kitUpgrade: 'pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory',
     },
   },
   {
@@ -927,10 +948,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4019',
     code: 'APP-019',
     name: 'Trade Confirmations MQ',
-    domain: '交易确认',
+    domain: 'Trade Confirmations',
     disposition: 'As-Is',
     wave: 'W1',
-    owner: '陈浩 (H. Chen)',
+    owner: 'Hao Chen (H. Chen)',
     ownerHandle: 'h.chen',
     isMine: false,
     techStack: 'C++14 · IBM MQ · Solaris → Linux',
@@ -938,9 +959,11 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Spec',
     observedStage: 'Discovery',
     controlledStage: 'Discovery',
-    observedActivity: 'ServiceNow MQ 防火墙单已排队 14d (超 P90)；运行时日志捕获未登记读取 W2 核心表',
+    observedActivity:
+      'ServiceNow MQ firewall ticket queued 14d (> P90); runtime log caught unregistered W2 core table read',
     riskLevel: 'HIGH',
-    blockerSummary: '外部工单排队 14d > P90(10d) · 未登记隐式依赖 SYB_CORE_POSITIONS (W2) 触发排期冲突',
+    blockerSummary:
+      'External ticket queued 14d > P90 (10d) · Unregistered implicit read on SYB_CORE_POSITIONS (W2) causes wave conflict',
     waitDays: 14,
     targetCutover: '2027-10-08',
     agentKitVersion: 'v1.3.2',
@@ -949,7 +972,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     activePrs: [
       {
         prNumber: 'PR #194',
-        title: 'WP-04: IBM MQ TLS 通道配置迁移至 AWS Transfer/MQ 路由',
+        title: 'WP-04: Migrate IBM MQ TLS channel config to AWS Transfer/MQ routing',
         branch: 'mig/w1/app-019/wp-04-mq-tls',
         jiraKey: 'MIG-1055',
         jiraStatus: 'IN_REVIEW',
@@ -966,7 +989,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         reviewState: 'PENDING',
         dirtyFilesCount: 0,
         updatedAt: '2027-03-21 08:50',
-        failingCheckSummary: '待独立评审人 Review（合并人≠作者≠Agent发起人）；另建议升级 agent-kit 至 v1.4.0',
+        failingCheckSummary:
+          'Awaiting independent human reviewer (merger ≠ author ≠ agent initiator); upgrade agent-kit to 2.4.1',
         url: 'https://ghe.custody.internal/custody-apps/app-019/pull/194',
         autoReview: {
           sessionId: 'ac-rt-194e19',
@@ -975,24 +999,31 @@ export const INITIAL_UNITS: MigrationUnit[] = [
           cedarPolicy: 'READ_ONLY_PR_COMMENT',
           verdict: 'PASS',
           durationSec: 29,
-          gatewayToolsUsed: ['knowledge_graph_impact', 'factory_db_dependencies', 'knowledge_index_read'],
+          gatewayToolsUsed: [
+            'knowledge_graph_impact',
+            'factory_db_dependencies',
+            'knowledge_index_read',
+          ],
           reviewedAt: '2027-03-20 21:06',
           findings: [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: 'MQ 消费者重连与容器配置改动收敛在 6 个 Graphify 节点内。',
+              summary:
+                'MQ consumer reconnect and container config changes contained within 6 Graphify nodes.',
               graphImpactNodes: 6,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'WARN',
-              summary: 'Gateway 提示该应用月末补单路径隐式读取 W2 表 SYB_CORE_POSITIONS，切流前须确认锁。',
+              summary:
+                'Gateway flagged EOM replay reading W2 table SYB_CORE_POSITIONS; lock confirmation required before cutover.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: 'Stage 1 确定性 Check 全绿，等待非作者工程师完成独立人工 Review。',
+              summary:
+                'Stage 1 deterministic checks green; awaiting independent non-author human review.',
             },
           ],
         },
@@ -1022,7 +1053,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 1420,
       graphEdgesInferred: 118,
       graphEdgesAmbiguous: 14,
-      legacyCoverageNote: 'C++14 完整 tree-sitter 覆盖；注意动态 ODBC 连接串在运行时读取了 SYB_CORE_POSITIONS。',
+      legacyCoverageNote:
+        'C++14 full tree-sitter coverage; dynamic ODBC connection string reads SYB_CORE_POSITIONS at runtime.',
       centralRepoPath: 'migration-knowledge/app-019/',
       staleClaimFiles: [
         'openwiki/.claims/mq-channel-tls.json',
@@ -1030,11 +1062,11 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       ],
       indexPreviewMd: `# APP-019 Trade Confirmations MQ (OKF v0.2)
 
-- [IBM MQ 报文路由与重放](mq-channel-tls.md) — ⚠️ PR #194 导致 1 条 Claim 失效
-- [月末补单低频路径](eom-replay-odbc.md) — ⚠️ 需补充 Sybase 运行时日志核验注记
-- [Solaris → RHEL9 C++14 编译基线](cpp-build-env.md) — 已冻结第三方依赖
+- [IBM MQ Message Routing & Replay](mq-channel-tls.md) — ⚠️ 1 Claim invalidated by PR #194
+- [EOM Replay Low-Frequency Path](eom-replay-odbc.md) — ⚠️ Add Sybase runtime audit annotation
+- [Solaris → RHEL9 C++14 Build Baseline](cpp-build-env.md) — Third-party dependencies frozen
 
-> Grounded Claims: 20/22 有效 · 2 条待刷新`,
+> Grounded Claims: 20/22 valid · 2 pending refresh`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-019
 - Parser: tree-sitter (cpp, cmake, yaml) · 0 LLM tokens
 - Nodes: 894 | Edges: EXTRACTED 1420 · INFERRED 118 · AMBIGUOUS 14
@@ -1046,13 +1078,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 1,
       maxWaitDays: 14,
       p90Exceeded: true,
-      nextActionLabel: '催办 RITM0091844 (14d > P90 10d)，同步提交 SailPoint 工单',
+      nextActionLabel: 'Escalate RITM0091844 (14d > P90 10d) and submit SailPoint request',
     },
     onboardingSteps: [
       {
         id: 'OB-019-1',
         order: 1,
-        title: 'ServiceNow 跨网段 MQ 防火墙白名单申请',
+        title: 'ServiceNow Cross-Subnet MQ Firewall Whitelist Request',
         system: 'ServiceNow',
         status: 'WAITING_APPROVAL',
         ticketId: 'RITM0091844',
@@ -1072,7 +1104,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-019-2',
         order: 2,
-        title: 'EntraID SCIM 同步与运维邮件组登记',
+        title: 'EntraID SCIM Sync & Ops Distribution List Registration',
         system: 'EntraID',
         status: 'READY',
         waitDays: 0,
@@ -1091,7 +1123,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-019-3',
         order: 3,
-        title: 'SailPoint AWS-UAT / PROD 只读与运维角色组',
+        title: 'SailPoint AWS-UAT / PROD Read-Only & Ops Role Groups',
         system: 'SailPoint',
         status: 'READY',
         waitDays: 0,
@@ -1119,7 +1151,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       verify: 'agent-kit verify --app APP-019 --wp WP-04',
       wikiSync: 'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-019 --pr 194',
       graphExtract: 'graphify extract . --out ../migration-knowledge/app-019/graph',
-      kitUpgrade: 'pnpm dlx @custody/agent-kit@1.4.0 sync --registry artifactory',
+      kitUpgrade: 'pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory',
     },
   },
   {
@@ -1127,10 +1159,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4024',
     code: 'APP-024',
     name: 'Collateral Valuation',
-    domain: '抵押品重估',
+    domain: 'Collateral Valuation',
     disposition: 'As-Is',
     wave: 'W1',
-    owner: '周明 (M. Zhou)',
+    owner: 'Ming Zhou (M. Zhou)',
     ownerHandle: 'm.zhou',
     isMine: true,
     techStack: 'Java 11 · Sybase → Oracle · AutoSys',
@@ -1138,18 +1170,21 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Verify',
     observedStage: 'Verify',
     controlledStage: 'Verify',
-    observedActivity: 'PR #407 触发 SQLFluff 截断规则与 WP-00 双跑 37 行差异；已沉淀为规则 VR-01',
+    observedActivity:
+      'PR #407 triggered SQLFluff truncation rule and 37 WP-00 diff rows; crystallized into rule VR-01',
     riskLevel: 'WATCH',
-    blockerSummary: 'WP-00 双跑存在 37 行隔夜回购利息差异 (CONVERT→ROUND) + 隐式表 SYB_CLIENT_MASTER 待确认',
+    blockerSummary:
+      'WP-00 dual-run found 37 overnight repo interest diff rows (CONVERT→ROUND) + implicit table SYB_CLIENT_MASTER unconfirmed',
     waitDays: 4,
     targetCutover: '2027-10-12',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1068',
     activePrs: [
       {
         prNumber: 'PR #407',
-        title: 'WP-06: 抵押品利息计提 SQL 改写为 Oracle TRUNC(raw_int, 2) 修复 37 行差异',
+        title:
+          'WP-06: Rewrite collateral interest SQL to Oracle TRUNC(raw_int, 2) fixing 37 diff rows',
         branch: 'mig/w1/app-024/wp-06-trunc-fix',
         jiraKey: 'MIG-1068',
         jiraStatus: 'IN_PROGRESS',
@@ -1157,7 +1192,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-06',
         aiExecutor: 'Copilot Squad',
         aiModel: 'claude-sonnet-4.5 (Copilot)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: false,
         schemaPassed: true,
@@ -1167,7 +1202,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         dirtyFilesCount: 0,
         updatedAt: '2027-03-21 09:42',
         failingCheckSummary:
-          'SQLFLUFF-SYB-001 拦截 interest_calc.sql#L88 使用 ROUND 替代 CONVERT 截断；WP-00 双跑检出 37 行 0.01 差异',
+          'SQLFLUFF-SYB-001 blocked ROUND replacing CONVERT truncation at interest_calc.sql#L88; WP-00 found 37 rows with 0.01 diff',
         url: 'https://ghe.custody.internal/custody-apps/app-024/pull/407',
         autoReview: {
           sessionId: 'ac-rt-407d88',
@@ -1176,24 +1211,32 @@ export const INITIAL_UNITS: MigrationUnit[] = [
           cedarPolicy: 'READ_ONLY_PR_COMMENT',
           verdict: 'CHANGES_REQUESTED',
           durationSec: 47,
-          gatewayToolsUsed: ['knowledge_graph_impact', 'knowledge_index_read', 'factory_db_dependencies', 'pr_evidence_context'],
+          gatewayToolsUsed: [
+            'knowledge_graph_impact',
+            'knowledge_index_read',
+            'factory_db_dependencies',
+            'pr_evidence_context',
+          ],
           reviewedAt: '2027-03-21 09:44',
           findings: [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: '修改严格收敛在 `interest_calc.sql` 及其 3 个直接上游调用节点。',
+              summary:
+                'Changes strictly scoped to `interest_calc.sql` and 3 direct upstream callers.',
               graphImpactNodes: 3,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'BLOCK',
-              summary: 'OpenWiki 规则比对确认 Sybase CONVERT 为向零截断，改用 `ROUND` 导致 37 行 0.01 偏差，应改 `TRUNC`。',
+              summary:
+                'OpenWiki confirmed Sybase CONVERT truncates toward zero; `ROUND` caused 37 rows of 0.01 drift—use `TRUNC`.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'BLOCK',
-              summary: 'Stage 1 SQLFLUFF-SYB-001 失败且 WP-00 双跑尚余 DIFF-024-1 未清零。',
+              summary:
+                'Stage 1 SQLFLUFF-SYB-001 failed and WP-00 dual-run still has DIFF-024-1 open.',
             },
           ],
         },
@@ -1216,13 +1259,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
           tableName: 'COLLATERAL_ACCRUAL_EOD',
           affectedRows: 37,
           field: 'ACCRUED_INT_AMT',
-          legacySample: '12480.42 (Sybase 截断)',
-          awsSample: '12480.43 (Oracle 四舍五入)',
+          legacySample: '12480.42 (Sybase truncate)',
+          awsSample: '12480.43 (Oracle round)',
           suspectedFile: 'sql/oracle/interest_calc.sql#L88',
           suspectedDiff:
-            '- CONVERT(numeric(18,2), raw_int)\n+ ROUND(raw_int, 2)  /* 应改为 TRUNC(raw_int, 2) 保持 Sybase 截断语义 */',
+            '- CONVERT(numeric(18,2), raw_int)\n+ ROUND(raw_int, 2)  /* Use TRUNC(raw_int, 2) to preserve Sybase truncation */',
           rootCauseSummary:
-            'WP-00 双跑比对聚类 + 本地 Copilot Squad 定位：37 行差异均为隔夜回购 (REPO_ON) 记录，已将此坑下沉为 SQLFLUFF-SYB-001 静态规则。',
+            'WP-00 dual-run clustering + local Copilot Squad pinpointed all 37 diffs to REPO_ON records; crystallized into SQLFLUFF-SYB-001.',
           status: 'OPEN',
         },
       ],
@@ -1239,15 +1282,16 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 1124,
       graphEdgesInferred: 88,
       graphEdgesAmbiguous: 9,
-      legacyCoverageNote: 'Java 11 + Sybase/Oracle SQL 完整出图；动态存储过程拼接表须结合双源审计日志。',
+      legacyCoverageNote:
+        'Java 11 + Sybase/Oracle SQL fully indexed; dynamic stored proc tables require dual-source audit log.',
       centralRepoPath: 'migration-knowledge/app-024/',
       indexPreviewMd: `# APP-024 Collateral Valuation (OKF v0.2)
 
-- [日终抵押品重估批次](eod-mtm-batch.md) — AutoSys 依赖与 SYB_COLLATERAL_MTM 写入契约
-- [隔夜回购计息与截断规范](repo-interest-trunc.md) — 已记录 Sybase CONVERT → Oracle TRUNC 红线
-- [已知隐式依赖备忘](implicit-db-notes.md) — 待确认 SYB_CLIENT_MASTER (Wave-Unknown)
+- [EOD Collateral Valuation Batch](eod-mtm-batch.md) — AutoSys dependencies & SYB_COLLATERAL_MTM write contract
+- [Overnight Repo Interest Truncation](repo-interest-trunc.md) — Sybase CONVERT → Oracle TRUNC rule recorded
+- [Known Implicit Dependencies](implicit-db-notes.md) — Pending SYB_CLIENT_MASTER (Wave-Unknown)
 
-> Grounded Claims: 19/19 SHA-256 哈希一致`,
+> Grounded Claims: 19/19 SHA-256 verified`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-024
 - Parser: tree-sitter (java, sql, yaml) · 0 LLM tokens
 - Nodes: 716 | Edges: EXTRACTED 1124 · INFERRED 88 · AMBIGUOUS 9
@@ -1259,13 +1303,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 4,
       p90Exceeded: false,
-      nextActionLabel: 'Oracle Schema/Role 已就绪，待修复 PR #407 后重跑 UAT',
+      nextActionLabel: 'Oracle Schema/Role ready; re-run UAT after fixing PR #407',
     },
     onboardingSteps: [
       {
         id: 'OB-024-1',
         order: 1,
-        title: 'Oracle Schema/Role 与 CyberArk DB 特权接入',
+        title: 'Oracle Schema/Role & CyberArk DB Privileged Access',
         system: 'CyberArk',
         status: 'DONE',
         ticketId: 'RITM0092218',
@@ -1301,10 +1345,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4031',
     code: 'APP-031',
     name: 'RegReport Batch EOD',
-    domain: '监管报表',
+    domain: 'Regulatory Reporting',
     disposition: 'As-Is',
     wave: 'W1',
-    owner: '沈凯 (K. Shen)',
+    owner: 'Kai Shen (K. Shen)',
     ownerHandle: 'k.shen',
     isMine: false,
     techStack: 'Perl / Shell · AutoSys · MFX · Sybase',
@@ -1312,9 +1356,11 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Build',
     observedStage: 'Build',
     controlledStage: 'Build',
-    observedActivity: 'WP-05 AutoSys JIL 路径重映射 PR #229 全绿，但上游表 SYB_CORE_POSITIONS 排期为 W2',
+    observedActivity:
+      'WP-05 AutoSys JIL remapping PR #229 all green, but upstream SYB_CORE_POSITIONS is scheduled for W2',
     riskLevel: 'HIGH',
-    blockerSummary: '数据先到硬锁冲突：依赖表 SYB_CORE_POSITIONS 归属 W2，晚于本应用 W1 切换窗口',
+    blockerSummary:
+      'Data-First hard lock conflict: upstream SYB_CORE_POSITIONS belongs to W2, later than W1 cutover window',
     waitDays: 8,
     targetCutover: '2027-10-15',
     agentKitVersion: 'v1.3.2',
@@ -1323,7 +1369,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     activePrs: [
       {
         prNumber: 'PR #229',
-        title: 'WP-05: AutoSys JIL 路径与环境变量确定性批量重映射',
+        title: 'WP-05: Deterministic batch remapping of AutoSys JIL paths and env vars',
         branch: 'mig/w1/app-031/wp-05-autosys-jil',
         jiraKey: 'MIG-1073',
         jiraStatus: 'IN_REVIEW',
@@ -1354,18 +1400,21 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: 'AutoSys JIL 路径重映射为纯确定性批处理，影响 9 个作业节点，无逻辑偏离。',
+              summary:
+                'Pure deterministic AutoSys JIL remapping impacting 9 job nodes; zero logic drift.',
               graphImpactNodes: 9,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'WARN',
-              summary: '上游 W2 表 SYB_CORE_POSITIONS 存在波次排期倒挂，已联动 Cutover 锁提示。',
+              summary:
+                'Upstream W2 table SYB_CORE_POSITIONS has wave inversion; Cutover lock alert linked.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: 'JIL 语法与 WP-00 基线全部通过；PR 合并后将自动刷新 4 条过期 Claims。',
+              summary:
+                'JIL syntax and WP-00 baseline passed; merging PR will auto-refresh 4 stale claims.',
             },
           ],
         },
@@ -1396,7 +1445,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 402,
       graphEdgesInferred: 114,
       graphEdgesAmbiguous: 37,
-      legacyCoverageNote: 'Perl 5 正则宏与旧 AutoSys JIL 模板在 tree-sitter 存在 37 条 AMBIGUOUS 边，已附加轻量正则提取补充。',
+      legacyCoverageNote:
+        'Perl 5 regex macros & legacy AutoSys JIL have 37 AMBIGUOUS tree-sitter edges, supplemented by regex extractor.',
       centralRepoPath: 'migration-knowledge/app-031/',
       staleClaimFiles: [
         'openwiki/.claims/autosys-jil-map.json',
@@ -1406,15 +1456,15 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       ],
       indexPreviewMd: `# APP-031 RegReport Batch EOD (OKF v0.2)
 
-- [AutoSys 调度与 JIL 映射](autosys-jil-map.md) — ⚠️ PR #229 后 2 条 Claim 待刷新
-- [MAS 监管报文与 MFX 外发](mas-mfx-layout.md) — ⚠️ 1 条 Claim 过期
-- [SYB_CORE_POSITIONS 读取依赖](core-positions-read.md) — W2 排期倒挂提醒
+- [AutoSys Scheduling & JIL Map](autosys-jil-map.md) — ⚠️ 2 Claims pending refresh after PR #229
+- [MAS Regulatory Feeds & MFX Outbound](mas-mfx-layout.md) — ⚠️ 1 Claim stale
+- [SYB_CORE_POSITIONS Read Dependency](core-positions-read.md) — W2 wave inversion notice
 
-> Grounded Claims: 12/16 有效 · 4 条过期`,
+> Grounded Claims: 12/16 valid · 4 stale`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-031
 - Parser: tree-sitter (bash, sql) + regex-supplement (perl/jil) · 0 LLM tokens
 - Nodes: 318 | Edges: EXTRACTED 402 · INFERRED 114 · AMBIGUOUS 37
-- Caveat: Perl 动态 require 与 JIL 宏展开标记为 INFERRED/AMBIGUOUS`,
+- Caveat: Dynamic Perl require & JIL macro expansions marked INFERRED/AMBIGUOUS`,
     },
     onboardingSummary: {
       completedSteps: 0,
@@ -1422,13 +1472,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 1,
       maxWaitDays: 8,
       p90Exceeded: false,
-      nextActionLabel: '等待 ServiceNow MFX 外部监管通道审批 (8d/10d P90)',
+      nextActionLabel: 'Awaiting ServiceNow MFX external regulatory channel approval (8d/10d P90)',
     },
     onboardingSteps: [
       {
         id: 'OB-031-1',
         order: 1,
-        title: 'AWS Transfer Family / MFX 外部监管通道注册',
+        title: 'AWS Transfer Family / MFX External Regulatory Channel Registration',
         system: 'ServiceNow',
         status: 'WAITING_APPROVAL',
         ticketId: 'RITM0093910',
@@ -1462,18 +1512,18 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       verify: 'agent-kit verify --app APP-031 --wp WP-05',
       wikiSync: 'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-031 --pr 229',
       graphExtract: 'graphify extract . --out ../migration-knowledge/app-031/graph',
-      kitUpgrade: 'pnpm dlx @custody/agent-kit@1.4.0 sync --registry artifactory',
+      kitUpgrade: 'pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory',
     },
   },
   {
     id: 'APP-MOD-01A',
     appId: 'CMDB-1001',
     code: 'APP-MOD-01A',
-    name: 'Core Custody Ledger · NAV 核算单元',
-    domain: '托管核心账务 (150万行拆分 A)',
+    name: 'Core Custody Ledger · NAV Engine',
+    domain: 'Core Custody Ledger (1.5M LOC Split A)',
     disposition: 'Modernize',
     wave: 'W2',
-    owner: '陆远 (Y. Lu)',
+    owner: 'Yuan Lu (Y. Lu)',
     ownerHandle: 'y.lu',
     isMine: false,
     techStack: 'COBOL / C++ → Java 21 · EKS · Oracle',
@@ -1481,18 +1531,20 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Spec',
     observedStage: 'Build',
     controlledStage: 'Spec',
-    observedActivity: 'Blitzy (黑盒) 交付 PR #512，出口门禁强制等待 SME 签核余下 3 条规则 + WP-00 独立双跑',
+    observedActivity:
+      'Blitzy delivered PR #512; exit gate holds for 3 remaining SME rules + independent WP-00 dual-run',
     riskLevel: 'WATCH',
-    blockerSummary: 'Blitzy 入口约束：JOB_EOD_NAV_CALC 尚有 3 条规则待 SME 签字；出口 PR #512 严禁采信黑盒自测，须过独立 WP-00 双跑',
+    blockerSummary:
+      'Blitzy input gate: 3 rules in JOB_EOD_NAV_CALC awaiting SME sign-off; PR #512 requires external WP-00 dual-run',
     waitDays: 5,
     targetCutover: '2028-02-25',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1102',
     activePrs: [
       {
         prNumber: 'PR #512',
-        title: '[Blitzy] Modernize: NAV 日终核算核心 Java 21 + Oracle 重写交付批次 #1',
+        title: '[Blitzy] Modernize: EOD NAV Valuation Engine Java 21 + Oracle rewrite batch #1',
         branch: 'mig/w2/app-mod-01a/wp-06-blitzy-nav-v1',
         jiraKey: 'MIG-1102',
         jiraStatus: 'IN_REVIEW',
@@ -1500,7 +1552,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-06',
         aiExecutor: 'Blitzy (Blackbox)',
         aiModel: 'Blitzy Managed (Blackbox)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -1510,7 +1562,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         dirtyFilesCount: 0,
         updatedAt: '2027-03-21 11:05',
         failingCheckSummary:
-          'PRCI-BLITZY-010 拦截：黑盒交付须完成外部 WP-00 620,000 行黄金基线独立双跑，并由 SME 签核全部 4 条核心规则',
+          'PRCI-BLITZY-010 blocked: black-box delivery requires external WP-00 620k-row dual-run and all 4 SME rules signed',
         url: 'https://ghe.custody.internal/custody-apps/app-mod-01a/pull/512',
         autoReview: {
           sessionId: 'ac-rt-512a01',
@@ -1519,24 +1571,31 @@ export const INITIAL_UNITS: MigrationUnit[] = [
           cedarPolicy: 'READ_ONLY_PR_COMMENT',
           verdict: 'CHANGES_REQUESTED',
           durationSec: 63,
-          gatewayToolsUsed: ['knowledge_graph_impact', 'pr_evidence_context', 'factory_db_dependencies'],
+          gatewayToolsUsed: [
+            'knowledge_graph_impact',
+            'pr_evidence_context',
+            'factory_db_dependencies',
+          ],
           reviewedAt: '2027-03-21 11:08',
           findings: [
             {
               reviewer: 'Blast-Radius',
               severity: 'WARN',
-              summary: 'Blitzy 批次重构触及 NAV 核心 42 个新建/迁移类节点，建议分两轮人工架构走查。',
+              summary:
+                'Blitzy rewrite touches 42 new/migrated NAV classes; two-pass architecture walkthrough recommended.',
               graphImpactNodes: 42,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: 'Java 21 与 Oracle 事务隔离级别符合目标规格，未发现 Sybase 专有函数残留。',
+              summary:
+                'Java 21 and Oracle transaction isolation match target spec; zero Sybase proprietary calls.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'BLOCK',
-              summary: '拒绝采信 Blitzy 自生成单测：尚缺 620,000 行 WP-00 外部双跑报告及 3 条 SME 规则签字。',
+              summary:
+                'Self-generated Blitzy unit tests not accepted: missing 620k-row external WP-00 report and 3 SME sign-offs.',
             },
           ],
         },
@@ -1559,7 +1618,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       openwikiStatus: 'MISSING',
       staleClaimsCount: 0,
       totalClaimsCount: 0,
-      lastPrSynced: '待 Blitzy PR #512 验收合并后建库',
+      lastPrSynced: 'Pending Blitzy PR #512 merge',
       syncTrigger: 'PR_MERGE',
       dispatchRuntime: 'AgentCore Runtime (Bedrock)',
       graphifyStatus: 'PARTIAL_LEGACY',
@@ -1568,16 +1627,16 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesInferred: 96,
       graphEdgesAmbiguous: 48,
       legacyCoverageNote:
-        '按 Blitzy 分工策略，不预先对 150 万行 COBOL 旧仓全量跑 OpenWiki（避免双份烧 Token）；待 Blitzy Java 21 PR 验收合并后立即构建自主 OpenWiki + Graphify。',
+        'Per Blitzy boundary policy, skip full OpenWiki indexing on legacy 1.5M-LOC COBOL; build team-owned OpenWiki + Graphify upon Java 21 PR merge.',
       centralRepoPath: 'migration-knowledge/app-mod-01a/',
-      indexPreviewMd: `# APP-MOD-01A Core Custody Ledger · NAV (待建库)
+      indexPreviewMd: `# APP-MOD-01A Core Custody Ledger · NAV (Pending)
 
-- 状态：Modernize 重构期（Blitzy 黑盒边界策略）
-- 说明：避免在旧 COBOL 代码上与 Blitzy 重复消耗推理成本；
-- 触发时机：PR #512 通过 WP-00 独立双跑与人工 Review 合并后，为新 Java 21 系统自动建立团队自主拥有的 OpenWiki 知识层。`,
+- Status: Modernize phase (Blitzy black-box boundary policy)
+- Policy: Avoid duplicate LLM token spend on legacy COBOL codebase;
+- Trigger: Auto-build team-owned OpenWiki layer once PR #512 passes external WP-00 dual-run and human review.`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-MOD-01A (Legacy Partial)
-- Parser: tree-sitter (cpp, sql) · COBOL 方言覆盖受限 (48 AMBIGUOUS edges)
-- Policy: Blitzy PR #512 合并后切换至 Java 21 全量 tree-sitter AST 出图`,
+- Parser: tree-sitter (cpp, sql) · COBOL dialect partial coverage (48 AMBIGUOUS edges)
+- Policy: Switch to full Java 21 tree-sitter AST graph after Blitzy PR #512 merge`,
     },
     onboardingSummary: {
       completedSteps: 1,
@@ -1585,13 +1644,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 4,
       p90Exceeded: false,
-      nextActionLabel: 'EKS 双实例路由已就绪，等待 SME 签字与 WP-00 双跑',
+      nextActionLabel: 'EKS dual-instance routing ready; awaiting SME sign-off & WP-00 dual-run',
     },
     onboardingSteps: [
       {
         id: 'OB-M1A-1',
         order: 1,
-        title: 'EKS Namespace & 独立双实例路由配置',
+        title: 'EKS Namespace & Dual-Instance Routing Setup',
         system: 'TFE',
         status: 'DONE',
         ticketId: 'RITM0090422',
@@ -1615,7 +1674,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     },
     localCommands: {
       verify: 'agent-kit verify --app APP-MOD-01A --wp WP-00 --blitzy-pr 512',
-      wikiSync: 'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki init --app APP-MOD-01A --after-merge 512',
+      wikiSync:
+        'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki init --app APP-MOD-01A --after-merge 512',
       graphExtract: 'graphify extract . --out ../migration-knowledge/app-mod-01a/graph',
     },
   },
@@ -1624,10 +1684,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-1002',
     code: 'APP-MOD-02',
     name: 'Corporate Actions Engine',
-    domain: '公司行动重构核心',
+    domain: 'Corporate Actions Core',
     disposition: 'Modernize',
     wave: 'W2',
-    owner: '周明 (M. Zhou)',
+    owner: 'Ming Zhou (M. Zhou)',
     ownerHandle: 'm.zhou',
     isMine: true,
     techStack: 'PowerBuilder / Sybase SP → Java 21 · EKS · Oracle',
@@ -1635,17 +1695,18 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Verify',
     observedStage: 'Verify',
     controlledStage: 'Verify',
-    observedActivity: 'Blitzy 出口 PR #538 已通过独立 Review + WP-00 312k 行双跑，新仓 OpenWiki + Graphify 已接管',
+    observedActivity:
+      'Blitzy exit PR #538 passed independent review + 312k-row WP-00 dual-run; OpenWiki + Graphify active',
     riskLevel: 'ON_TRACK',
     waitDays: 2,
     targetCutover: '2028-03-10',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1118',
     activePrs: [
       {
         prNumber: 'PR #538',
-        title: '[Blitzy] Modernize: 红利除权与拆股权益计算服务 + EKS/Oracle 落地',
+        title: '[Blitzy] Modernize: Dividend & Stock Split Entitlement Engine + EKS/Oracle',
         branch: 'mig/w2/app-mod-02/wp-03-blitzy-ca-v2',
         jiraKey: 'MIG-1118',
         jiraStatus: 'IN_REVIEW',
@@ -1653,7 +1714,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-03',
         aiExecutor: 'Blitzy (Blackbox)',
         aiModel: 'Blitzy Managed (Blackbox)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -1670,24 +1731,31 @@ export const INITIAL_UNITS: MigrationUnit[] = [
           cedarPolicy: 'READ_ONLY_PR_COMMENT',
           verdict: 'PASS',
           durationSec: 51,
-          gatewayToolsUsed: ['knowledge_graph_impact', 'knowledge_index_read', 'pr_evidence_context'],
+          gatewayToolsUsed: [
+            'knowledge_graph_impact',
+            'knowledge_index_read',
+            'pr_evidence_context',
+          ],
           reviewedAt: '2027-03-21 07:41',
           findings: [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: 'Graphify 已对 Blitzy 交付新仓建立 1,140 节点基线图，边界与 SME 规格一致。',
+              summary:
+                'Graphify built 1,140-node baseline graph on Blitzy delivery; boundaries match SME spec.',
               graphImpactNodes: 28,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: '公司行动配股/分红精度规则与 OpenWiki 26 条 Claims 完全匹配。',
+              summary:
+                'Corporate actions dividend/split precision rules match all 26 OpenWiki claims.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: '外部 WP-00 全量双跑 100% 等价 + 独立人工 Review 通过，放行合并并触发知识仓刷新。',
+              summary:
+                'External WP-00 100% parity + independent human review passed; merge approved & knowledge refreshed.',
             },
           ],
         },
@@ -1718,19 +1786,20 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 2180,
       graphEdgesInferred: 132,
       graphEdgesAmbiguous: 11,
-      legacyCoverageNote: '已跳过旧 PowerBuilder 方言解析；对 Blitzy 交付并验真后的新 Java 21 代码建立 100% 自主图谱与 OpenWiki。',
+      legacyCoverageNote:
+        'Skipped legacy PowerBuilder dialect; built 100% owned AST graph & OpenWiki on verified Java 21 codebase.',
       centralRepoPath: 'migration-knowledge/app-mod-02/',
       indexPreviewMd: `# APP-MOD-02 Corporate Actions Engine (OKF v0.2)
 
-- [红利权益分配引擎](entitlement-alloc.md) — 已绑定 SME 规则 CA-R01 与 WP-00 双跑基线
-- [跨境预提税扣缴模块](withholding-tax-hook.md) — 对接 SYB_CORP_EVENTS 双写视图
-- [Blitzy 交付验收记录](blitzy-handover.md) — 独立 Review + 312,000 行黄金基线 100% 一致
+- [Dividend Entitlement Engine](entitlement-alloc.md) — Bound to SME rule CA-R01 and WP-00 baseline
+- [Cross-Border Withholding Tax Hook](withholding-tax-hook.md) — Reads SYB_CORP_EVENTS dual-write view
+- [Blitzy Handover Record](blitzy-handover.md) — Independent review + 312,000-row golden baseline 100% matched
 
-> Grounded Claims: 26/26 SHA-256 哈希全部有效`,
+> Grounded Claims: 26/26 SHA-256 verified`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-MOD-02
 - Parser: tree-sitter (java, typescript, sql) · 0 LLM tokens
 - Nodes: 1140 | Edges: EXTRACTED 2180 · INFERRED 132 · AMBIGUOUS 11
-- Coverage: 100% 面向 Blitzy 交付后的自主新架构代码库`,
+- Coverage: 100% on post-Blitzy team-owned Java 21 codebase`,
     },
     onboardingSummary: {
       completedSteps: 2,
@@ -1738,13 +1807,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 5,
       p90Exceeded: false,
-      nextActionLabel: '全部 Onboarding 已完成，准备合入 Release 分支',
+      nextActionLabel: 'All onboarding complete; ready for release branch merge',
     },
     onboardingSteps: [
       {
         id: 'OB-M02-1',
         order: 1,
-        title: 'EKS Namespace & Oracle PDB 双写连接池开通',
+        title: 'EKS Namespace & Oracle PDB Dual-Write Pool Provisioning',
         system: 'TFE',
         status: 'DONE',
         ticketId: 'RITM0091288',
@@ -1759,7 +1828,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-M02-2',
         order: 2,
-        title: 'Harness CI/CD 与 Veracode/BlackDuck 门禁接入',
+        title: 'Harness CI/CD & Veracode/BlackDuck Gate Onboarding',
         system: 'Harness',
         status: 'DONE',
         ticketId: 'HRN-4612',
@@ -1797,10 +1866,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4045',
     code: 'APP-045',
     name: 'Treasury Cash Sweep',
-    domain: '资金归集',
+    domain: 'Cash Management',
     disposition: 'As-Is',
     wave: 'W2',
-    owner: '孙涛 (T. Sun)',
+    owner: 'Tao Sun (T. Sun)',
     ownerHandle: 't.sun',
     isMine: false,
     techStack: 'Java 8 · Solaris ksh · Sybase',
@@ -1808,18 +1877,20 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Discovery',
     observedStage: 'Build',
     controlledStage: 'Discovery',
-    observedActivity: 'PR #204 使用已弃用的 agent-kit v1.2.4，缺少新 Evidence Schema 字段',
+    observedActivity:
+      'PR #204 uses deprecated agent-kit 2.2.0 missing required Evidence Schema fields',
     riskLevel: 'WATCH',
-    blockerSummary: '主表 SYB_CLIENT_MASTER 归属 Wave-Unknown；PR #204 因 agent-kit v1.2.4 Schema 漂移被拦截',
+    blockerSummary:
+      'Primary table SYB_CLIENT_MASTER is Wave-Unknown; PR #204 blocked by agent-kit 2.2.0 schema drift',
     waitDays: 2,
     targetCutover: '2028-03-15',
-    agentKitVersion: 'v1.2.4',
+    agentKitVersion: '2.2.0',
     agentKitOutdated: true,
     jiraKey: 'MIG-1140',
     activePrs: [
       {
         prNumber: 'PR #204',
-        title: 'WP-07: Solaris ksh 归集定时脚本适配 RHEL9',
+        title: 'WP-07: Adapt Solaris ksh cash sweep scheduled scripts for RHEL9',
         branch: 'mig/w2/app-045/wp-07-ksh-sweep',
         jiraKey: 'MIG-1140',
         jiraStatus: 'IN_PROGRESS',
@@ -1827,7 +1898,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-07',
         aiExecutor: 'Copilot Squad',
         aiModel: 'gpt-5-codex (Copilot)',
-        agentKitVersion: 'v1.2.4',
+        agentKitVersion: '2.2.0',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: false,
@@ -1837,7 +1908,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         dirtyFilesCount: 0,
         updatedAt: '2027-03-20 18:30',
         failingCheckSummary:
-          'ZOD-MAN-005 拦截：agent-kit v1.2.4 已弃用，evidence-manifest.json 缺少 evidence_sha256 字段',
+          'ZOD-MAN-005 blocked: agent-kit 2.2.0 deprecated; evidence-manifest.json missing evidence_sha256 field',
         url: 'https://ghe.custody.internal/custody-apps/app-045/pull/204',
         autoReview: {
           sessionId: 'ac-rt-204b16',
@@ -1852,18 +1923,20 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: '归集脚本改造仅影响 5 个调度节点，未越界改动资金划拨逻辑。',
+              summary:
+                'Sweep script changes contained to 5 scheduler nodes; cash transfer logic untouched.',
               graphImpactNodes: 5,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: 'RHEL9 bash 兼容语法检查通过，无 Solaris 专有参数残留。',
+              summary: 'RHEL9 bash compatibility passed with zero Solaris-specific flags.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'BLOCK',
-              summary: 'Stage 1 ZOD-MAN-005 拦截：仓内使用已弃用 agent-kit v1.2.4，缺少 `evidence_sha256`。',
+              summary:
+                'Stage 1 ZOD-MAN-005 blocked: repo uses deprecated agent-kit 2.2.0 missing `evidence_sha256`.',
             },
           ],
         },
@@ -1889,15 +1962,16 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 590,
       graphEdgesInferred: 62,
       graphEdgesAmbiguous: 12,
-      legacyCoverageNote: 'Java 8 + ksh 已建图；SYB_CLIENT_MASTER 跨应用读取方需与 DBA 核对。',
+      legacyCoverageNote:
+        'Java 8 + ksh indexed; verify SYB_CLIENT_MASTER cross-app readers with DBA.',
       centralRepoPath: 'migration-knowledge/app-045/',
       staleClaimFiles: ['openwiki/.claims/sweep-ksh-env.json'],
       indexPreviewMd: `# APP-045 Treasury Cash Sweep (OKF v0.2)
 
-- [日内资金自动归集作业](sweep-ksh-env.md) — ⚠️ PR #204 后 1 条 Claim 过期
-- [SYB_CLIENT_MASTER 归属表契约](client-master-schema.md) — 待架构组定锚目标 Wave
+- [Intraday Cash Sweep Job](sweep-ksh-env.md) — ⚠️ 1 Claim stale after PR #204
+- [SYB_CLIENT_MASTER Owner Contract](client-master-schema.md) — Pending target wave anchoring
 
-> Grounded Claims: 10/11 有效 · 1 条待本地刷新`,
+> Grounded Claims: 10/11 valid · 1 pending local refresh`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-045
 - Parser: tree-sitter (java, bash, sql) · 0 LLM tokens
 - Nodes: 380 | Edges: EXTRACTED 590 · INFERRED 62 · AMBIGUOUS 12`,
@@ -1908,13 +1982,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 0,
       p90Exceeded: false,
-      nextActionLabel: '复制 Bookmarklet 参数包提交 SailPoint 角色组申请',
+      nextActionLabel: 'Copy bookmarklet payload to submit SailPoint role group request',
     },
     onboardingSteps: [
       {
         id: 'OB-045-1',
         order: 1,
-        title: 'SailPoint 角色组一键批量创建',
+        title: 'SailPoint Bulk Role Group Creation',
         system: 'SailPoint',
         status: 'READY',
         waitDays: 0,
@@ -1939,7 +2013,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       verify: 'agent-kit verify --app APP-045 --wp WP-07',
       wikiSync: 'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-045 --pr 204',
       graphExtract: 'graphify extract . --out ../migration-knowledge/app-045/graph',
-      kitUpgrade: 'pnpm dlx @custody/agent-kit@1.4.0 sync --registry artifactory',
+      kitUpgrade: 'pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory',
     },
   },
   {
@@ -1947,10 +2021,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4053',
     code: 'APP-053',
     name: 'Client Tax Withholding',
-    domain: '税务代扣引擎',
+    domain: 'Tax Withholding',
     disposition: 'As-Is',
     wave: 'W3',
-    owner: '周明 (M. Zhou)',
+    owner: 'Ming Zhou (M. Zhou)',
     ownerHandle: 'm.zhou',
     isMine: true,
     techStack: 'Java 11 · Sybase SP · Transfer / MFX',
@@ -1958,17 +2032,18 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'WP-00',
     observedStage: 'WP-00',
     controlledStage: 'WP-00',
-    observedActivity: 'PR #117 (WP-00 黄金基线采集与脱敏脚本) 已审批通过，S3 Object Lock 已封存',
+    observedActivity:
+      'PR #117 (WP-00 baseline capture & PII masking) approved and sealed to S3 Object Lock',
     riskLevel: 'ON_TRACK',
     waitDays: 1,
     targetCutover: '2028-06-12',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1189',
     activePrs: [
       {
         prNumber: 'PR #117',
-        title: 'WP-00: 税务协定代扣批次 190k 样本脱敏采集与 SHA-256 封存脚本',
+        title: 'WP-00: Tax treaty withholding 190k-row PII masking capture & SHA-256 seal script',
         branch: 'mig/w3/app-053/wp-00-golden-capture',
         jiraKey: 'MIG-1189',
         jiraStatus: 'IN_REVIEW',
@@ -1976,7 +2051,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-00',
         aiExecutor: 'Deterministic Script',
         aiModel: 'N/A (Deterministic)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -1999,18 +2074,19 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: '仅变更 MFX 文件传输配置与 3 个出站节点，边界清晰。',
+              summary:
+                'Only MFX file transfer config and 3 outbound nodes changed; clean boundary.',
               graphImpactNodes: 3,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: '编码与 PGP 验签配置与 OpenWiki 既有通道规范一致。',
+              summary: 'Encoding and PGP signature verification match OpenWiki channel spec.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: '确定性校验与独立 Review 均已通过。',
+              summary: 'Deterministic checks and independent human review passed.',
             },
           ],
         },
@@ -2041,14 +2117,15 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 940,
       graphEdgesInferred: 71,
       graphEdgesAmbiguous: 8,
-      legacyCoverageNote: 'Java 11 + Sybase SQL 完整解析；已与 SYB_TAX_TREATY_RATES 依赖注册表对齐。',
+      legacyCoverageNote:
+        'Java 11 + Sybase SQL fully parsed; aligned with SYB_TAX_TREATY_RATES dependency registry.',
       centralRepoPath: 'migration-knowledge/app-053/',
       indexPreviewMd: `# APP-053 Client Tax Withholding (OKF v0.2)
 
-- [双边税收协定税率检索](treaty-lookup.md) — 读取 SYB_TAX_TREATY_RATES
-- [WP-00 脱敏基线采样方案](wp00-masking.md) — PII 客户税号确定性哈希脱敏规则
+- [Bilateral Tax Treaty Lookup](treaty-lookup.md) — Reads SYB_TAX_TREATY_RATES
+- [WP-00 Sanitized Baseline Capture](wp00-masking.md) — Deterministic hash masking for client TIN PII
 
-> Grounded Claims: 15/15 SHA-256 哈希一致`,
+> Grounded Claims: 15/15 SHA-256 verified`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-053
 - Parser: tree-sitter (java, sql, yaml) · 0 LLM tokens
 - Nodes: 602 | Edges: EXTRACTED 940 · INFERRED 71 · AMBIGUOUS 8`,
@@ -2059,13 +2136,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 3,
       p90Exceeded: false,
-      nextActionLabel: '待提交 AWS Transfer/MFX 通道申请',
+      nextActionLabel: 'Pending AWS Transfer/MFX channel submission',
     },
     onboardingSteps: [
       {
         id: 'OB-053-1',
         order: 1,
-        title: 'SailPoint 角色组批量创建',
+        title: 'SailPoint Bulk Role Group Creation',
         system: 'SailPoint',
         status: 'DONE',
         ticketId: 'SP-89120',
@@ -2080,7 +2157,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-053-2',
         order: 2,
-        title: 'AWS Transfer Family 税务报表 SFTP 路由申请',
+        title: 'AWS Transfer Family Tax Report SFTP Route Request',
         system: 'ServiceNow',
         status: 'READY',
         waitDays: 0,
@@ -2112,10 +2189,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-9004',
     code: 'APP-RET-04',
     name: 'Legacy Fax Instruction Gateway',
-    domain: '旧传真指令网关',
+    domain: 'Legacy Fax Gateway',
     disposition: 'Retire',
     wave: 'W1',
-    owner: '高宁 (N. Gao)',
+    owner: 'Ning Gao (N. Gao)',
     ownerHandle: 'n.gao',
     isMine: false,
     techStack: 'Windows 2012 · VB6 · NAS',
@@ -2123,7 +2200,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Decommission',
     observedStage: 'Decommission',
     controlledStage: 'Decommission',
-    observedActivity: '运行日志核验连续 90 天零下游读取，PR #092 已归档退库清单至 S3 Compliance WORM',
+    observedActivity:
+      '90-day zero downstream traffic verified; PR #092 archived decommission manifest to S3 WORM',
     riskLevel: 'ON_TRACK',
     waitDays: 1,
     targetCutover: '2027-08-30',
@@ -2133,7 +2211,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     activePrs: [
       {
         prNumber: 'PR #092',
-        title: 'Retire: 90 天零流量核验报告与 CMDB 核销归档 Manifest',
+        title: 'Retire: 90-day zero-traffic audit report and CMDB decommission archive manifest',
         branch: 'mig/w1/app-ret-04/decommission-archive',
         jiraKey: 'MIG-1091',
         jiraStatus: 'DONE',
@@ -2164,18 +2242,18 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: 'Retire 下线清单仅更新 CMDB 归档配置与 1 个停机脚本。',
+              summary: 'Retire manifest updates CMDB archive config and 1 shutdown script only.',
               graphImpactNodes: 1,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: 'Gateway 核验无活跃下游读取方依赖该退役服务。',
+              summary: 'Gateway confirmed zero active downstream readers on retiring service.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: '历史数据合规归档哈希已登记，预审放行。',
+              summary: 'Historical archive hash registered; pre-review approved.',
             },
           ],
         },
@@ -2200,12 +2278,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 31,
       graphEdgesInferred: 12,
       graphEdgesAmbiguous: 4,
-      legacyCoverageNote: 'Retire 简化退库策略：VB6 不做深度 AST 解析，仅留存历史数据归档位置与零下游证明。',
+      legacyCoverageNote:
+        'Retire fast-path: skip deep VB6 AST parsing; retain WORM archive URI and zero-traffic proof.',
       centralRepoPath: 'migration-knowledge/app-ret-04/',
       indexPreviewMd: `# APP-RET-04 Legacy Fax Instruction Gateway (Retire Archive)
 
-- [90 天零调用审计证据](zero-traffic-proof.md) — NAS / AD / 防火墙日志核验通过
-- [历史传真数据 S3 WORM 归档](worm-archive.md) — s3-compliance-worm-retire/9004`,
+- [90-Day Zero-Traffic Evidence](zero-traffic-proof.md) — NAS / AD / Firewall logs verified
+- [Legacy Fax S3 WORM Archive](worm-archive.md) — s3-compliance-worm-retire/9004`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-RET-04 (Retire Minimal)
 - Nodes: 42 | Downstream Active Readers: 0 (Verified 90d)`,
     },
@@ -2215,13 +2294,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 1,
       p90Exceeded: false,
-      nextActionLabel: 'CMDB 核销与机房下架工单待排期关闭',
+      nextActionLabel: 'CMDB retirement & datacenter rack decommission ticket scheduled',
     },
     onboardingSteps: [
       {
         id: 'OB-R04-1',
         order: 1,
-        title: 'CMDB 核销与机房下架工单',
+        title: 'CMDB Retirement & Datacenter Decommission Ticket',
         system: 'ServiceNow',
         status: 'DONE',
         ticketId: 'RITM0094801',
@@ -2259,10 +2338,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4038',
     code: 'APP-038',
     name: 'Dividend Cash Projection',
-    domain: '红利现金流预测',
+    domain: 'Dividend Forecasting',
     disposition: 'As-Is',
     wave: 'W2',
-    owner: '林晨 (L. Chen)',
+    owner: 'Chen Lin (L. Chen)',
     ownerHandle: 'l.chen',
     isMine: false,
     techStack: 'Java 11 · ECS · Sybase → Oracle',
@@ -2270,17 +2349,18 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Build',
     observedStage: 'Build',
     controlledStage: 'Build',
-    observedActivity: 'PR #275 (WP-03 ECS Terraform + Vault 注入) 已通过本地验证环与独立 Review',
+    observedActivity:
+      'PR #275 (WP-03 ECS Terraform + Vault injection) passed local verify loop and independent review',
     riskLevel: 'ON_TRACK',
     waitDays: 3,
     targetCutover: '2028-03-18',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1156',
     activePrs: [
       {
         prNumber: 'PR #275',
-        title: 'WP-03: ECS Fargate 任务定义与 TFE 模块零漂移接入',
+        title: 'WP-03: ECS Fargate task definition and TFE zero-drift module onboarding',
         branch: 'mig/w2/app-038/wp-03-ecs-tfe',
         jiraKey: 'MIG-1156',
         jiraStatus: 'IN_REVIEW',
@@ -2288,7 +2368,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         wpCode: 'WP-03',
         aiExecutor: 'Copilot Squad',
         aiModel: 'claude-sonnet-4.5 (Copilot)',
-        agentKitVersion: 'v1.4.0',
+        agentKitVersion: '2.4.1',
         commitTrailerComplete: true,
         lintPassed: true,
         schemaPassed: true,
@@ -2311,18 +2391,20 @@ export const INITIAL_UNITS: MigrationUnit[] = [
             {
               reviewer: 'Blast-Radius',
               severity: 'PASS',
-              summary: '仅修改 JDBC 连接池与 Oracle Dialect 适配层（7 个节点）。',
+              summary:
+                'Changes limited to JDBC connection pool and Oracle dialect adapter (7 nodes).',
               graphImpactNodes: 7,
             },
             {
               reviewer: 'Migration-Semantics',
               severity: 'PASS',
-              summary: '已正确处理 Oracle 空串与 NULL 差异，OpenWiki 核对零告警。',
+              summary:
+                'Oracle empty-string vs NULL semantics handled cleanly; zero OpenWiki warnings.',
             },
             {
               reviewer: 'Contract & Blitzy-Gate',
               severity: 'PASS',
-              summary: 'Stage 1 全绿且独立人工 Review 已批准。',
+              summary: 'Stage 1 green and independent human review approved.',
             },
           ],
         },
@@ -2353,12 +2435,12 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 712,
       graphEdgesInferred: 49,
       graphEdgesAmbiguous: 5,
-      legacyCoverageNote: 'Java 11 + Terraform HCL + SQL 全量解析。',
+      legacyCoverageNote: 'Java 11 + Terraform HCL + SQL 100% indexed.',
       centralRepoPath: 'migration-knowledge/app-038/',
       indexPreviewMd: `# APP-038 Dividend Cash Projection (OKF v0.2)
 
-- [现金流 T+3 预测计算流](cash-projection.md) — 依赖 SYB_FX_RATES (W0 已就绪)
-- [ECS Fargate TFE 部署拓扑](ecs-tfe-topo.md) — PR #275 已同步`,
+- [Cashflow T+3 Forecast Pipeline](cash-projection.md) — Reads SYB_FX_RATES (W0 ready)
+- [ECS Fargate TFE Topology](ecs-tfe-topo.md) — Synced via PR #275`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-038
 - Parser: tree-sitter (java, hcl, sql) · 0 LLM tokens
 - Nodes: 446 | Edges: EXTRACTED 712 · INFERRED 49 · AMBIGUOUS 5`,
@@ -2369,13 +2451,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 3,
       p90Exceeded: false,
-      nextActionLabel: 'TFE Workspace 与 ECS 集群权限已全部就绪',
+      nextActionLabel: 'TFE Workspace and ECS cluster IAM roles ready',
     },
     onboardingSteps: [
       {
         id: 'OB-038-1',
         order: 1,
-        title: 'ServiceNow TFE Workspace & ECS Task Role 开通',
+        title: 'ServiceNow TFE Workspace & ECS Task Role Provisioning',
         system: 'TFE',
         status: 'DONE',
         ticketId: 'RITM0093105',
@@ -2408,10 +2490,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4061',
     code: 'APP-061',
     name: 'SWIFT MT54x Settlement Parser',
-    domain: '清算报文解析',
+    domain: 'Settlement Messaging',
     disposition: 'As-Is',
     wave: 'W3',
-    owner: '赵雪 (X. Zhao)',
+    owner: 'Xue Zhao (X. Zhao)',
     ownerHandle: 'x.zhao',
     isMine: false,
     techStack: 'Java 17 · IBM MQ · Linux EC2 · Oracle',
@@ -2419,11 +2501,12 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Discovery',
     observedStage: 'Discovery',
     controlledStage: 'Discovery',
-    observedActivity: '已完成中央知识仓 Graphify + OpenWiki 首次建库，准备启动 WP-00 MQ 报文录制',
+    observedActivity:
+      'Initial central Graphify + OpenWiki index built; ready for WP-00 MQ message capture',
     riskLevel: 'ON_TRACK',
     waitDays: 2,
     targetCutover: '2028-06-20',
-    agentKitVersion: 'v1.4.0',
+    agentKitVersion: '2.4.1',
     agentKitOutdated: false,
     jiraKey: 'MIG-1204',
     activePrs: [],
@@ -2447,12 +2530,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 882,
       graphEdgesInferred: 66,
       graphEdgesAmbiguous: 7,
-      legacyCoverageNote: 'Java 17 SWIFT 解析器全量 AST 建图完成，支持 Copilot Squad 跨仓检索上下游 MQ 队列。',
+      legacyCoverageNote:
+        'Java 17 SWIFT parser 100% AST indexed for Copilot Squad cross-repo MQ lookup.',
       centralRepoPath: 'migration-knowledge/app-061/',
       indexPreviewMd: `# APP-061 SWIFT MT54x Settlement Parser (OKF v0.2)
 
-- [MT540-543 报文状态机](mt54x-fsm.md) — 幂等去重与异常退回死信队列
-- [下游清算表关联](settlement-tx-link.md) — 关联 SYB_SETTLEMENT_TX (W2)`,
+- [MT540-543 Message State Machine](mt54x-fsm.md) — Idempotent dedup and dead-letter queue routing
+- [Downstream Settlement Table Link](settlement-tx-link.md) — Linked to SYB_SETTLEMENT_TX (W2)`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-061
 - Parser: tree-sitter (java, sql) · 0 LLM tokens
 - Nodes: 554 | Edges: EXTRACTED 882 · INFERRED 66 · AMBIGUOUS 7`,
@@ -2463,13 +2547,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 1,
       maxWaitDays: 4,
       p90Exceeded: false,
-      nextActionLabel: '等待 SailPoint UAT 队列权限审批 (4d/8d P90)',
+      nextActionLabel: 'Awaiting SailPoint UAT MQ consumer group approval (4d/8d P90)',
     },
     onboardingSteps: [
       {
         id: 'OB-061-1',
         order: 1,
-        title: 'Harness Pipeline 模板初始化',
+        title: 'Harness Pipeline Template Bootstrap',
         system: 'Harness',
         status: 'DONE',
         ticketId: 'HRN-4781',
@@ -2483,7 +2567,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         id: 'OB-061-2',
         order: 2,
-        title: 'SailPoint MQ UAT 消费组权限申请',
+        title: 'SailPoint MQ UAT Consumer Group Permission Request',
         system: 'SailPoint',
         status: 'WAITING_APPROVAL',
         ticketId: 'SP-89412',
@@ -2515,10 +2599,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4067',
     code: 'APP-067',
     name: 'Global Corporate Actions Feed',
-    domain: '公司行动清算分发',
+    domain: 'Corp Actions Distribution',
     disposition: 'As-Is',
     wave: 'W4',
-    owner: '方哲 (Z. Fang)',
+    owner: 'Zhe Fang (Z. Fang)',
     ownerHandle: 'z.fang',
     isMine: false,
     techStack: 'Java 11 · AutoSys · Sybase · MFX',
@@ -2526,9 +2610,11 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     plannedStage: 'Intake',
     observedStage: 'Intake',
     controlledStage: 'Intake',
-    observedActivity: '位于 M23 30 应用洪峰波次，尚未建立中央知识仓；运行时审计捕获未登记读取 SYB_CORP_EVENTS',
+    observedActivity:
+      'Scheduled in M23 30-app peak wave; central knowledge not yet indexed; runtime audit caught SYB_CORP_EVENTS read',
     riskLevel: 'WATCH',
-    blockerSummary: 'M23 单月 30 应用洪峰波次需 Batch Change 预授权；未登记隐式读取 SYB_CORP_EVENTS',
+    blockerSummary:
+      'M23 30-app peak wave requires Batch Change pre-approval; unregistered implicit read on SYB_CORP_EVENTS',
     waitDays: 0,
     targetCutover: '2028-08-22',
     agentKitVersion: 'v1.3.2',
@@ -2546,7 +2632,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       openwikiStatus: 'MISSING',
       staleClaimsCount: 0,
       totalClaimsCount: 0,
-      lastPrSynced: '尚未建库（排期 W4 Discovery）',
+      lastPrSynced: 'Not Indexed (Scheduled W4 Discovery)',
       syncTrigger: 'LOCAL_SYNC',
       dispatchRuntime: 'Local Copilot CLI',
       graphifyStatus: 'MISSING',
@@ -2554,12 +2640,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       graphEdgesExtracted: 0,
       graphEdgesInferred: 0,
       graphEdgesAmbiguous: 0,
-      legacyCoverageNote: '尚未运行本地 Graphify AST 出图，可先执行 `graphify extract .` 零成本摸底。',
+      legacyCoverageNote:
+        'Local Graphify AST not yet built; run `graphify extract .` for zero-LLM-cost baseline.',
       centralRepoPath: 'migration-knowledge/app-067/',
-      indexPreviewMd: `# APP-067 Global Corporate Actions Feed (未建库)
+      indexPreviewMd: `# APP-067 Global Corporate Actions Feed (Not Indexed)
 
-- 建议先在本机执行零 LLM 成本的 \`graphify extract .\` 建立结构图，
-- 再于进入 Discovery 时运行 \`OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-067\`。`,
+- Run zero-LLM-cost \`graphify extract .\` locally to build the structural graph,
+- Then run \`OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-067\` upon entering Discovery.`,
       graphReportPreviewMd: `# GRAPH_REPORT · APP-067
 - Status: MISSING (Scheduled for W4 Discovery)`,
     },
@@ -2569,13 +2656,13 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       waitingTickets: 0,
       maxWaitDays: 0,
       p90Exceeded: false,
-      nextActionLabel: 'Wave W4 批量预授权参数包已生成，等待窗口开启',
+      nextActionLabel: 'Wave W4 batch pre-approval bundle generated; awaiting window open',
     },
     onboardingSteps: [
       {
         id: 'OB-067-1',
         order: 1,
-        title: 'Wave W4 批量预授权 Onboarding 参数包就绪',
+        title: 'Wave W4 Batch Pre-Approval Onboarding Bundle Ready',
         system: 'ServiceNow',
         status: 'READY',
         waitDays: 0,
@@ -2600,7 +2687,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       verify: 'agent-kit verify --app APP-067 --wp WP-00',
       wikiSync: 'OPENWIKI_TELEMETRY_DISABLED=1 agent-kit wiki sync --app APP-067',
       graphExtract: 'graphify extract . --out ../migration-knowledge/app-067/graph',
-      kitUpgrade: 'pnpm dlx @custody/agent-kit@1.4.0 sync --registry artifactory',
+      kitUpgrade: 'pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory',
     },
   },
 ];
@@ -2609,7 +2696,7 @@ export const INITIAL_VERIFICATION_RULES: VerificationRule[] = [
   {
     id: 'VR-01',
     code: 'SQLFLUFF-SYB-001',
-    name: 'Sybase CONVERT 截断严禁误转为 Oracle ROUND',
+    name: 'Ban Oracle ROUND replacing Sybase CONVERT truncation',
     layer: 'LINT',
     tool: 'SQLFluff',
     wpScope: 'WP-06',
@@ -2618,12 +2705,12 @@ export const INITIAL_VERIFICATION_RULES: VerificationRule[] = [
     passRate: 96.2,
     status: 'ENFORCED',
     description:
-      '由 APP-024 隔夜回购 37 行利息差异 (Red → Green) 下沉：强制 Sybase numeric 截断映射为 Oracle TRUNC()，禁止自动改写为 ROUND()。',
+      'Crystallized from APP-024 37-row repo interest diff (Red → Green): enforce Oracle TRUNC() for Sybase numeric truncation, banning auto-rewrite to ROUND().',
   },
   {
     id: 'VR-02',
     code: 'SEMGREP-KSH-002',
-    name: 'Solaris ksh93 专有数组与路径用法残留拦截',
+    name: 'Block Solaris ksh93 array & legacy path remnants',
     layer: 'LINT',
     tool: 'Semgrep',
     wpScope: 'WP-07',
@@ -2632,12 +2719,12 @@ export const INITIAL_VERIFICATION_RULES: VerificationRule[] = [
     passRate: 93.8,
     status: 'ENFORCED',
     description:
-      '精准检测 set -A、typeset -L 及 /usr/xpg4/bin 路径残留，防止在 RHEL9 bash 运行时静默退出码 2。',
+      'Detects set -A, typeset -L, and /usr/xpg4/bin remnants to prevent silent exit code 2 under RHEL9 bash.',
   },
   {
     id: 'VR-03',
     code: 'SEMGREP-SEC-003',
-    name: '硬编码密文与违规脏文件 (.mp4 / Agent 会话) 拦截',
+    name: 'Block hardcoded secrets and dirty files (.mp4 / agent logs)',
     layer: 'LINT',
     tool: 'Semgrep + SecretLint',
     wpScope: 'WP-01',
@@ -2646,96 +2733,96 @@ export const INITIAL_VERIFICATION_RULES: VerificationRule[] = [
     passRate: 99.1,
     status: 'ENFORCED',
     description:
-      '禁止明文密钥、.env.local、录屏 .mp4 与本地 Copilot 会话日志进入业务仓提交或 PR。',
+      'Prevents plaintext credentials, .env.local, screen recordings (.mp4), and local Copilot session logs from entering PRs.',
   },
   {
     id: 'VR-04',
     code: 'ZOD-TRL-004',
-    name: 'Git Commit Trailer 全局关联锚点 Schema 校验',
+    name: 'Enforce Git Commit Trailer anchor schema',
     layer: 'TYPE_SCHEMA',
     tool: 'Zod Schema',
-    wpScope: 'ALL (WP-00~07)',
+    wpScope: 'ALL (WP-00–07)',
     sourceCaseJira: 'MIG-1015',
     intercepts30d: 64,
     passRate: 95.5,
     status: 'ENFORCED',
     description:
-      '锁死 Migration-App / Migration-Wave / Migration-WP / Migration-Task / AI-Tool / Agent-Kit-Version 锚点字段，保证 ECS 聚合零手工填表。',
+      'Requires Migration-App / Migration-Wave / Migration-WP / Migration-Task / AI-Tool / Agent-Kit-Version trailers for zero-manual-entry ECS aggregation.',
   },
   {
     id: 'VR-05',
     code: 'ZOD-MAN-005',
-    name: '证据 Manifest (evidence-manifest.json) 与 SHA-256 强校验',
+    name: 'Validate evidence-manifest.json & SHA-256 schema',
     layer: 'TYPE_SCHEMA',
     tool: 'Zod Schema',
-    wpScope: 'WP-00 ~ WP-07',
+    wpScope: 'WP-00–WP-07',
     sourceCaseJira: 'MIG-1029',
     intercepts30d: 31,
     passRate: 97.4,
     status: 'ENFORCED',
     description:
-      '校验 Verifier 输出的机器可读 JSON 证据摘要（构建 SHA-256、基线样本比对数、Commit SHA），并拦截已弃用的 agent-kit v1.2.x Schema。',
+      'Validates machine-readable verifier JSON (artifact SHA-256, baseline sample count, commit SHA) and blocks deprecated agent-kit v1.2.x schemas.',
   },
   {
     id: 'VR-06',
     code: 'ZOD-JWL-006',
-    name: 'Jira Work Log & Waiver 结构化载荷校验',
+    name: 'Validate structured Jira Work Log & Waiver payloads',
     layer: 'TYPE_SCHEMA',
     tool: 'Zod Schema',
-    wpScope: 'ALL (WP-00~07)',
+    wpScope: 'ALL (WP-00–07)',
     sourceCaseJira: 'MIG-1033',
     intercepts30d: 19,
     passRate: 98.9,
     status: 'ENFORCED',
     description:
-      '约束 Jira-Logger Bot 写入固定格式字段块（PR URL、活动类型、外部单号、阻塞原因），避免中央聚合靠正则猜测自然语言。',
+      'Enforces structured fields (PR URL, activity type, external ticket, blocker) from Jira-Logger Bot instead of free-text parsing.',
   },
   {
     id: 'VR-07',
     code: 'VERIFY-WP00-007',
-    name: 'WP-00 黄金基线独立双跑比对与防篡改断言',
+    name: 'Independent WP-00 golden baseline dual-run & tamper check',
     layer: 'LOCAL_VERIFY',
     tool: 'agent-kit verify (WP-00 Parity)',
-    wpScope: 'WP-00 / WP-06',
+    wpScope: 'WP-00 · WP-06',
     sourceCaseJira: 'MIG-1068',
     intercepts30d: 22,
     passRate: 91.5,
     status: 'ENFORCED',
     description:
-      '对照 S3 WORM 冻结基线执行确定性行级比对，并核验本次 PR 未修改基线脚本或放宽容差断言（Prove It Works）。',
+      'Runs deterministic row-level parity against S3 WORM baseline and verifies PR did not alter baseline scripts or loosen tolerances.',
   },
   {
     id: 'VR-08',
     code: 'VERIFY-BLAST-008',
-    name: 'As-Is 爆炸半径边界校验（白名单外业务代码禁改）',
+    name: 'As-Is blast-radius boundary check (no off-scope business edits)',
     layer: 'LOCAL_VERIFY',
     tool: 'agent-kit verify (Blast-Radius)',
-    wpScope: 'WP-01 ~ WP-07',
+    wpScope: 'WP-01–WP-07',
     sourceCaseJira: 'MIG-1048',
     intercepts30d: 38,
     passRate: 94.7,
     status: 'ENFORCED',
     description:
-      '检查 Local Copilot Squad 产生的 Diff 是否越界触碰非目标工作包模块，将报错精确回喂本机 Agent 自修。',
+      'Verifies Local Copilot Squad diffs stay within target WP modules and feeds structured errors back to local agent for self-repair.',
   },
   {
     id: 'VR-09',
     code: 'PRCI-WIKI-009',
-    name: 'PR 中央知识仓 OpenWiki .claims/*.json 哈希新鲜度检查',
+    name: 'Check central OpenWiki .claims/*.json hash freshness on PR',
     layer: 'PR_CI',
     tool: 'GitHub PR Check (OpenWiki Hash)',
-    wpScope: 'ALL (WP-00~07)',
+    wpScope: 'ALL (WP-00–07)',
     sourceCaseJira: 'MIG-1109',
     intercepts30d: 41,
     passRate: 88.6,
     status: 'WARN',
     description:
-      'PR 阶段零 LLM 成本比对 git diff 与中央知识仓 Claim SHA-256；若命中失效页面，提示作者在 Ready 前于本机运行 agent-kit wiki sync --pr。',
+      'Zero-LLM-cost diff vs central OpenWiki Claim SHA-256 at PR time; prompts author to run agent-kit wiki sync --pr before Ready.',
   },
   {
     id: 'VR-10',
     code: 'PRCI-BLITZY-010',
-    name: 'Blitzy 黑盒出口同口径门禁（独立 Review + 外部 WP-00）',
+    name: 'Unified Blitzy black-box exit gate (independent review + WP-00)',
     layer: 'PR_CI',
     tool: 'GitHub PR Check (Blitzy Gate)',
     wpScope: 'WP-00 / Modernize',
@@ -2744,47 +2831,47 @@ export const INITIAL_VERIFICATION_RULES: VerificationRule[] = [
     passRate: 84.0,
     status: 'NEW',
     description:
-      '对所有 AI-Tool=Blitzy PR 强制过同一把尺子：不采信黑盒自写自跑测试，须具备独立人工 Review 与外部 WP-00 等价双跑 Manifest。',
+      'Applies the same deterministic bar to AI-Tool=Blitzy PRs: ignores self-generated tests, requiring independent human review and external WP-00 parity manifest.',
   },
 ];
 
 export const INITIAL_AGENT_KIT_RELEASES: AgentKitRelease[] = [
   {
-    version: 'v1.4.0',
+    version: '2.4.1',
     publishedAt: '2027-03-18',
     channel: 'Artifactory',
     adoptedApps: 42,
     status: 'LATEST',
     sourceAwareDriftCount: 0,
     highlights: [
-      '下沉 SQLFLUFF-SYB-001 (Sybase CONVERT → Oracle TRUNC) 与 PRCI-BLITZY-010 黑盒出口校验',
-      '新增混合触发命令 `agent-kit wiki sync --pr`（复用本地 gh auth Copilot 通道刷新中央知识仓）',
-      '升级 Evidence Manifest Zod Schema v2 并接入 4 个只读/受限 Copilot Squad Bots',
+      'Added SQLFLUFF-SYB-001 (Sybase CONVERT → Oracle TRUNC) & PRCI-BLITZY-010 exit gate',
+      'Added hybrid trigger `agent-kit wiki sync --pr` reusing local gh auth Copilot channel',
+      'Upgraded Evidence Manifest Zod Schema v2 and 4 read-only/restricted Copilot Squad Bots',
     ],
   },
   {
-    version: 'v1.3.2',
+    version: '2.3.2',
     publishedAt: '2027-02-24',
     channel: 'Artifactory',
     adoptedApps: 21,
     status: 'SUPPORTED',
     sourceAwareDriftCount: 2,
     highlights: [
-      '集成 Graphify tree-sitter 零 LLM 本地出图脚本与 `.github/copilot-instructions.md` 注入',
-      '固化 WP-05 AutoSys JIL 路径重映射确定性脚本与正反例单测',
-      'Source-Aware 提示：缺少最新 SQLFLUFF-SYB-001 与 OpenWiki Claim 哈希检查',
+      'Integrated zero-LLM Graphify tree-sitter script and `.github/copilot-instructions.md` injection',
+      'Crystallized WP-05 AutoSys JIL deterministic path remapper with unit tests',
+      'Source-Aware notice: missing latest SQLFLUFF-SYB-001 and OpenWiki Claim hash checks',
     ],
   },
   {
-    version: 'v1.2.4',
+    version: '2.2.0',
     publishedAt: '2027-01-15',
     channel: 'Artifactory',
     adoptedApps: 15,
     status: 'DEPRECATED',
     sourceAwareDriftCount: 5,
     highlights: [
-      '将单一巨型 standards.md 拆解为 router / principles / playbooks / skills 四层结构',
-      '已弃用告警：旧版 Evidence Manifest v1 缺少 evidence_sha256 字段，PR CI 将阻断合入',
+      'Split monolithic standards.md into 4-layer router / principles / playbooks / skills architecture',
+      'Deprecation warning: Evidence Manifest v1 lacks evidence_sha256 and is blocked by PR CI',
     ],
   },
 ];
@@ -2799,7 +2886,8 @@ export const INITIAL_AGENTCORE_GATEWAY_TOOLS: AgentCoreGatewayTool[] = [
     calls24h: 486,
     p95Ms: 84,
     status: 'HEALTHY',
-    description: '渐进式读取 openwiki/index.md 索引与指定主题页，按需附带 .claims/*.json 源码行号与 SHA-256 校验态。',
+    description:
+      'Progressively reads openwiki/index.md and topic pages with .claims/*.json source line anchors and SHA-256 verification status.',
   },
   {
     id: 'GW-TOOL-02',
@@ -2810,29 +2898,32 @@ export const INITIAL_AGENTCORE_GATEWAY_TOOLS: AgentCoreGatewayTool[] = [
     calls24h: 392,
     p95Ms: 62,
     status: 'HEALTHY',
-    description: '按 PR 变更文件或符号实时返回 Graphify 调用链与爆炸半径子图（区分 EXTRACTED / INFERRED / AMBIGUOUS 边）。',
+    description:
+      'Returns Graphify call-chain and blast-radius subgraph per changed file/symbol (EXTRACTED / INFERRED / AMBIGUOUS edges).',
   },
   {
     id: 'GW-TOOL-03',
     name: 'factory_db_dependencies',
-    source: 'Factory 双源依赖账本 (Static + Sybase MDA)',
+    source: 'Factory Dual-Source Dependency Ledger (Static + Sybase MDA)',
     consumers: ['AgentCore Reviewer', 'Copilot Squad IDE', 'Blitzy Spec Export'],
     cedarAccess: 'READ_ONLY',
     calls24h: 318,
     p95Ms: 49,
     status: 'HEALTHY',
-    description: '查询应用读写的共享 Sybase 表、未登记运行时审计命中记录及上游表目标 Wave 锁状态。',
+    description:
+      'Queries shared Sybase tables, unregistered runtime audit hits, and upstream target wave lock status.',
   },
   {
     id: 'GW-TOOL-04',
     name: 'agentkit_rules',
-    source: 'Artifactory (@custody/agent-kit@1.4.0)',
+    source: 'Artifactory (@factory/agent-kit@2.4.1)',
     consumers: ['AgentCore Reviewer', 'Copilot Squad IDE'],
     cedarAccess: 'READ_ONLY',
     calls24h: 524,
     p95Ms: 38,
     status: 'HEALTHY',
-    description: '拉取指定工作包最新版 Principles / Playbooks / Lint 规则，确保本地开发与云端 MicroVM 预审口径 100% 一致。',
+    description:
+      'Fetches latest Principles / Playbooks / Lint rules per work package so local IDE and cloud MicroVM share identical standards.',
   },
   {
     id: 'GW-TOOL-05',
@@ -2843,7 +2934,8 @@ export const INITIAL_AGENTCORE_GATEWAY_TOOLS: AgentCoreGatewayTool[] = [
     calls24h: 215,
     p95Ms: 95,
     status: 'HEALTHY',
-    description: '汇总 WP-00 黄金样本 SHA-256、双跑差异簇、SME 已确认业务规则与 Jira 结构化 Work Log 供出口门禁核验。',
+    description:
+      'Aggregates WP-00 golden sample SHA-256, dual-run diff clusters, SME-confirmed rules, and structured Jira Work Logs for exit gates.',
   },
 ];
 
@@ -2854,8 +2946,8 @@ export const INITIAL_REVIEW_BOTS: ReviewBotSpec[] = [
     permission: 'READ_ONLY',
     runtime: 'Hybrid (Local + AgentCore)',
     cedarPolicy: 'permit(action == github::pr_comment, resource == repo::read)',
-    role: '经 AgentCore Gateway 拉取 Graphify 影响子图，核对 As-Is PR 是否越界改动无关业务逻辑',
-    trigger: '本地 agent-kit verify / AgentCore PR Auto Review',
+    role: 'Pulls Graphify impact subgraph via AgentCore Gateway to verify As-Is PRs stay within scope',
+    trigger: 'Local agent-kit verify / AgentCore PR Auto Review',
     runs30d: 314,
     catches30d: 26,
     status: 'ACTIVE',
@@ -2866,7 +2958,7 @@ export const INITIAL_REVIEW_BOTS: ReviewBotSpec[] = [
     permission: 'READ_ONLY',
     runtime: 'AgentCore MicroVM (Cloud)',
     cedarPolicy: 'permit(action == github::commit_status); forbid(action == git::push)',
-    role: '在隔离 MicroVM 内核查 PR 是否篡改 WP-00 基线或验收测试，严卡 Blitzy 黑盒外部双跑证据',
+    role: 'Verifies inside isolated MicroVM that PRs do not tamper with WP-00 baselines or bypass external Blitzy parity checks',
     trigger: 'PR Ready / AgentCore Stage 1 & 2',
     runs30d: 298,
     catches30d: 11,
@@ -2878,8 +2970,8 @@ export const INITIAL_REVIEW_BOTS: ReviewBotSpec[] = [
     permission: 'READ_ONLY',
     runtime: 'Hybrid (Local + AgentCore)',
     cedarPolicy: 'permit(action == github::pr_comment); forbid(action == github::merge)',
-    role: '逐行挑刺 Commit Trailer 完整性、脏文件 (.mp4/.env)、硬编码密钥与 Sybase/Solaris 语法漂移',
-    trigger: '本地 pre-push / PR Push AgentCore Stage 1',
+    role: 'Audits Commit Trailer completeness, dirty files (.mp4/.env), hardcoded secrets, and Sybase/Solaris syntax drift',
+    trigger: 'Local pre-push / PR Push AgentCore Stage 1',
     runs30d: 540,
     catches30d: 48,
     status: 'ACTIVE',
@@ -2890,8 +2982,8 @@ export const INITIAL_REVIEW_BOTS: ReviewBotSpec[] = [
     permission: 'RESTRICTED_JIRA_WRITE',
     runtime: 'Local Copilot Squad',
     cedarPolicy: 'OBO(user_jwt) -> jira::add_worklog_only',
-    role: '校验通过并建 PR 后，在工程师 OBO 权限下按结构化 Schema 自动回写 Jira Work Log 与 PR 锚点',
-    trigger: '本机 PR 创建 / Ready / 合并',
+    role: 'Writes structured Jira Work Log and PR anchor fields under engineer OBO credentials after checks pass',
+    trigger: 'Local PR Create / Ready / Merge',
     runs30d: 276,
     catches30d: 0,
     status: 'ACTIVE',
@@ -2902,18 +2994,20 @@ export const INITIAL_SME_GROUPS: SmeRuleGroup[] = [
   {
     id: 'SME-GRP-01',
     unitId: 'APP-MOD-01A',
-    unitName: 'Core Custody Ledger · NAV 核算单元',
-    l1Domain: 'L1 托管资产日终净值核算',
-    l2Flow: 'L2 JOB_EOD_NAV_CALC (基金净值日终批处理)',
+    unitName: 'Core Custody Ledger · NAV Engine',
+    l1Domain: 'L1 Custody Asset EOD NAV Valuation',
+    l2Flow: 'L2 JOB_EOD_NAV_CALC (Fund EOD NAV Batch)',
     blitzyInputBound: true,
     rules: [
       {
         id: 'RULE-01',
         code: 'NAV-R01',
-        inputSpec: '基金当日持仓表 (POS_EOD) + 市场收市价 (MKT_PX_T0) + 汇率表 (SYB_FX_RATES)',
+        inputSpec:
+          'EOD Positions (POS_EOD) + Market Close Price (MKT_PX_T0) + FX Rates (SYB_FX_RATES)',
         logicSpec:
-          '若证券为停牌状态 (SUSP_IND = "Y") 且超过 5 个工作日，采用估值委员会人工公允价替代收市价；否则按 T0 收市价 × 持仓份额计算市值。',
-        outputSpec: '写入 NAV_VALUATION_DTL.MKT_VAL_BASE（精度 DECIMAL(18,4)，四舍五入至万分之一）',
+          'If security is suspended (SUSP_IND = "Y") for > 5 business days, use Valuation Committee fair price instead of close price; otherwise compute MKT_PX_T0 × shares.',
+        outputSpec:
+          'Write NAV_VALUATION_DTL.MKT_VAL_BASE (DECIMAL(18,4), round half-up to 4 decimals)',
         sourceRef: 'cobol/nav_calc.cbl#L412-L465',
         sourceSnippet: `412  IF WS-SUSP-IND = 'Y' AND WS-SUSP-BIZ-DAYS > 5
 413      COMPUTE WS-MKT-VAL ROUNDED = WS-HOLDING-QTY * WS-FAIR-VAL-PX
@@ -2921,17 +3015,18 @@ export const INITIAL_SME_GROUPS: SmeRuleGroup[] = [
 415      COMPUTE WS-MKT-VAL ROUNDED = WS-HOLDING-QTY * WS-CLOSE-PX
 416  END-IF.`,
         baselineExampleIn: 'SEC=HK0005 | QTY=120,000 | SUSP_IND=Y (7d) | FAIR_PX=58.4200',
-        baselineExampleOut: 'MKT_VAL_BASE = 7,010,400.0000 HKD (WP-00 Golden Master 一致)',
+        baselineExampleOut: 'MKT_VAL_BASE = 7,010,400.0000 HKD (WP-00 Golden Master matched)',
         confidence: 96,
         status: 'PENDING',
       },
       {
         id: 'RULE-02',
         code: 'NAV-R02',
-        inputSpec: '托管费率阶梯表 (FEE_TIER) + 基金总资产净值 (GAV_T0)',
+        inputSpec: 'Custody Fee Tier Table (FEE_TIER) + Gross Asset Value (GAV_T0)',
         logicSpec:
-          '托管费按自然日计提（年基准 365 天，闰年仍按 365 计提，历史合同特例 FUND_GRP = "LEGACY_INST" 除外按 366），每日截断保留 2 位小数。',
-        outputSpec: '写入 NAV_ACCRUAL_LEDGER.CUSTODY_FEE_DAILY，累加至应付托管费科目 2201',
+          'Accrue custody fee by calendar day on 365-day basis (365 even in leap years, except legacy contract FUND_GRP = "LEGACY_INST" using 366), truncated to 2 decimals daily.',
+        outputSpec:
+          'Write NAV_ACCRUAL_LEDGER.CUSTODY_FEE_DAILY and accumulate into GL account 2201',
         sourceRef: 'cobol/nav_fee_accrual.cbl#L188-L224',
         sourceSnippet: `188  MOVE 365 TO WS-DAY-COUNT-BASIS.
 189  IF WS-FUND-GRP = 'LEGACY_INST' AND WS-IS-LEAP-YR = 'Y'
@@ -2939,17 +3034,17 @@ export const INITIAL_SME_GROUPS: SmeRuleGroup[] = [
 191  END-IF.
 192  COMPUTE WS-DAILY-FEE = (WS-GAV * WS-TIER-RATE) / WS-DAY-COUNT-BASIS.`,
         baselineExampleIn: 'FUND=INST-088 | GAV=450,000,000 | RATE=0.0008 | LEAP=Y',
-        baselineExampleOut: 'CUSTODY_FEE_DAILY = 983.60 USD (截断 2 位)',
+        baselineExampleOut: 'CUSTODY_FEE_DAILY = 983.60 USD (truncated to 2 decimals)',
         confidence: 89,
         status: 'PENDING',
       },
       {
         id: 'RULE-03',
         code: 'NAV-R03',
-        inputSpec: '跨币种待交收款项 (PENDING_SETTLE_FX) + 当日 WM/Reuters 16:00 伦敦定盘价',
+        inputSpec: 'Pending FX Settlements (PENDING_SETTLE_FX) + WM/Reuters 16:00 London Fix',
         logicSpec:
-          '对 T+2 尚未交收的外币交易，按当日定盘汇率重估未实现汇兑损益，计入科目 4108；已锁汇合约 (HEDGE_FLAG="1") 必须使用合约远期汇率而非即期价。',
-        outputSpec: '输出 UNREALIZED_FX_PNL 与对账差异摘要报告 RPT_NAV_FX_03',
+          'Revalue unsettled T+2 FX trades at daily fix into GL 4108; hedged contracts (HEDGE_FLAG="1") must use contracted forward rate instead of spot.',
+        outputSpec: 'Output UNREALIZED_FX_PNL and recon variance summary report RPT_NAV_FX_03',
         sourceRef: 'cobol/fx_reval.cbl#L94-L131',
         sourceSnippet: `094  IF WS-HEDGE-FLAG = '1'
 095      MOVE WS-CONTRACT-FWD-RATE TO WS-EFF-FX-RATE
@@ -2964,17 +3059,18 @@ export const INITIAL_SME_GROUPS: SmeRuleGroup[] = [
       {
         id: 'RULE-04',
         code: 'NAV-R04',
-        inputSpec: '基金净值汇总结果 (NAV_UNIT_T0) + 上一交易日单位净值 (NAV_UNIT_T_MINUS_1)',
+        inputSpec:
+          'Daily Unit NAV (NAV_UNIT_T0) + Prior Business Day Unit NAV (NAV_UNIT_T_MINUS_1)',
         logicSpec:
-          '单日单位净值波动幅度绝对值超过 3.00% 且无当日分红除权记录时，自动挂起净值发布状态为 HOLD_TOLERANCE，推送运营复核。',
-        outputSpec: '更新 NAV_PUBLISH_CTRL.STATUS = "HOLD_TOLERANCE" 并写审计预警',
+          'When absolute daily unit NAV variance exceeds 3.00% without a same-day ex-dividend record, auto-hold publish status to HOLD_TOLERANCE for ops review.',
+        outputSpec: 'Set NAV_PUBLISH_CTRL.STATUS = "HOLD_TOLERANCE" and emit audit alert',
         sourceRef: 'cobol/nav_tolerance.cbl#L51-L78',
         sourceSnippet: `051  COMPUTE WS-PCT-CHG = FUNCTION ABS((WS-NAV-T0 - WS-NAV-T1) / WS-NAV-T1).
 052  IF WS-PCT-CHG > 0.03 AND WS-DIV-EX-FLAG NOT = 'Y'
 053      MOVE 'HOLD_TOLERANCE' TO WS-PUB-STATUS
 054  END-IF.`,
         baselineExampleIn: 'NAV_T1=1.4210 | NAV_T0=1.4712 (+3.53%) | DIV_EX=N',
-        baselineExampleOut: 'STATUS = HOLD_TOLERANCE (拦截自动对外发布)',
+        baselineExampleOut: 'STATUS = HOLD_TOLERANCE (auto-publish blocked)',
         confidence: 98,
         status: 'CONFIRMED',
       },
@@ -2984,41 +3080,44 @@ export const INITIAL_SME_GROUPS: SmeRuleGroup[] = [
     id: 'SME-GRP-02',
     unitId: 'APP-MOD-02',
     unitName: 'Corporate Actions Engine',
-    l1Domain: 'L1 公司行动权益分配与税务扣缴',
-    l2Flow: 'L2 JOB_CA_ENTITLEMENT_ALLOC (红利与拆股权益计算)',
+    l1Domain: 'L1 Corporate Actions Entitlement & Withholding',
+    l2Flow: 'L2 JOB_CA_ENTITLEMENT_ALLOC (Dividend & Split Allocation)',
     blitzyInputBound: true,
     rules: [
       {
         id: 'RULE-05',
         code: 'CA-R01',
-        inputSpec: '登记日持仓快照 (SYB_CORE_POSITIONS) + 公司行动公告表 (SYB_CORP_EVENTS)',
+        inputSpec: 'Record-Date Positions (SYB_CORE_POSITIONS) + Corp Events (SYB_CORP_EVENTS)',
         logicSpec:
-          '拆股与送股产生的零股 (Fractional Shares) 按托管协议 ROUND_POLICY 字段处理：机构户默认 CASH_IN_LIEU（按除权日收市价折现），零售 Omnibus 户向下取整并入残股池。',
-        outputSpec: '写入 CA_ENTITLEMENT_ALLOC.CASH_LIEU_AMT 与 WHOLE_SHARE_QTY',
+          'Handle fractional shares from splits/bonuses per ROUND_POLICY: institutional accounts default to CASH_IN_LIEU (at ex-date close); retail omnibus rounds down to residual pool.',
+        outputSpec: 'Write CA_ENTITLEMENT_ALLOC.CASH_LIEU_AMT and WHOLE_SHARE_QTY',
         sourceRef: 'sybase/sp_ca_entitlement.sql#L142-L176',
         sourceSnippet: `142  IF @round_policy = 'CASH_IN_LIEU'
 143      SELECT @cash_lieu = CONVERT(numeric(18,2), (@raw_shares - FLOOR(@raw_shares)) * @ex_close_px)
 144  ELSE
 145      INSERT INTO CA_FRAC_POOL (acct_id, frac_qty) VALUES (@acct_id, @raw_shares - FLOOR(@raw_shares))`,
-        baselineExampleIn: 'ACCT=INST-204 | RATIO=3:2 | POS=101 | EX_PX=42.50 | POLICY=CASH_IN_LIEU',
-        baselineExampleOut: 'WHOLE_SHARE_QTY=151 | CASH_LIEU_AMT=21.25 USD (WP-00 一致)',
+        baselineExampleIn:
+          'ACCT=INST-204 | RATIO=3:2 | POS=101 | EX_PX=42.50 | POLICY=CASH_IN_LIEU',
+        baselineExampleOut: 'WHOLE_SHARE_QTY=151 | CASH_LIEU_AMT=21.25 USD (WP-00 matched)',
         confidence: 97,
         status: 'CONFIRMED',
       },
       {
         id: 'RULE-06',
         code: 'CA-R02',
-        inputSpec: '现金红利总额 (GROSS_DIV_AMT) + 客户税务居民协定表 (SYB_TAX_TREATY_RATES)',
+        inputSpec:
+          'Gross Cash Dividend (GROSS_DIV_AMT) + Client Tax Treaty Table (SYB_TAX_TREATY_RATES)',
         logicSpec:
-          '若客户缺失有效 W-8BEN 表单 (W8_EXPIRY < EX_DATE)，无论所属司法管辖区是否有双边协定，一律按 30.00% 法定预提税率扣缴并生成合规补件提示。',
-        outputSpec: '写入 CA_TAX_WITHHOLDING.WHT_AMT 与合规事件码 W8_EXPIRED_STATUTORY',
+          'If client lacks valid W-8BEN (W8_EXPIRY < EX_DATE), apply 30.00% statutory withholding regardless of bilateral treaty and emit compliance notice.',
+        outputSpec: 'Write CA_TAX_WITHHOLDING.WHT_AMT and compliance code W8_EXPIRED_STATUTORY',
         sourceRef: 'sybase/sp_ca_withholding.sql#L66-L92',
         sourceSnippet: `066  IF @w8_expiry IS NULL OR @w8_expiry < @ex_date
 067      SELECT @eff_wht_rate = 0.3000, @reason_code = 'W8_EXPIRED_STATUTORY'
 068  ELSE
 069      SELECT @eff_wht_rate = treaty_rate FROM SYB_TAX_TREATY_RATES WHERE country = @domicile`,
-        baselineExampleIn: 'ACCT=OFFSHORE-91 | GROSS=10,000 USD | W8_EXPIRY=2026-12-31 | EX_DATE=2027-03-10',
-        baselineExampleOut: 'WHT_AMT=3,000.00 USD (30% 法定税率) · W8_EXPIRED_STATUTORY',
+        baselineExampleIn:
+          'ACCT=OFFSHORE-91 | GROSS=10,000 USD | W8_EXPIRY=2026-12-31 | EX_DATE=2027-03-10',
+        baselineExampleOut: 'WHT_AMT=3,000.00 USD (30% statutory) · W8_EXPIRED_STATUTORY',
         confidence: 93,
         status: 'PENDING',
       },
@@ -3033,21 +3132,26 @@ export const INITIAL_DECISION_QUEUE: DecisionQueueItem[] = [
     unitId: 'APP-024',
     unitCode: 'APP-024',
     jiraKey: 'MIG-1068',
-    title: '隐式数据库依赖确认：SYB_CLIENT_MASTER (T_runtime \\ T_code)',
-    subtitle: 'Sybase MDA 运行时审计日志捕获到静态代码与 Graphify 均未检出的表读取',
+    title: 'Confirm Implicit DB Dependency: SYB_CLIENT_MASTER (T_runtime \\ T_code)',
+    subtitle:
+      'Sybase MDA runtime audit captured table read missed by static code scan and Graphify',
     severity: 'HIGH',
     createdAt: '2027-03-21 10:12',
     status: 'PENDING',
     relatedTableName: 'SYB_CLIENT_MASTER',
     relatedDepId: 'DEP-05',
     evidence: [
-      { label: '数据库账号', value: 'svc_collat_ro' },
-      { label: '运行时捕获', value: 'Sybase monSysStatement (过去 30d · 1,420 次查询)' },
-      { label: '当前表 Wave 归属', value: 'Wave-Unknown (需架构组与 DBA 定锚)' },
-      { label: '风险影响', value: '若 W1 切换前未配置双写桥接，APP-024 夜间重估批次将报错' },
+      { label: 'DB Account', value: 'svc_collat_ro' },
+      { label: 'Runtime Capture', value: 'Sybase monSysStatement (past 30d · 1,420 queries)' },
+      { label: 'Table Target Wave', value: 'Wave-Unknown (requires Arch & DBA anchoring)' },
+      {
+        label: 'Risk Impact',
+        value:
+          'APP-024 nightly valuation batch will fail if dual-write bridge is missing before W1 cutover',
+      },
     ],
     detailText:
-      '静态扫描器与 Graphify tree-sitter 均未在 Java 源码中检出 SYB_CLIENT_MASTER（旧存储过程动态拼接 SQL），但 Sybase 运行时审计日志确认每晚 22:30 发生稳定读取。确认登记后将同步更新双源依赖账本并触发桥接排期。',
+      'Both static scanner and Graphify missed SYB_CLIENT_MASTER (dynamic SQL in legacy proc), but Sybase runtime audit confirmed nightly 22:30 reads. Confirming registers the fact and schedules bridging.',
   },
   {
     id: 'DEC-02',
@@ -3055,21 +3159,21 @@ export const INITIAL_DECISION_QUEUE: DecisionQueueItem[] = [
     unitId: 'APP-019',
     unitCode: 'APP-019',
     jiraKey: 'MIG-1055',
-    title: '高危跨 Wave 隐式依赖：SYB_CORE_POSITIONS (W1 读 W2 表)',
-    subtitle: 'Trade Confirmations MQ 月末补单低频路径通过 ODBC 读取 W2 核心持仓表',
+    title: 'High-Risk Cross-Wave Dependency: SYB_CORE_POSITIONS (W1 reads W2)',
+    subtitle: 'Trade Confirmations MQ EOM replay reads W2 core positions table via ODBC',
     severity: 'HIGH',
     createdAt: '2027-03-21 09:05',
     status: 'PENDING',
     relatedTableName: 'SYB_CORE_POSITIONS',
     relatedDepId: 'DEP-09',
     evidence: [
-      { label: '数据库账号', value: 'svc_tradeconf_mq' },
-      { label: '运行时捕获', value: 'Sybase 月末审计日志 (28 次查询)' },
-      { label: '上游表归属', value: 'W2 (APP-MOD-01A)' },
-      { label: '冲突判定', value: 'W1 应用读取 W2 表 → 激活“数据先到，应用再走”硬锁' },
+      { label: 'DB Account', value: 'svc_tradeconf_mq' },
+      { label: 'Runtime Capture', value: 'Sybase EOM audit log (28 queries)' },
+      { label: 'Upstream Owner', value: 'W2 (APP-MOD-01A)' },
+      { label: 'Conflict', value: 'W1 app reads W2 table → triggers Data-First Cutover hard lock' },
     ],
     detailText:
-      '确认该运行时事实为正式依赖后，系统将自动在 APP-019 的 Cutover 关卡激活数据库排期锁，建议同步申请只读数据桥接或调整至 W2 切换。',
+      'Confirming this runtime fact activates the Cutover DB lock on APP-019; request a read-only bridge or defer cutover to W2.',
   },
   {
     id: 'DEC-03',
@@ -3077,20 +3181,24 @@ export const INITIAL_DECISION_QUEUE: DecisionQueueItem[] = [
     unitId: 'APP-024',
     unitCode: 'APP-024',
     jiraKey: 'MIG-1068',
-    title: 'WP-00 双跑差异核验：COLLATERAL_ACCRUAL_EOD 37 行利息差异',
-    subtitle: '隔夜回购 (REPO_ON) 0.01 尾差已定位为 CONVERT → ROUND 误写，待确认走修复 PR 或 SME 接受',
+    title: 'WP-00 Dual-Run Diff Sign-Off: COLLATERAL_ACCRUAL_EOD (37 rows)',
+    subtitle:
+      'Overnight repo (REPO_ON) 0.01 drift pinpointed to CONVERT → ROUND rewrite; choose fix PR or SME acceptance',
     severity: 'HIGH',
     createdAt: '2027-03-21 09:45',
     status: 'PENDING',
     relatedDiffClusterId: 'DIFF-024-1',
     evidence: [
-      { label: '受影响行数', value: '37 / 102,480 行 (0.036%)' },
-      { label: '旧库 vs AWS 样本', value: '12480.42 (Sybase 截断) vs 12480.43 (Oracle ROUND)' },
-      { label: '关联修复 PR', value: 'PR #407 · sql/oracle/interest_calc.sql#L88' },
-      { label: '已结晶规则', value: 'SQLFLUFF-SYB-001 (已合入 agent-kit v1.4.0)' },
+      { label: 'Affected Rows', value: '37 / 102,480 rows (0.036%)' },
+      {
+        label: 'Legacy vs AWS Sample',
+        value: '12480.42 (Sybase truncate) vs 12480.43 (Oracle ROUND)',
+      },
+      { label: 'Fix PR', value: 'PR #407 · sql/oracle/interest_calc.sql#L88' },
+      { label: 'Crystallized Rule', value: 'SQLFLUFF-SYB-001 (merged in agent-kit 2.4.1)' },
     ],
     detailText:
-      '若业务侧决定以 Oracle 标准四舍五入为新口径，可批准本差异签核并写入审计账本；若必须 100% 保留 Sybase 截断语义，请驳回签核并等待 PR #407 改用 TRUNC(raw_int, 2) 重跑全绿。',
+      'Approve to accept Oracle half-up rounding as new policy and log to audit ledger; reject to enforce 100% Sybase truncation via PR #407 TRUNC(raw_int, 2).',
   },
   {
     id: 'DEC-04',
@@ -3098,19 +3206,23 @@ export const INITIAL_DECISION_QUEUE: DecisionQueueItem[] = [
     unitId: 'APP-W0-02',
     unitCode: 'APP-W0-02',
     jiraKey: 'MIG-1004',
-    title: '结构化豁免申请：W0 缩短版生产并行周期（14 天替代 90 天）',
-    subtitle: '低关键度汇率主数据同步试点，已完成 82,400 条全量历史回放 + 14 天影子零差异',
+    title: 'Structured Waiver: W0 Shortened Prod Parallel (14d vs 90d)',
+    subtitle:
+      'Low-criticality FX reference pilot completed 82,400-row replay + 14-day shadow zero diff',
     severity: 'MEDIUM',
     createdAt: '2027-03-20 17:45',
     status: 'PENDING',
     evidence: [
-      { label: '豁免检查项', value: 'Cutover · 连续 90 天生产并行验证' },
-      { label: '补偿证据', value: 'WP-00 82,400 行等价回放 + UAT/PROD SHA-256 100% 一致' },
-      { label: '有效期至', value: '2027-05-15（仅限 W0 试点有效）' },
-      { label: '申请人 / 复核', value: '许薇 (W. Xu) · QE 已复核' },
+      { label: 'Waived Gate', value: 'Cutover · 90-day continuous prod parallel' },
+      {
+        label: 'Compensating Evidence',
+        value: 'WP-00 82,400-row parity + 100% UAT/PROD SHA-256 match',
+      },
+      { label: 'Expires', value: '2027-05-15 (W0 pilot only)' },
+      { label: 'Requester / QA', value: 'Wei Xu (W. Xu) · QE Verified' },
     ],
     detailText:
-      '批准本结构化豁免后，系统将生成带有效期的 Waiver 审计记录并同步回写 Jira MIG-1004，允许 W0-02 按计划完成 Cutover 切换。',
+      'Approving generates a time-bound Waiver audit record synced to Jira MIG-1004, clearing W0-02 for scheduled Cutover.',
   },
   {
     id: 'DEC-05',
@@ -3118,20 +3230,24 @@ export const INITIAL_DECISION_QUEUE: DecisionQueueItem[] = [
     unitId: 'APP-012',
     unitCode: 'APP-012',
     jiraKey: 'MIG-1042',
-    title: '隐式数据库依赖确认：SYB_COLLATERAL_MTM (isql 外挂脚本)',
-    subtitle: '夜间对账 ksh 脚本动态拼接 isql 命令读取抵押品估值表',
+    title: 'Confirm Implicit DB Dependency: SYB_COLLATERAL_MTM (isql script)',
+    subtitle:
+      'Nightly recon ksh script dynamically invokes isql against collateral valuation table',
     severity: 'MEDIUM',
     createdAt: '2027-03-20 14:20',
     status: 'PENDING',
     relatedTableName: 'SYB_COLLATERAL_MTM',
     relatedDepId: 'DEP-11',
     evidence: [
-      { label: '数据库账号', value: 'svc_feerecon_batch' },
-      { label: '运行时捕获', value: 'Sybase MDA 审计日志 (过去 30d · 312 次查询)' },
-      { label: '上游表状态', value: 'DUAL_WRITE (W1 · APP-024)' },
-      { label: '同波次协调', value: '与 APP-024 同属 W1，需在切换夜排在 APP-024 之后' },
+      { label: 'DB Account', value: 'svc_feerecon_batch' },
+      { label: 'Runtime Capture', value: 'Sybase MDA audit log (past 30d · 312 queries)' },
+      { label: 'Upstream Status', value: 'DUAL_WRITE (W1 · APP-024)' },
+      {
+        label: 'Wave Sequencing',
+        value: 'Same W1 wave as APP-024; sequence after APP-024 on cutover night',
+      },
     ],
     detailText:
-      '确认登记后将把 APP-012 列入 SYB_COLLATERAL_MTM 正式读取方清单，并同步补充至中央知识仓 `migration-knowledge/app-012/openwiki/`。',
+      'Confirming adds APP-012 as an official SYB_COLLATERAL_MTM reader and updates central knowledge at `migration-knowledge/app-012/openwiki/`.',
   },
 ];

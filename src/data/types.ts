@@ -34,15 +34,15 @@ export const STAGE_ORDER: readonly StageId[] = [
 ] as const;
 
 export const STAGE_LABELS: Record<StageId, string> = {
-  Intake: '立项 Intake',
-  Discovery: '发现 Discovery',
-  'WP-00': 'WP-00 基线',
-  Spec: '规格 Spec',
-  Build: '改造 Build',
-  Verify: '验证 Verify',
-  ProdParallel: '生产并行',
-  Cutover: '切换 Cutover',
-  Decommission: '下线退役',
+  Intake: 'Intake',
+  Discovery: 'Discovery',
+  'WP-00': 'WP-00 Baseline',
+  Spec: 'Spec',
+  Build: 'Build',
+  Verify: 'Verify',
+  ProdParallel: 'Prod Parallel',
+  Cutover: 'Cutover',
+  Decommission: 'Decommission',
 };
 
 export type WorkPackageCode =
@@ -56,14 +56,14 @@ export type WorkPackageCode =
   | 'WP-07';
 
 export const WP_LABELS: Record<WorkPackageCode, string> = {
-  'WP-00': '黄金基线与双跑比对',
-  'WP-01': '密钥托管 (Vault / CyberArk)',
-  'WP-02': 'CI/CD 接入 (Harness)',
-  'WP-03': '容器化 / VM (ECS · EKS · TFE)',
-  'WP-04': '统一文件传输 (Transfer / MFX)',
-  'WP-05': '统一作业调度 (AutoSys JIL)',
-  'WP-06': '数据库换型 (Sybase → Oracle)',
-  'WP-07': '操作系统迁移 (Solaris/Win → Linux)',
+  'WP-00': 'Golden Baseline & Dual-Run Parity',
+  'WP-01': 'Secrets Management (Vault / CyberArk)',
+  'WP-02': 'CI/CD Onboarding (Harness)',
+  'WP-03': 'Containerization / VM (ECS · EKS · TFE)',
+  'WP-04': 'Unified File Transfer (Transfer / MFX)',
+  'WP-05': 'Job Scheduling (AutoSys JIL)',
+  'WP-06': 'Database Migration (Sybase → Oracle)',
+  'WP-07': 'OS Migration (Solaris/Win → Linux)',
 };
 
 export type AiExecutorKind =
@@ -74,9 +74,9 @@ export type AiExecutorKind =
 
 export const CURRENT_ENGINEER = {
   handle: 'm.zhou',
-  name: '周明 (M. Zhou)',
+  name: 'Ming Zhou (M. Zhou)',
   email: 'm.zhou@custody.internal',
-  role: '迁移架构 Tech Lead',
+  role: 'Migration Architecture Tech Lead',
   squad: 'Custody Migration Squad A',
 } as const;
 
@@ -85,7 +85,7 @@ export const PROGRAM_TOTALS = {
   asIsApps: 58,
   modernizeApps: 8,
   retireApps: 12,
-  latestAgentKitVersion: 'v1.4.0',
+  latestAgentKitVersion: '2.4.1',
   centralKnowledgeRepo: 'git@ghe.custody.internal:migration/migration-knowledge.git',
   artifactoryRegistry: 'https://artifactory.custody.internal/artifactory/api/npm/mig-agent-kit/',
   agentCoreRegion: 'ap-southeast-1 (VPC PrivateLink)',
@@ -205,11 +205,7 @@ export interface AgentKitRelease {
 
 export interface ReviewBotSpec {
   id: string;
-  name:
-    | 'Blast-Radius Bot'
-    | 'Baseline-Guard Bot'
-    | 'Compliance-Sicko Bot'
-    | 'Jira-Logger Bot';
+  name: 'Blast-Radius Bot' | 'Baseline-Guard Bot' | 'Compliance-Sicko Bot' | 'Jira-Logger Bot';
   permission: 'READ_ONLY' | 'RESTRICTED_JIRA_WRITE';
   runtime?: 'AgentCore MicroVM (Cloud)' | 'Local Copilot Squad' | 'Hybrid (Local + AgentCore)';
   cedarPolicy?: string;

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Dialog } from '@base-ui/react/dialog';
-import { X } from 'lucide-react';
+import { X } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
+import { AppIcon } from './Icon';
 import { Button } from './Primitives';
 
 export interface SlideDrawerProps {
@@ -22,22 +23,19 @@ export interface SlideDrawerProps {
 }
 
 const DRAWER_WIDTHS: Record<NonNullable<SlideDrawerProps['width']>, string> = {
-  xs: '268px',
+  xs: '264px',
   sm: '460px',
-  md: '580px',
+  md: '560px',
   lg: '620px',
 };
 
 /**
- * Slide-over drawer built on @base-ui/react/dialog:
- * - Supports right inspector drawer (default) and left navigation drawer (`side="left"`).
- * - Uses 100svh (never vh/dvh), overscroll containment, Esc/Backdrop dismiss, and focus restoration.
+ * Slide-over drawer built on @base-ui/react/dialog with 28px radius and 4px-grid spacing.
  */
 export function SlideDrawer({
   open,
   onClose,
   title,
-  subtitle,
   badge,
   headerActions,
   tabs,
@@ -70,43 +68,30 @@ export function SlideDrawer({
           {hideDefaultHeader ? (
             <>
               <Dialog.Title className="mcp-sr-only">{title}</Dialog.Title>
-              {subtitle && <Dialog.Description className="mcp-sr-only">{subtitle}</Dialog.Description>}
               {children}
             </>
           ) : (
             <>
               <header
                 className="shrink-0 px-5 pt-4 pb-3"
-                style={{
-                  borderBottom: tabs ? 'none' : '1px solid var(--line)',
-                }}
+                style={tabs ? undefined : { borderBottom: '1px solid var(--border-hairline)' }}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Dialog.Title
-                        className="text-[14.5px] font-semibold tracking-[-0.015em] text-balance"
-                        style={{ color: 'var(--ink)' }}
-                      >
-                        {title}
-                      </Dialog.Title>
-                      {badge}
-                    </div>
-                    {subtitle && (
-                      <Dialog.Description
-                        className="mt-1 text-[12px] text-pretty"
-                        style={{ color: 'var(--ink-muted)' }}
-                      >
-                        {subtitle}
-                      </Dialog.Description>
-                    )}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
+                    <Dialog.Title
+                      className="truncate text-[14px] font-semibold tracking-[-0.02em]"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {title}
+                    </Dialog.Title>
+                    {badge}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {headerActions}
                     <Dialog.Close
                       render={
-                        <Button variant="ghost" size="sm" iconOnly aria-label="关闭抽屉">
-                          <X className="h-4 w-4" aria-hidden="true" />
+                        <Button variant="ghost" size="sm" iconOnly aria-label="Close drawer">
+                          <AppIcon icon={X} />
                         </Button>
                       }
                     />
@@ -121,10 +106,7 @@ export function SlideDrawer({
               {footer && (
                 <footer
                   className="shrink-0 flex items-center justify-between gap-3 px-5 py-3"
-                  style={{
-                    borderTop: '1px solid var(--line)',
-                    backgroundColor: 'var(--bg-sidebar)',
-                  }}
+                  style={{ borderTop: '1px solid var(--border-hairline)' }}
                 >
                   {footer}
                 </footer>

@@ -1,57 +1,116 @@
+import { Suspense } from 'react';
 import {
   Outlet,
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
 import { FactoryProvider } from './data/store';
-import { ApplicationsPage } from './routes/ApplicationsPage';
-import { BatchTracePage } from './routes/BatchTracePage';
-import { KnowledgeDepsPage } from './routes/KnowledgeDepsPage';
-import { StandardsReviewPage } from './routes/StandardsReviewPage';
+
+function RoutePendingFallback() {
+  return (
+    <div
+      className="flex flex-1 items-center justify-center px-6 py-12 text-[12px]"
+      style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}
+      aria-busy="true"
+    >
+      Loading workspace view…
+    </div>
+  );
+}
 
 const rootRoute = createRootRoute({
   component: () => (
     <FactoryProvider>
       <AppShell>
-        <Outlet />
+        <Suspense fallback={<RoutePendingFallback />}>
+          <Outlet />
+        </Suspense>
       </AppShell>
     </FactoryProvider>
   ),
 });
 
-const applicationsRoute = createRoute({
+const roadmapRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: ApplicationsPage,
+  component: lazyRouteComponent(() =>
+    import('./routes/RoadmapPage').then((m) => ({ default: m.RoadmapPage })),
+  ),
 });
 
-const batchTraceRoute = createRoute({
+const codeGraphRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/codegraph',
+  component: lazyRouteComponent(() =>
+    import('./routes/CodeGraphPage').then((m) => ({ default: m.CodeGraphPage })),
+  ),
+});
+
+const onboardingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/onboarding',
+  component: lazyRouteComponent(() =>
+    import('./routes/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+  ),
+});
+
+const batchPrsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/batch-prs',
+  component: lazyRouteComponent(() =>
+    import('./routes/BatchPRsPage').then((m) => ({ default: m.BatchPRsPage })),
+  ),
+});
+
+const signoffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/signoff',
+  component: lazyRouteComponent(() =>
+    import('./routes/StandardsReviewPage').then((m) => ({ default: m.StandardsReviewPage })),
+  ),
+});
+
+const legacyTraceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/trace',
-  component: BatchTracePage,
+  beforeLoad: () => {
+    throw redirect({ to: '/batch-prs' });
+  },
 });
 
-const knowledgeDepsRoute = createRoute({
+const legacyKnowledgeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge',
-  component: KnowledgeDepsPage,
+  beforeLoad: () => {
+    throw redirect({ to: '/codegraph' });
+  },
 });
 
-const standardsReviewRoute = createRoute({
+const legacyStandardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/standards',
-  component: StandardsReviewPage,
+  beforeLoad: () => {
+    throw redirect({ to: '/signoff' });
+  },
 });
 
-// Legacy path redirects so bookmarked URLs land gracefully on the 4-view structure
+const legacyAgentCoreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/agentcore',
+  beforeLoad: () => {
+    throw redirect({ to: '/onboarding' });
+  },
+});
+
 const legacyRunsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/runs',
   beforeLoad: () => {
-    throw redirect({ to: '/trace' });
+    throw redirect({ to: '/batch-prs' });
   },
 });
 
@@ -67,7 +126,7 @@ const legacyCampaignsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/campaigns',
   beforeLoad: () => {
-    throw redirect({ to: '/knowledge' });
+    throw redirect({ to: '/codegraph' });
   },
 });
 
@@ -75,15 +134,20 @@ const legacyInboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/inbox',
   beforeLoad: () => {
-    throw redirect({ to: '/standards' });
+    throw redirect({ to: '/signoff' });
   },
 });
 
 const routeTree = rootRoute.addChildren([
-  applicationsRoute,
-  batchTraceRoute,
-  knowledgeDepsRoute,
-  standardsReviewRoute,
+  roadmapRoute,
+  codeGraphRoute,
+  onboardingRoute,
+  batchPrsRoute,
+  signoffRoute,
+  legacyTraceRoute,
+  legacyKnowledgeRoute,
+  legacyStandardsRoute,
+  legacyAgentCoreRoute,
   legacyRunsRoute,
   legacyRunDetailRoute,
   legacyCampaignsRoute,
@@ -93,6 +157,8 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  defaultPendingComponent: RoutePendingFallback,
+  defaultPendingMs: 60,
 });
 
 declare module '@tanstack/react-router' {

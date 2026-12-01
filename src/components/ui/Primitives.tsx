@@ -1,25 +1,21 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useId } from 'react';
 import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs';
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
-import { Check, ChevronRight, ChevronsUpDown, Copy } from 'lucide-react';
-import {
-  EASE_CALM,
-  SPRING_CHECK,
-  SPRING_INDICATOR,
-  SPRING_TACTILE,
-  TAP_PRESS,
-} from '@/lib/motion';
+import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { CaretRight, CaretUpDown, Check } from '@phosphor-icons/react';
+import { SPRING_CHECK, SPRING_INDICATOR, SPRING_TACTILE, TAP_PRESS } from '@/lib/motion';
 import { cn } from '@/lib/utils';
+import { CopyButton } from '../uipros/copy-button';
+import { AppIcon } from './Icon';
 
 export type SignalTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger';
 
 /* ==========================================================================
-   Button — Base UI Button + Flat Precision Control
+   Button — Crisp Flat Control (8px radius, 4px grid)
    ========================================================================== */
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -35,7 +31,7 @@ export interface ButtonProps extends Omit<ButtonPrimitive.Props, 'className' | '
 const BUTTON_SIZE_CLASSES: Record<ButtonSize, string> = {
   xs: 'h-6 px-2 text-[11.5px]',
   sm: 'h-7 px-2.5 text-[12px]',
-  md: 'h-8 px-3 text-[13px]',
+  md: 'h-8 px-3 text-[12.5px]',
 };
 
 const BUTTON_ICON_SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -82,7 +78,7 @@ export function Button({
 }
 
 /* ==========================================================================
-   StatusDot — Quiet Normalcy Indicator (6px dot + restrained ink)
+   StatusDot — Crisp Semantic Status Indicator
    ========================================================================== */
 
 export interface StatusDotProps {
@@ -95,11 +91,11 @@ export interface StatusDotProps {
 }
 
 const STATUS_DOT_STYLES: Record<SignalTone, { dot: string; text: string }> = {
-  neutral: { dot: 'var(--ink-faint)', text: 'var(--ink-secondary)' },
-  accent: { dot: 'var(--accent)', text: 'var(--ink)' },
+  neutral: { dot: 'var(--ink-secondary)', text: 'var(--ink-secondary)' },
+  accent: { dot: 'var(--accent)', text: 'var(--accent-text)' },
   ok: { dot: 'var(--signal-ok)', text: 'var(--ink)' },
-  warn: { dot: 'var(--signal-warn)', text: 'var(--signal-warn)' },
-  danger: { dot: 'var(--signal-danger)', text: 'var(--signal-danger)' },
+  warn: { dot: 'var(--signal-warn)', text: 'var(--amber-text)' },
+  danger: { dot: 'var(--signal-danger)', text: 'var(--rose-text)' },
 };
 
 export function StatusDot({
@@ -113,20 +109,22 @@ export function StatusDot({
   const prefersReducedMotion = Boolean(useReducedMotion());
   const style = STATUS_DOT_STYLES[tone];
   return (
-    <span className={cn('inline-flex items-center gap-1.5 min-w-0', className)}>
+    <span className={cn('inline-flex items-center gap-2 min-w-0', className)}>
       {pulse ? (
         <span
-          className="relative inline-flex h-1.5 w-1.5 shrink-0 items-center justify-center"
+          className="relative inline-flex h-2 w-2 shrink-0 items-center justify-center"
           aria-hidden="true"
         >
           <motion.span
             className="pointer-events-none absolute inset-0 rounded-full"
             style={{ border: `1px solid ${style.dot}` }}
-            initial={prefersReducedMotion ? { scale: 1.7, opacity: 0.28 } : { scale: 1, opacity: 0.5 }}
+            initial={
+              prefersReducedMotion ? { scale: 1.6, opacity: 0.28 } : { scale: 1, opacity: 0.45 }
+            }
             animate={
               prefersReducedMotion
-                ? { scale: 1.7, opacity: 0.28 }
-                : { scale: [1, 2.3], opacity: [0.5, 0] }
+                ? { scale: 1.6, opacity: 0.28 }
+                : { scale: [1, 2.2], opacity: [0.45, 0] }
             }
             transition={
               prefersReducedMotion
@@ -135,21 +133,21 @@ export function StatusDot({
             }
           />
           <span
-            className="relative h-1.5 w-1.5 rounded-full"
+            className="relative h-[7px] w-[7px] rounded-full"
             style={{ backgroundColor: style.dot }}
           />
         </span>
       ) : (
         <span
-          className="h-1.5 w-1.5 rounded-full shrink-0"
+          className="h-[7px] w-[7px] rounded-full shrink-0"
           style={{ backgroundColor: style.dot }}
           aria-hidden="true"
         />
       )}
       <span
         className={cn(
-          'truncate text-[12.5px] font-medium leading-[1.35]',
-          mono && 'font-mono-tabular text-[12px]',
+          'truncate text-[12px] font-medium leading-[1.4]',
+          mono && 'font-mono-tabular',
         )}
         style={{ color: style.text }}
       >
@@ -157,8 +155,8 @@ export function StatusDot({
       </span>
       {sublabel && (
         <span
-          className={cn('truncate text-[11.5px] leading-[1.35]', mono && 'font-mono-tabular')}
-          style={{ color: 'var(--ink-muted)' }}
+          className={cn('truncate text-[11.5px] leading-[1.4]', mono && 'font-mono-tabular')}
+          style={{ color: 'var(--ink-secondary)' }}
         >
           {sublabel}
         </span>
@@ -168,7 +166,7 @@ export function StatusDot({
 }
 
 /* ==========================================================================
-   Badge — Compact Flat Tag (4px radius)
+   Badge — Crisp Semantic Tag (8px radius)
    ========================================================================== */
 
 export interface BadgeProps {
@@ -179,44 +177,31 @@ export interface BadgeProps {
 }
 
 const BADGE_STYLES: Record<SignalTone, { bg: string; border: string; text: string }> = {
-  neutral: {
-    bg: 'var(--bg-well)',
-    border: 'var(--line)',
-    text: 'var(--ink-secondary)',
-  },
-  accent: {
-    bg: 'var(--accent-soft)',
-    border: 'var(--accent-line)',
-    text: 'var(--accent)',
-  },
+  neutral: { bg: 'var(--bg-well)', border: 'var(--line)', text: 'var(--ink-secondary)' },
+  accent: { bg: 'var(--accent-soft)', border: 'var(--accent-line)', text: 'var(--accent-text)' },
   ok: {
     bg: 'var(--signal-ok-soft)',
     border: 'var(--signal-ok-line)',
-    text: 'var(--signal-ok)',
+    text: 'var(--emerald-text)',
   },
   warn: {
     bg: 'var(--signal-warn-soft)',
     border: 'var(--signal-warn-line)',
-    text: 'var(--signal-warn)',
+    text: 'var(--amber-text)',
   },
   danger: {
     bg: 'var(--signal-danger-soft)',
     border: 'var(--signal-danger-line)',
-    text: 'var(--signal-danger)',
+    text: 'var(--rose-text)',
   },
 };
 
-export function Badge({
-  tone = 'neutral',
-  mono = false,
-  children,
-  className = '',
-}: BadgeProps) {
+export function Badge({ tone = 'neutral', mono = false, children, className = '' }: BadgeProps) {
   const s = BADGE_STYLES[tone];
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[11.5px] font-medium leading-[1.3] whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap',
         mono && 'font-mono-tabular',
         className,
       )}
@@ -232,7 +217,7 @@ export function Badge({
 }
 
 /* ==========================================================================
-   HairlineTabs — Base UI Tabs + Horizontal 1.5px Underline
+   HairlineTabs — Base UI Tabs + Horizontal 2px Accent Underline
    ========================================================================== */
 
 export interface HairlineTabOption<T extends string> {
@@ -255,7 +240,7 @@ export interface HairlineTabsProps<T extends string> {
 }
 
 const DOT_TONE_COLOR: Record<SignalTone, string> = {
-  neutral: 'var(--ink-faint)',
+  neutral: 'var(--ink-secondary)',
   accent: 'var(--accent)',
   ok: 'var(--signal-ok)',
   warn: 'var(--signal-warn)',
@@ -302,12 +287,12 @@ export function HairlineTabs<T extends string>({
                 data-motion-indicator="true"
                 className={cn(
                   'mcp-tab',
-                  size === 'sm' ? 'h-8 px-2.5 text-[12px]' : 'h-9 px-3 text-[12.5px]',
+                  size === 'sm' ? 'h-8 px-0.5 text-[12.5px]' : 'h-9 px-0.5 text-[13px]',
                 )}
               >
                 {opt.dotTone && (
                   <span
-                    className="h-1.5 w-1.5 rounded-full shrink-0"
+                    className="h-[7px] w-[7px] rounded-full shrink-0"
                     style={{ backgroundColor: DOT_TONE_COLOR[opt.dotTone] }}
                     aria-hidden="true"
                   />
@@ -316,7 +301,7 @@ export function HairlineTabs<T extends string>({
                 {opt.count !== undefined && (
                   <span
                     className="font-mono-tabular text-[11px]"
-                    style={{ color: active ? 'var(--ink-secondary)' : 'var(--ink-faint)' }}
+                    style={{ color: active ? 'var(--accent-text)' : 'var(--ink-secondary)' }}
                   >
                     {opt.count}
                   </span>
@@ -326,7 +311,7 @@ export function HairlineTabs<T extends string>({
                     layoutId={prefersReducedMotion ? undefined : `${groupId}-underline`}
                     transition={prefersReducedMotion ? { duration: 0 } : SPRING_INDICATOR}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 border-b-[1.5px] border-[var(--accent)]"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 border-b-2 border-[var(--accent)]"
                   />
                 )}
               </TabsPrimitive.Tab>
@@ -339,7 +324,7 @@ export function HairlineTabs<T extends string>({
 }
 
 /* ==========================================================================
-   SelectField — Base UI Select with Precision Linear Trigger & Popup
+   SelectField — Base UI Select (8px trigger, 20px popup)
    ========================================================================== */
 
 export interface SelectFieldOption<T extends string> {
@@ -387,32 +372,29 @@ export function SelectField<T extends string>({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          'inline-flex items-center justify-between gap-2 rounded-[6px] px-2.5 text-[12px] cursor-pointer outline-none transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap',
-          size === 'sm' ? 'h-7' : 'h-8',
+          'inline-flex items-center justify-between gap-2 rounded-[5px] cursor-pointer outline-none transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap',
+          size === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[12.5px]',
           mono && 'font-mono-tabular',
           className,
           triggerClassName,
         )}
         style={{
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--line-strong)',
-          color: 'var(--ink)',
+          backgroundColor: 'var(--bg-subtle)',
+          border: '1px solid var(--border-hairline)',
+          color: 'var(--text-primary)',
+          boxShadow: 'none',
         }}
       >
         <SelectPrimitive.Value placeholder={placeholder} className="truncate text-left" />
         <SelectPrimitive.Icon className="flex shrink-0">
-          <ChevronsUpDown
-            className="h-3.5 w-3.5 shrink-0"
-            style={{ color: 'var(--ink-faint)' }}
-            aria-hidden="true"
-          />
+          <AppIcon icon={CaretUpDown} style={{ color: 'var(--ink-secondary)' }} />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
 
       <SelectPrimitive.Portal>
         <SelectPrimitive.Positioner
           side="bottom"
-          sideOffset={4}
+          sideOffset={8}
           align="start"
           alignItemWithTrigger={false}
           className="z-[60]"
@@ -430,11 +412,7 @@ export function SelectField<T extends string>({
                     {opt.label}
                   </SelectPrimitive.ItemText>
                   <SelectPrimitive.ItemIndicator className="flex shrink-0">
-                    <Check
-                      className="h-3.5 w-3.5 shrink-0"
-                      style={{ color: 'var(--accent)' }}
-                      aria-hidden="true"
-                    />
+                    <AppIcon icon={Check} weight="bold" style={{ color: 'var(--accent)' }} />
                   </SelectPrimitive.ItemIndicator>
                 </SelectPrimitive.Item>
               ))}
@@ -491,10 +469,10 @@ export function CheckboxField({
       >
         <motion.svg
           viewBox="0 0 12 12"
-          className="h-3 w-3 pointer-events-none"
+          className="h-3.5 w-3.5 pointer-events-none"
           fill="none"
           stroke="currentColor"
-          strokeWidth={2}
+          strokeWidth={1.75}
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
@@ -557,7 +535,7 @@ export function Tooltip({
   children,
   side = 'top',
   align = 'center',
-  sideOffset = 6,
+  sideOffset = 8,
   disabled = false,
 }: TooltipProps) {
   if (disabled || !content) {
@@ -574,9 +552,7 @@ export function Tooltip({
           sideOffset={sideOffset}
           className="z-[65]"
         >
-          <TooltipPrimitive.Popup className="bui-tooltip-popup">
-            {content}
-          </TooltipPrimitive.Popup>
+          <TooltipPrimitive.Popup className="bui-tooltip-popup">{content}</TooltipPrimitive.Popup>
         </TooltipPrimitive.Positioner>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>
@@ -608,14 +584,14 @@ export function CollapsiblePanel({
     <CollapsiblePrimitive.Root defaultOpen={defaultOpen} className={className}>
       <CollapsiblePrimitive.Trigger
         className={cn(
-          'group inline-flex items-center gap-1.5 text-[12px] font-medium select-none cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] rounded-[4px]',
+          'group inline-flex items-center gap-1.5 text-[12px] font-medium select-none cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] rounded-[5px]',
           triggerClassName,
         )}
-        style={{ color: 'var(--accent)' }}
+        style={{ color: 'var(--accent-text)' }}
       >
-        <ChevronRight
-          className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-data-[panel-open]:rotate-90"
-          aria-hidden="true"
+        <AppIcon
+          icon={CaretRight}
+          className="transition-transform duration-150 group-data-[panel-open]:rotate-90"
         />
         {trigger}
       </CollapsiblePrimitive.Trigger>
@@ -627,7 +603,7 @@ export function CollapsiblePanel({
 }
 
 /* ==========================================================================
-   CopyCommandBar — Compact Monospace CLI Snippet with 1-Click Copy
+   CopyCommandBar — Monospace CLI Snippet with Intent-Revealed Copy
    ========================================================================== */
 
 export interface CopyCommandBarProps {
@@ -642,186 +618,143 @@ export interface CopyCommandBarProps {
 export function CopyCommandBar({
   command,
   label,
-  description,
   prefix = '$',
   onCopy,
   className = '',
 }: CopyCommandBarProps) {
-  const prefersReducedMotion = Boolean(useReducedMotion());
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopy = useCallback(async () => {
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(command);
-        ok = true;
-      }
-    } catch {
-      ok = false;
-    }
-
-    if (!ok) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = command;
-        textarea.setAttribute('readonly', '');
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        textarea.remove();
-        ok = true;
-      } catch {
-        ok = false;
-      }
-    }
-
-    if (ok) {
-      setCopied(true);
-      onCopy?.(command);
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-      timerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        timerRef.current = null;
-      }, 1800);
-    }
-  }, [command, onCopy]);
-
   return (
-    <div className={cn('space-y-1', className)}>
-      {(label || description) && (
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          {label && (
-            <span className="text-[12px] font-medium" style={{ color: 'var(--ink)' }}>
-              {label}
-            </span>
-          )}
-          {description && (
-            <span className="text-[11.5px]" style={{ color: 'var(--ink-muted)' }}>
-              {description}
-            </span>
-          )}
-        </div>
-      )}
-      <div
-        className="flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5"
-        style={{
-          backgroundColor: 'var(--bg-well)',
-          border: '1px solid var(--line)',
-        }}
-      >
-        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto">
-          {prefix && (
-            <span
-              className="font-mono-tabular text-[11.5px] select-none shrink-0"
-              style={{ color: 'var(--ink-faint)' }}
-              aria-hidden="true"
-            >
-              {prefix}
-            </span>
-          )}
-          <code
-            className="font-mono-tabular text-[12px] whitespace-nowrap select-all"
-            style={{ color: 'var(--ink)' }}
+    <div
+      className={cn('flex items-center justify-between gap-3 rounded-[7px] px-3.5 py-2', className)}
+      style={{
+        background: 'var(--bg-canvas)',
+        border: '1px solid var(--border-hairline)',
+      }}
+    >
+      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto">
+        {prefix && (
+          <span
+            className="font-mono-tabular text-[11.5px] select-none shrink-0"
+            style={{ color: 'var(--accent-text)' }}
+            aria-hidden="true"
           >
-            {command}
-          </code>
-        </div>
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={() => void handleCopy()}
-          aria-label={copied ? '已复制命令' : `复制命令：${label ?? command}`}
-          className="relative shrink-0"
+            {prefix}
+          </span>
+        )}
+        <code
+          className="font-mono-tabular text-[11.5px] whitespace-nowrap select-all"
+          style={{ color: 'var(--text-primary)' }}
         >
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.span
-              key={copied ? 'copied' : 'copy'}
-              initial={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.92, filter: 'blur(2px)' }
-              }
-              animate={
-                prefersReducedMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, scale: 1, filter: 'blur(0px)' }
-              }
-              exit={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.92, filter: 'blur(2px)' }
-              }
-              transition={
-                prefersReducedMotion ? { duration: 0.01 } : { duration: 0.14, ease: EASE_CALM }
-              }
-              className="inline-flex items-center gap-1.5"
-            >
-              {copied ? (
-                <>
-                  <Check
-                    className="h-3.5 w-3.5"
-                    style={{ color: 'var(--signal-ok)' }}
-                    aria-hidden="true"
-                  />
-                  <span style={{ color: 'var(--signal-ok)' }}>已复制</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>复制</span>
-                </>
-              )}
-            </motion.span>
-          </AnimatePresence>
-        </Button>
+          {command}
+        </code>
       </div>
+      <CopyButton
+        text={command}
+        label="Copy"
+        copiedLabel="Copied"
+        variant="ghost"
+        ariaLabel={`Copy command: ${label ?? command}`}
+        onCopied={onCopy}
+        className="h-6 px-2 text-[11.5px]"
+      />
     </div>
   );
 }
 
 /* ==========================================================================
-   Kbd — Compact Keyboard Shortcut Hint
+   Kbd — Platform-Aware Keyboard Shortcut Indicator (from UIpros kbd-clean)
    ========================================================================== */
 
+type NamedKeyMeta = {
+  mac: string;
+  other: string;
+  spoken: [mac: string, other: string];
+};
+
+const NAMED_KEYS: Record<string, NamedKeyMeta> = {
+  mod: { mac: '⌘', other: 'Ctrl', spoken: ['Command', 'Control'] },
+  cmd: { mac: '⌘', other: '⌘', spoken: ['Command', 'Command'] },
+  ctrl: { mac: '⌃', other: 'Ctrl', spoken: ['Control', 'Control'] },
+  alt: { mac: '⌥', other: 'Alt', spoken: ['Option', 'Alt'] },
+  shift: { mac: '⇧', other: 'Shift', spoken: ['Shift', 'Shift'] },
+  enter: { mac: '↵', other: 'Enter', spoken: ['Return', 'Enter'] },
+  esc: { mac: 'Esc', other: 'Esc', spoken: ['Escape', 'Escape'] },
+  tab: { mac: 'Tab', other: 'Tab', spoken: ['Tab', 'Tab'] },
+  space: { mac: 'Space', other: 'Space', spoken: ['Space', 'Space'] },
+  backspace: { mac: '⌫', other: 'Backspace', spoken: ['Delete', 'Backspace'] },
+  delete: { mac: '⌦', other: 'Del', spoken: ['Forward delete', 'Delete'] },
+  up: { mac: '↑', other: '↑', spoken: ['Up arrow', 'Up arrow'] },
+  down: { mac: '↓', other: '↓', spoken: ['Down arrow', 'Down arrow'] },
+  left: { mac: '←', other: '←', spoken: ['Left arrow', 'Left arrow'] },
+  right: { mac: '→', other: '→', spoken: ['Right arrow', 'Right arrow'] },
+};
+
+const KEY_ALIASES: Record<string, string> = {
+  command: 'cmd',
+  meta: 'cmd',
+  '⌘': 'mod',
+  control: 'ctrl',
+  option: 'alt',
+  opt: 'alt',
+  return: 'enter',
+  escape: 'esc',
+  del: 'delete',
+  arrowup: 'up',
+  arrowdown: 'down',
+  arrowleft: 'left',
+  arrowright: 'right',
+};
+
+function detectMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
+    navigator.platform ??
+    navigator.userAgent ??
+    '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+export function formatPlatformShortcut(keys: string): { label: string; spoken: string } {
+  const isMac = detectMacPlatform();
+  const rawTokens = keys
+    .split('+')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const resolved = rawTokens.map((raw) => {
+    const id = KEY_ALIASES[raw.toLowerCase()] ?? raw.toLowerCase();
+    const named = NAMED_KEYS[id];
+    if (named) {
+      return {
+        label: isMac ? named.mac : named.other,
+        spoken: named.spoken[isMac ? 0 : 1],
+      };
+    }
+    const label = raw.length === 1 ? raw.toUpperCase() : raw;
+    return { label, spoken: label };
+  });
+  return {
+    label: resolved.map((r) => r.label).join(isMac ? '' : '+'),
+    spoken: resolved.map((r) => r.spoken).join(' '),
+  };
+}
+
 export interface KbdProps {
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  shortcut?: string;
   className?: string;
 }
 
-export function Kbd({ children, className = '' }: KbdProps) {
+export function Kbd({ children, shortcut, className = '' }: KbdProps) {
+  const mapped = shortcut ? formatPlatformShortcut(shortcut) : null;
   return (
-    <kbd
-      className={cn(
-        'inline-flex items-center justify-center rounded-[4px] px-1.5 py-0.5 font-mono-tabular text-[11px] font-medium leading-none select-none',
-        className,
-      )}
-      style={{
-        backgroundColor: 'var(--bg-well)',
-        border: '1px solid var(--line-strong)',
-        color: 'var(--ink-muted)',
-      }}
-    >
-      {children}
+    <kbd className={className} aria-label={mapped?.spoken}>
+      {mapped ? mapped.label : children}
     </kbd>
   );
 }
 
 /* ==========================================================================
-   EmptyState — Minimal Centered Quiet Empty State
+   EmptyState — Clean Empty Placeholder
    ========================================================================== */
 
 export interface EmptyStateProps {
@@ -832,40 +765,19 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-export function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-  className = '',
-}: EmptyStateProps) {
+export function EmptyState({ icon, title, action, className = '' }: EmptyStateProps) {
   return (
-    <div className={cn('flex flex-col items-center justify-center px-6 py-10 text-center', className)}>
-      {icon && (
-        <div
-          className="mb-2.5 flex h-8 w-8 items-center justify-center rounded-[6px]"
-          style={{
-            backgroundColor: 'var(--bg-well)',
-            border: '1px solid var(--line)',
-            color: 'var(--ink-muted)',
-          }}
-          aria-hidden="true"
-        >
-          {icon}
-        </div>
+    <div
+      className={cn(
+        'flex flex-col items-center justify-center gap-2.5 px-6 py-10 text-center',
+        className,
       )}
-      <p className="text-[13px] font-medium text-balance" style={{ color: 'var(--ink)' }}>
+    >
+      {icon && <div style={{ color: 'var(--text-secondary)' }}>{icon}</div>}
+      <p className="text-[13px] font-medium" style={{ color: 'var(--text-primary)' }}>
         {title}
       </p>
-      {description && (
-        <p
-          className="mt-1 max-w-md text-[12px] text-pretty"
-          style={{ color: 'var(--ink-muted)' }}
-        >
-          {description}
-        </p>
-      )}
-      {action && <div className="mt-3.5">{action}</div>}
+      {action && <div className="pt-1">{action}</div>}
     </div>
   );
 }

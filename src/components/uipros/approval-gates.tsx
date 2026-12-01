@@ -1,7 +1,15 @@
 // components/ui/approval-gates.tsx
-"use client";
+'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
 /*
  * Approval Gates – every point in an agent run that waits for a person, in a single self-contained file.
@@ -18,11 +26,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
  * The styles are injected below, so no extra files are needed.
  */
 
-export type GateKind = "tool" | "file" | "agent" | "message";
-export type GateStatus = "open" | "approved" | "edited" | "rejected";
-export type GateDecision = "approved" | "edited" | "rejected";
+export type GateKind = 'tool' | 'file' | 'agent' | 'message';
+export type GateStatus = 'open' | 'approved' | 'edited' | 'rejected';
+export type GateDecision = 'approved' | 'edited' | 'rejected';
 
-export type DiffLine = { type: "add" | "del" | "ctx"; text: string };
+export type DiffLine = { type: 'add' | 'del' | 'ctx'; text: string };
 
 export type ApprovalGate = {
   id: string;
@@ -67,25 +75,41 @@ export type ApprovalGatesProps = {
 
 /* ---------- Helpers ---------- */
 
-const KIND: Record<GateKind, string> = { tool: "Tool call", file: "File change", agent: "Sub-agent", message: "Message" };
+const KIND: Record<GateKind, string> = {
+  tool: 'Tool call',
+  file: 'File change',
+  agent: 'Sub-agent',
+  message: 'Message',
+};
 /** What the data of each kind is called */
-const DATA: Record<GateKind, string> = { tool: "Arguments", file: "Changes", agent: "Prompt", message: "Message" };
-const DONE: Record<GateDecision, string> = { approved: "Approved", edited: "Approved with changes", rejected: "Rejected" };
+const DATA: Record<GateKind, string> = {
+  tool: 'Arguments',
+  file: 'Changes',
+  agent: 'Prompt',
+  message: 'Message',
+};
+const DONE: Record<GateDecision, string> = {
+  approved: 'Approved',
+  edited: 'Approved with changes',
+  rejected: 'Rejected',
+};
 /** How many cards peek out behind the one on top */
 const PEEK = 2;
 /** How long a decided card takes to drop out of the stack */
 const LEAVE = 360;
-const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const reduced = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 // Whole letters only – "🔍 Researcher" gives "R", not half an emoji
 const initials = (name: string) =>
   name
     .split(/\s+/)
-    .map((w) => Array.from(w.replace(/^[^\p{L}\p{N}]+/u, ""))[0])
+    .map((w) => Array.from(w.replace(/^[^\p{L}\p{N}]+/u, ''))[0])
     .filter(Boolean)
     .slice(0, 2)
-    .join("")
-    .toUpperCase() || "?";
+    .join('')
+    .toUpperCase() || '?';
 
 /* ---------- Icons: Hugeicons Free (MIT, © Hugeicons, hugeicons.com) ---------- */
 
@@ -103,22 +127,53 @@ const Lock = () => (
       stroke="currentColor"
       strokeWidth="2"
     />
-    <path d="M7.5 9V6.5C7.5 4.01 9.51 2 12 2C14.49 2 16.5 4.01 16.5 6.5V9" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+    <path
+      d="M7.5 9V6.5C7.5 4.01 9.51 2 12 2C14.49 2 16.5 4.01 16.5 6.5V9"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+    />
   </svg>
 );
 const Check = () => (
   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M5 14.5C5 14.5 6.5 14.5 8.5 18C8.5 18 14.06 8.83 19 7" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
+    <path
+      d="M5 14.5C5 14.5 6.5 14.5 8.5 18C8.5 18 14.06 8.83 19 7"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="3"
+    />
   </svg>
 );
 const Cross = () => (
   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M18 6L6 18M6 6L18 18" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
+    <path
+      d="M18 6L6 18M6 6L18 18"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="3"
+    />
   </svg>
 );
-const Chevron = ({ dir = "down" }: { dir?: "down" | "left" | "right" }) => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={dir === "down" ? undefined : { transform: `rotate(${dir === "left" ? 90 : -90}deg)` }}>
-    <path d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+const Chevron = ({ dir = 'down' }: { dir?: 'down' | 'left' | 'right' }) => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    style={dir === 'down' ? undefined : { transform: `rotate(${dir === 'left' ? 90 : -90}deg)` }}
+  >
+    <path
+      d="M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    />
   </svg>
 );
 const Pen = () => (
@@ -138,7 +193,12 @@ const Pen = () => (
 function GateData({ gate: g, full }: { gate: ApprovalGate; full: boolean }) {
   if (g.diff)
     return (
-      <div className="ui-gate__diff" data-full={full ? "" : undefined} tabIndex={0} aria-label="Changes">
+      <div
+        className="ui-gate__diff"
+        data-full={full ? '' : undefined}
+        tabIndex={0}
+        aria-label="Changes"
+      >
         {g.diff.map((f) => (
           <div key={f.file} className="ui-gate__file">
             <span className="ui-gate__file-name" dir="auto" title={f.file}>
@@ -147,10 +207,16 @@ function GateData({ gate: g, full }: { gate: ApprovalGate; full: boolean }) {
             <pre>
               {f.lines.map((l, i) => (
                 <span key={i} className="ui-gate__dl" data-type={l.type}>
-                  <span aria-hidden="true">{l.type === "add" ? "+" : l.type === "del" ? "−" : " "}</span>
-                  {l.type !== "ctx" && <span className="ui-gate__sr">{l.type === "add" ? "Added: " : "Removed: "}</span>}
+                  <span aria-hidden="true">
+                    {l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '}
+                  </span>
+                  {l.type !== 'ctx' && (
+                    <span className="ui-gate__sr">
+                      {l.type === 'add' ? 'Added: ' : 'Removed: '}
+                    </span>
+                  )}
                   {l.text}
-                  {"\n"}
+                  {'\n'}
                 </span>
               ))}
             </pre>
@@ -160,7 +226,13 @@ function GateData({ gate: g, full }: { gate: ApprovalGate; full: boolean }) {
     );
   if (!g.input) return null;
   return (
-    <pre className="ui-gate__data" data-full={full ? "" : undefined} data-mono={g.kind === "tool" ? "" : undefined} dir="auto" tabIndex={0}>
+    <pre
+      className="ui-gate__data"
+      data-full={full ? '' : undefined}
+      data-mono={g.kind === 'tool' ? '' : undefined}
+      dir="auto"
+      tabIndex={0}
+    >
       {g.input}
     </pre>
   );
@@ -200,19 +272,30 @@ function GateContext({ gate: g }: { gate: ApprovalGate }) {
 
 /* ---------- The component ---------- */
 
-export function ApprovalGates({ gates: given, task, live = false, onDecide, title = "Approvals", className }: ApprovalGatesProps) {
+export function ApprovalGates({
+  gates: given,
+  task,
+  live = false,
+  onDecide,
+  title = 'Approvals',
+  className,
+}: ApprovalGatesProps) {
   /* ---------- Decisions: shown at once, then handed to the app ---------- */
 
-  const [decided, setDecided] = useState<Record<string, { status: GateDecision; note?: string; order: number }>>({});
+  const [decided, setDecided] = useState<
+    Record<string, { status: GateDecision; note?: string; order: number }>
+  >({});
   const gates = given.map((g) => {
     const d = decided[g.id];
     // The app's own status wins once it moves on from "open"
-    return d && g.status === "open" ? { ...g, status: d.status as GateStatus, note: d.note ?? g.note, at: "just now" } : g;
+    return d && g.status === 'open'
+      ? { ...g, status: d.status as GateStatus, note: d.note ?? g.note, at: 'just now' }
+      : g;
   });
-  const open = gates.filter((g) => g.status === "open");
+  const open = gates.filter((g) => g.status === 'open');
   // Newest decision first – the ones decided here on top, in the order they were made
   const done = gates
-    .filter((g) => g.status !== "open")
+    .filter((g) => g.status !== 'open')
     .map((g, i) => {
       const entry = decided[g.id];
       return { g, rank: entry ? 10_000 + entry.order : i };
@@ -227,10 +310,10 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
   const stack = front ? [...open.slice(index), ...open.slice(0, index)] : [];
 
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState('');
   const [more, setMore] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
-  const [announce, setAnnounce] = useState("");
+  const [announce, setAnnounce] = useState('');
   const frontRef = useRef<HTMLElement>(null);
   const stackRef = useRef<HTMLDivElement>(null);
   // A switch to another request ends editing and folds its extras
@@ -242,7 +325,9 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
   }
 
   // The card that just got decided drops out where it was, a beat before it's gone
-  const [leaving, setLeaving] = useState<{ gate: ApprovalGate; decision: GateDecision } | null>(null);
+  const [leaving, setLeaving] = useState<{ gate: ApprovalGate; decision: GateDecision } | null>(
+    null,
+  );
   useEffect(() => {
     if (!leaving) return;
     const t = window.setTimeout(() => setLeaving(null), reduced() ? 0 : LEAVE);
@@ -256,7 +341,8 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
     lastTop.current = front;
     if (!was || was.id === front?.id || decided[was.id]) return;
     const now = gates.find((g) => g.id === was.id);
-    if (now && now.status !== "open") setLeaving({ gate: was, decision: now.status as GateDecision });
+    if (now && now.status !== 'open')
+      setLeaving({ gate: was, decision: now.status as GateDecision });
   }, [front, decided, gates]);
 
   // The stack is as tall as the card on top – the ones behind take its height, like a pile of toasts
@@ -279,21 +365,34 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
   }, [front?.id]);
 
   const decide = (g: ApprovalGate, decision: GateDecision, value?: string) => {
-    const note = decision === "edited" ? (g.kind === "file" ? `Asked for: ${value}` : `Changed to: ${value}`) : undefined;
+    const note =
+      decision === 'edited'
+        ? g.kind === 'file'
+          ? `Asked for: ${value}`
+          : `Changed to: ${value}`
+        : undefined;
     setDecided((d) => ({ ...d, [g.id]: { status: decision, note, order: Object.keys(d).length } }));
     setLeaving({ gate: g, decision });
     setEditing(false);
     setFrontId(null);
     onDecide?.(g.id, decision, value);
     const rest = open.length - 1;
-    setAnnounce(`${DONE[decision]}: ${g.action}. ${rest ? `${plural(rest, "request")} left` : "Nothing waits any more"}`);
+    setAnnounce(
+      `${DONE[decision]}: ${g.action}. ${rest ? `${plural(rest, 'request')} left` : 'Nothing waits any more'}`,
+    );
     // Focus stays in the stack – on the next card's Approve, or the stack itself when it's empty
-    requestAnimationFrame(() => (stackRef.current?.querySelector<HTMLElement>("[data-approve]") ?? stackRef.current)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() =>
+      (stackRef.current?.querySelector<HTMLElement>('[data-approve]') ?? stackRef.current)?.focus({
+        preventScroll: true,
+      }),
+    );
   };
   // Leaving Edit without deciding: the field goes away, so the focus goes back to Edit
   const stopEditing = () => {
     setEditing(false);
-    requestAnimationFrame(() => stackRef.current?.querySelector<HTMLElement>("[data-edit]")?.focus({ preventScroll: true }));
+    requestAnimationFrame(() =>
+      stackRef.current?.querySelector<HTMLElement>('[data-edit]')?.focus({ preventScroll: true }),
+    );
   };
   const go = (step: number) => {
     if (open.length < 2) return;
@@ -301,31 +400,41 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
     const inside = !!stackRef.current?.contains(document.activeElement);
     const nextGate = open[(index + step + open.length) % open.length];
     if (nextGate) setFrontId(nextGate.id);
-    if (inside) requestAnimationFrame(() => stackRef.current?.querySelector<HTMLElement>("[data-approve]")?.focus({ preventScroll: true }));
+    if (inside)
+      requestAnimationFrame(() =>
+        stackRef.current
+          ?.querySelector<HTMLElement>('[data-approve]')
+          ?.focus({ preventScroll: true }),
+      );
   };
   const onStackKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("textarea")) return;
-    if (e.key === "ArrowRight") go(1);
-    else if (e.key === "ArrowLeft") go(-1);
+    if ((e.target as HTMLElement).closest('textarea')) return;
+    if (e.key === 'ArrowRight') go(1);
+    else if (e.key === 'ArrowLeft') go(-1);
     else return;
     e.preventDefault();
   };
 
   /* ---------- The run in numbers ---------- */
 
-  const stopped = done.find((g) => g.status === "rejected");
-  const state = stopped ? "stopped" : open.length ? "waiting" : live ? "running" : "done";
-  const STATE = { stopped: "Stopped", waiting: "Waiting on you", running: "Running", done: "Done" } as const;
+  const stopped = done.find((g) => g.status === 'rejected');
+  const state = stopped ? 'stopped' : open.length ? 'waiting' : live ? 'running' : 'done';
+  const STATE = {
+    stopped: 'Stopped',
+    waiting: 'Waiting on you',
+    running: 'Running',
+    done: 'Done',
+  } as const;
   const holds = open.flatMap((g) => g.holds ?? []);
   const runText = stopped
     ? `Stopped at “${stopped.action}”`
     : open.length
-      ? `Paused – ${holds.length ? `${plural(holds.length, "step")} ${holds.length === 1 ? "waits" : "wait"}` : "the run waits"} on ${plural(open.length, "gate")}`
+      ? `Paused – ${holds.length ? `${plural(holds.length, 'step')} ${holds.length === 1 ? 'waits' : 'wait'}` : 'the run waits'} on ${plural(open.length, 'gate')}`
       : live
-        ? "Running – nothing waits"
+        ? 'Running – nothing waits'
         : gates.length
-          ? "Every gate is through"
-          : "No approvals in this run";
+          ? 'Every gate is through'
+          : 'No approvals in this run';
 
   // Requests that come in while you decide slide in behind the stack
   const [seenIds, setSeenIds] = useState<string[]>(() => gates.map((g) => g.id));
@@ -340,7 +449,7 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
   }, [gates, seenIds]);
 
   return (
-    <div className={["ui-gate", className].filter(Boolean).join(" ")} data-state={state}>
+    <div className={['ui-gate', className].filter(Boolean).join(' ')} data-state={state}>
       <style href="ui-approval-gates" precedence="default">
         {css}
       </style>
@@ -358,7 +467,9 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
             </span>
           )}
           <span className="ui-gate__pill" data-state={state}>
-            {(state === "waiting" || state === "running") && <span className="ui-gate__pulse" aria-hidden="true" />}
+            {(state === 'waiting' || state === 'running') && (
+              <span className="ui-gate__pulse" aria-hidden="true" />
+            )}
             {STATE[state]}
           </span>
         </header>
@@ -366,7 +477,7 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
         <dl className="ui-gate__stats">
           <div className="ui-gate__stat">
             <dt>Waiting on you</dt>
-            <dd>{open.length.toLocaleString("en-US")}</dd>
+            <dd>{open.length.toLocaleString('en-US')}</dd>
           </div>
           <div className="ui-gate__stat">
             <dt>Decided</dt>
@@ -393,9 +504,15 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
           tabIndex={-1}
           role="group"
           aria-roledescription="stack"
-          aria-label={open.length ? `${plural(open.length, "request")} waiting – ${front ? `${index + 1} of ${open.length}` : ""}` : "Nothing waits"}
+          aria-label={
+            open.length
+              ? `${plural(open.length, 'request')} waiting – ${front ? `${index + 1} of ${open.length}` : ''}`
+              : 'Nothing waits'
+          }
           data-count={Math.min(stack.length, PEEK + 1)}
-          style={{ "--ui-gate-front-h": `${frontH}px`, "--ui-gate-floor": `${floor}px` } as CSSProperties}
+          style={
+            { '--ui-gate-front-h': `${frontH}px`, '--ui-gate-floor': `${floor}px` } as CSSProperties
+          }
           onKeyDown={onStackKey}
         >
           <div className="ui-gate__pile">
@@ -405,8 +522,8 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                 key={g.id}
                 type="button"
                 className="ui-gate__back"
-                data-fresh={fresh.has(g.id) ? "" : undefined}
-                style={{ "--ui-gate-k": i + 1 } as CSSProperties}
+                data-fresh={fresh.has(g.id) ? '' : undefined}
+                style={{ '--ui-gate-k': i + 1 } as CSSProperties}
                 tabIndex={-1}
                 aria-hidden="true"
                 onClick={() => setFrontId(g.id)}
@@ -418,9 +535,16 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
             ))}
 
             {leaving && (
-              <div className="ui-gate__card ui-gate__card--leaving" data-decision={leaving.decision} aria-hidden="true" key={`${leaving.gate.id}~out`}>
+              <div
+                className="ui-gate__card ui-gate__card--leaving"
+                data-decision={leaving.decision}
+                aria-hidden="true"
+                key={`${leaving.gate.id}~out`}
+              >
                 <div className="ui-gate__card-top">
-                  <span className="ui-gate__avatar">{leaving.gate.avatar ?? initials(leaving.gate.agent)}</span>
+                  <span className="ui-gate__avatar">
+                    {leaving.gate.avatar ?? initials(leaving.gate.agent)}
+                  </span>
                   <span className="ui-gate__card-who">{leaving.gate.agent}</span>
                   <span className="ui-gate__badge" data-status={leaving.decision}>
                     {DONE[leaving.decision]}
@@ -433,14 +557,20 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
             )}
 
             {front ? (
-              <section ref={frontRef} key={front.id} className="ui-gate__card" data-fresh={fresh.has(front.id) ? "" : undefined} aria-label={`${front.action} – waiting for you`}>
+              <section
+                ref={frontRef}
+                key={front.id}
+                className="ui-gate__card"
+                data-fresh={fresh.has(front.id) ? '' : undefined}
+                aria-label={`${front.action} – waiting for you`}
+              >
                 <div className="ui-gate__card-top">
-                  <span className="ui-gate__avatar" data-logo={front.avatar ? "" : undefined}>
+                  <span className="ui-gate__avatar" data-logo={front.avatar ? '' : undefined}>
                     {front.avatar ?? initials(front.agent)}
                   </span>
                   <span className="ui-gate__card-who" dir="auto">
                     <span className="ui-gate__card-agent">{front.agent}</span> · {KIND[front.kind]}
-                    {front.at ? ` · ${front.at}` : ""}
+                    {front.at ? ` · ${front.at}` : ''}
                   </span>
                   <span className="ui-gate__badge" data-status="open">
                     <Lock />
@@ -458,25 +588,41 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
 
                   {(front.input || front.diff || editing) && (
                     <div className="ui-gate__section">
-                      <span className="ui-gate__label">{editing && front.kind === "file" ? "What should change?" : DATA[front.kind]}</span>
+                      <span className="ui-gate__label">
+                        {editing && front.kind === 'file'
+                          ? 'What should change?'
+                          : DATA[front.kind]}
+                      </span>
                       {editing ? (
                         <textarea
                           className="ui-gate__edit"
-                          data-mono={front.kind === "tool" ? "" : undefined}
+                          data-mono={front.kind === 'tool' ? '' : undefined}
                           value={draft}
-                          rows={front.kind === "file" ? 3 : Math.min(9, Math.max(3, draft.split("\n").length + 1))}
-                          spellCheck={front.kind !== "tool"}
-                          placeholder={front.kind === "file" ? "e.g. Keep the old price for existing customers" : undefined}
-                          aria-label={front.kind === "file" ? "What should change" : `Edit ${DATA[front.kind].toLowerCase()}`}
+                          rows={
+                            front.kind === 'file'
+                              ? 3
+                              : Math.min(9, Math.max(3, draft.split('\n').length + 1))
+                          }
+                          spellCheck={front.kind !== 'tool'}
+                          placeholder={
+                            front.kind === 'file'
+                              ? 'e.g. Keep the old price for existing customers'
+                              : undefined
+                          }
+                          aria-label={
+                            front.kind === 'file'
+                              ? 'What should change'
+                              : `Edit ${DATA[front.kind].toLowerCase()}`
+                          }
                           onChange={(e) => setDraft(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === "Escape") {
+                            if (e.key === 'Escape') {
                               e.stopPropagation();
                               stopEditing();
                             }
-                            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft.trim()) {
+                            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && draft.trim()) {
                               e.preventDefault();
-                              decide(front, "edited", draft);
+                              decide(front, 'edited', draft);
                             }
                           }}
                           autoFocus
@@ -490,13 +636,22 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                   {/* The rest folds: the steps before and the files it touches */}
                   {(front.context?.length || front.files?.length) && (
                     <div className="ui-gate__extra">
-                      <button type="button" className="ui-gate__more" aria-expanded={more} onClick={() => setMore((m) => !m)}>
-                        {more ? "Less context" : "Full context"}
-                        <span className="ui-gate__more-chev" data-open={more ? "" : undefined}>
+                      <button
+                        type="button"
+                        className="ui-gate__more"
+                        aria-expanded={more}
+                        onClick={() => setMore((m) => !m)}
+                      >
+                        {more ? 'Less context' : 'Full context'}
+                        <span className="ui-gate__more-chev" data-open={more ? '' : undefined}>
                           <Chevron />
                         </span>
                       </button>
-                      <div className="ui-gate__fold" data-open={more ? "" : undefined} inert={more ? undefined : true}>
+                      <div
+                        className="ui-gate__fold"
+                        data-open={more ? '' : undefined}
+                        inert={more ? undefined : true}
+                      >
                         <div className="ui-gate__fold-in">
                           <GateContext gate={front} />
                         </div>
@@ -508,10 +663,21 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                 <div className="ui-gate__actions">
                   {editing ? (
                     <>
-                      <button type="button" className="ui-gate__btn" data-quiet="" onClick={stopEditing}>
+                      <button
+                        type="button"
+                        className="ui-gate__btn"
+                        data-quiet=""
+                        onClick={stopEditing}
+                      >
                         Cancel
                       </button>
-                      <button type="button" className="ui-gate__btn" data-primary="" disabled={!draft.trim()} onClick={() => decide(front, "edited", draft)}>
+                      <button
+                        type="button"
+                        className="ui-gate__btn"
+                        data-primary=""
+                        disabled={!draft.trim()}
+                        onClick={() => decide(front, 'edited', draft)}
+                      >
                         Approve with changes
                       </button>
                     </>
@@ -523,18 +689,28 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                         data-quiet=""
                         data-edit=""
                         onClick={() => {
-                          setDraft(front.kind === "file" ? "" : (front.input ?? ""));
+                          setDraft(front.kind === 'file' ? '' : (front.input ?? ''));
                           setEditing(true);
                         }}
                       >
                         <Pen />
-                        {front.kind === "file" ? "Ask for changes" : "Edit"}
+                        {front.kind === 'file' ? 'Ask for changes' : 'Edit'}
                       </button>
                       <span className="ui-gate__spacer" />
-                      <button type="button" className="ui-gate__btn" onClick={() => decide(front, "rejected")}>
+                      <button
+                        type="button"
+                        className="ui-gate__btn"
+                        onClick={() => decide(front, 'rejected')}
+                      >
                         Reject
                       </button>
-                      <button type="button" className="ui-gate__btn" data-primary="" data-approve="" onClick={() => decide(front, "approved")}>
+                      <button
+                        type="button"
+                        className="ui-gate__btn"
+                        data-primary=""
+                        data-approve=""
+                        onClick={() => decide(front, 'approved')}
+                      >
                         Approve
                       </button>
                     </>
@@ -547,14 +723,20 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                   {stopped ? <Cross /> : <Check />}
                 </span>
                 <p className="ui-gate__empty-title">
-                  {stopped ? "The run stopped" : live ? "Nothing waits for you" : gates.length ? "Every gate is through" : "No approvals in this run"}
+                  {stopped
+                    ? 'The run stopped'
+                    : live
+                      ? 'Nothing waits for you'
+                      : gates.length
+                        ? 'Every gate is through'
+                        : 'No approvals in this run'}
                 </p>
                 <p className="ui-gate__empty-sub">
                   {stopped
                     ? `“${stopped.action}” was rejected – nothing after it runs`
                     : live
-                      ? "New requests show up here as the agents ask"
-                      : "The run needed you for nothing else"}
+                      ? 'New requests show up here as the agents ask'
+                      : 'The run needed you for nothing else'}
                 </p>
               </div>
             )}
@@ -564,22 +746,37 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
         {/* Under the card: what it holds up, and – with more than one waiting – the way through them; always there, so
             nothing below moves when one comes or goes */}
         <div className="ui-gate__after">
-          <div className="ui-gate__pager" data-off={open.length > 1 ? undefined : ""} inert={open.length > 1 ? undefined : true}>
-            <button type="button" className="ui-gate__page" aria-label="Previous request" onClick={() => go(-1)}>
+          <div
+            className="ui-gate__pager"
+            data-off={open.length > 1 ? undefined : ''}
+            inert={open.length > 1 ? undefined : true}
+          >
+            <button
+              type="button"
+              className="ui-gate__page"
+              aria-label="Previous request"
+              onClick={() => go(-1)}
+            >
               <Chevron dir="left" />
             </button>
             <span className="ui-gate__page-n" aria-hidden="true">
               {index + 1} of {open.length}
             </span>
-            <button type="button" className="ui-gate__page" aria-label="Next request" onClick={() => go(1)}>
+            <button
+              type="button"
+              className="ui-gate__page"
+              aria-label="Next request"
+              onClick={() => go(1)}
+            >
               <Chevron dir="right" />
             </button>
           </div>
           {front?.holds?.length ? (
-            <p className="ui-gate__holds" key={front.id} title={front.holds.join(", ")}>
+            <p className="ui-gate__holds" key={front.id} title={front.holds.join(', ')}>
               <Lock />
               <span>
-                Holds {plural(front.holds.length, "step")}: <span className="ui-gate__held">{front.holds.join(", ")}</span>
+                Holds {plural(front.holds.length, 'step')}:{' '}
+                <span className="ui-gate__held">{front.holds.join(', ')}</span>
               </span>
             </p>
           ) : null}
@@ -593,10 +790,21 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
               {done.map((g) => {
                 const isOpen = openRow === g.id;
                 return (
-                  <li key={g.id} className="ui-gate__row" data-status={g.status} data-fresh={decided[g.id] ? "" : undefined} data-open={isOpen ? "" : undefined}>
-                    <button type="button" className="ui-gate__row-head" aria-expanded={isOpen} onClick={() => setOpenRow(isOpen ? null : g.id)}>
+                  <li
+                    key={g.id}
+                    className="ui-gate__row"
+                    data-status={g.status}
+                    data-fresh={decided[g.id] ? '' : undefined}
+                    data-open={isOpen ? '' : undefined}
+                  >
+                    <button
+                      type="button"
+                      className="ui-gate__row-head"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenRow(isOpen ? null : g.id)}
+                    >
                       <span className="ui-gate__row-mark" data-status={g.status} aria-hidden="true">
-                        {g.status === "rejected" ? <Cross /> : <Check />}
+                        {g.status === 'rejected' ? <Cross /> : <Check />}
                       </span>
                       <span className="ui-gate__row-action" dir="auto" title={g.action}>
                         {g.action}
@@ -606,14 +814,22 @@ export function ApprovalGates({ gates: given, task, live = false, onDecide, titl
                       </span>
                       <span className="ui-gate__row-outcome" data-status={g.status}>
                         {/* Where the run stopped: a light red tag – the row itself stays as clean as the others */}
-                        {g.status === "rejected" ? <span className="ui-gate__row-tag">Stopped the run</span> : DONE[g.status as GateDecision]}
+                        {g.status === 'rejected' ? (
+                          <span className="ui-gate__row-tag">Stopped the run</span>
+                        ) : (
+                          DONE[g.status as GateDecision]
+                        )}
                         {g.at && <span className="ui-gate__row-at"> · {g.at}</span>}
                       </span>
-                      <span className="ui-gate__row-chev" data-open={isOpen ? "" : undefined}>
+                      <span className="ui-gate__row-chev" data-open={isOpen ? '' : undefined}>
                         <Chevron />
                       </span>
                     </button>
-                    <div className="ui-gate__fold" data-open={isOpen ? "" : undefined} inert={isOpen ? undefined : true}>
+                    <div
+                      className="ui-gate__fold"
+                      data-open={isOpen ? '' : undefined}
+                      inert={isOpen ? undefined : true}
+                    >
                       <div className="ui-gate__fold-in ui-gate__row-body">
                         <p className="ui-gate__card-why" dir="auto">
                           {g.reason}

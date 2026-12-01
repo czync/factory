@@ -1,6 +1,13 @@
-"use client";
+'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 
 /*
  * Blur Crossfade – swaps content with a soft blur while the box glides to the new size,
@@ -18,24 +25,25 @@ export type BlurCrossfadeProps = {
   /** Blur in px at the start and end of the fade */
   blur?: number;
   /** Which sides glide to the new size; "both" sizes the box to its content */
-  morph?: "height" | "both" | "none";
+  morph?: 'height' | 'both' | 'none';
   /** Root element – use span inside buttons and other inline content */
-  as?: "div" | "span";
+  as?: 'div' | 'span';
   className?: string;
   style?: CSSProperties;
 };
 
 type Exit = { id: string | number; node: ReactNode; n: number; w: number; h: number };
 
-const reduced = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const reduced = () =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function BlurCrossfade({
   id,
   children,
   duration = 420,
   blur = 10,
-  morph = "height",
-  as: Tag = "div",
+  morph = 'height',
+  as: Tag = 'div',
   className,
   style,
 }: BlurCrossfadeProps) {
@@ -62,8 +70,8 @@ export function BlurCrossfade({
 
     const to = { w: layer.offsetWidth, h: layer.offsetHeight };
     if (reduced() || duration <= 0) {
-      root.style.height = root.style.width = root.style.transition = "";
-      root.removeAttribute("data-busy");
+      root.style.height = root.style.width = root.style.transition = '';
+      root.removeAttribute('data-busy');
       busy.current = false;
       size.current = to;
       timer.current = window.setTimeout(() => setExit(null), 0);
@@ -73,25 +81,31 @@ export function BlurCrossfade({
     // Mid-swap the box is already animating – start from where it is right now
     const r = root.getBoundingClientRect();
     const from = busy.current ? { w: r.width, h: r.height } : size.current;
-    setExit({ id: lastId.current, node: leaving, n: ++counter.current, w: size.current.w, h: size.current.h });
+    setExit({
+      id: lastId.current,
+      node: leaving,
+      n: ++counter.current,
+      w: size.current.w,
+      h: size.current.h,
+    });
     size.current = to;
     busy.current = true;
-    root.setAttribute("data-busy", "");
+    root.setAttribute('data-busy', '');
 
-    if (morph !== "none") {
-      root.style.transition = "none";
+    if (morph !== 'none') {
+      root.style.transition = 'none';
       root.style.height = `${from.h}px`;
-      if (morph === "both") root.style.width = `${from.w}px`;
+      if (morph === 'both') root.style.width = `${from.w}px`;
       void root.offsetHeight;
       const t = `${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-      root.style.transition = morph === "both" ? `height ${t}, width ${t}` : `height ${t}`;
+      root.style.transition = morph === 'both' ? `height ${t}, width ${t}` : `height ${t}`;
       root.style.height = `${to.h}px`;
-      if (morph === "both") root.style.width = `${to.w}px`;
+      if (morph === 'both') root.style.width = `${to.w}px`;
     }
 
     timer.current = window.setTimeout(() => {
-      root.style.height = root.style.width = root.style.transition = "";
-      root.removeAttribute("data-busy");
+      root.style.height = root.style.width = root.style.transition = '';
+      root.removeAttribute('data-busy');
       busy.current = false;
       setExit(null);
     }, duration + 30);
@@ -104,7 +118,7 @@ export function BlurCrossfade({
   // Keep the resting size current when the content changes on its own
   useEffect(() => {
     const layer = curRef.current;
-    if (!layer || typeof ResizeObserver === "undefined") return;
+    if (!layer || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       if (!busy.current) size.current = { w: layer.offsetWidth, h: layer.offsetHeight };
     });
@@ -116,8 +130,8 @@ export function BlurCrossfade({
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const vars = {
-    "--ui-bx-duration": `${duration}ms`,
-    "--ui-bx-blur": `${blur}px`,
+    '--ui-bx-duration': `${duration}ms`,
+    '--ui-bx-blur': `${blur}px`,
     ...style,
   } as CSSProperties;
 
@@ -129,13 +143,13 @@ export function BlurCrossfade({
       </style>
       <Tag
         ref={rootRef as never}
-        className={["ui-bx", `ui-bx--${morph}`, className].filter(Boolean).join(" ")}
+        className={['ui-bx', `ui-bx--${morph}`, className].filter(Boolean).join(' ')}
         style={vars}
       >
         <Layer
           key={`c-${id}`}
           ref={curRef as never}
-          className={`ui-bx__layer${exit ? " ui-bx__layer--in" : ""}`}
+          className={`ui-bx__layer${exit ? ' ui-bx__layer--in' : ''}`}
         >
           {children}
         </Layer>

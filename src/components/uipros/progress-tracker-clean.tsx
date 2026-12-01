@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /*
  * Progress Tracker – a checklist with a progress bar, in a single self-contained file.
@@ -29,7 +29,7 @@ export type ProgressTrackerProps = {
 };
 
 export function ProgressTracker({
-  title = "Getting started",
+  title = 'Getting started',
   steps: initial,
   autoPlay = false,
   interval = 2200,
@@ -41,11 +41,12 @@ export function ProgressTracker({
 
   // Steps added later bring their own done state; steps that go away no longer count
   const seen = useRef(new Set(initial.map((s) => s.id)));
-  const ids = initial.map((s) => s.id).join("|");
+  const ids = initial.map((s) => s.id).join('|');
   useEffect(() => {
     const fresh = initial.filter((s) => !seen.current.has(s.id));
     fresh.forEach((s) => seen.current.add(s.id));
-    if (fresh.some((s) => s.done)) setDone((prev) => new Set([...prev, ...fresh.filter((s) => s.done).map((s) => s.id)]));
+    if (fresh.some((s) => s.done))
+      setDone((prev) => new Set([...prev, ...fresh.filter((s) => s.done).map((s) => s.id)]));
   }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = initial.length;
@@ -76,7 +77,7 @@ export function ProgressTracker({
 
   return (
     <div
-      className={["ui-progressc", className].filter(Boolean).join(" ")}
+      className={['ui-progressc', className].filter(Boolean).join(' ')}
       data-complete={count === total || undefined}
       onPointerDown={() => setPlaying(false)}
       onKeyDown={() => setPlaying(false)}
@@ -132,7 +133,7 @@ export function ProgressTracker({
                 </span>
                 <span className="ui-progressc__label" title={step.label || undefined}>
                   {/* An empty label keeps the row's height */}
-                  <span dir="auto">{step.label || "\u00a0"}</span>
+                  <span dir="auto">{step.label || '\u00a0'}</span>
                 </span>
                 {step.icon && (
                   <span className="ui-progressc__icon" aria-hidden="true">
@@ -149,7 +150,7 @@ export function ProgressTracker({
 }
 
 // 1284 → "1,284"
-const num = new Intl.NumberFormat("en");
+const num = new Intl.NumberFormat('en');
 
 /* ---------- Styles ---------- */
 
@@ -181,7 +182,7 @@ const css = /* css */ `
   background: var(--ui-pgc-card);
   border-radius: 10px;
   box-shadow: var(--ui-pgc-shadow);
-  font-family: "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;

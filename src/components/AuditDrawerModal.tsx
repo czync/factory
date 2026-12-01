@@ -1,16 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Cpu, Lock, ShieldCheck, UserCheck, Workflow } from 'lucide-react';
+import { Cpu, Lock, Pulse, ShieldCheck, User } from '@phosphor-icons/react';
 import { useFactory, type AuditChainVerification } from '@/data/store';
 import type { AuditEvent } from '@/data/types';
 import { shortHash } from '@/lib/crypto';
 import { NativeDialog } from './NativeDialog';
-import {
-  Badge,
-  Button,
-  EmptyState,
-  HairlineTabs,
-  StatusDot,
-} from './ui/Primitives';
+import { AppIcon } from './ui/Icon';
+import { Badge, Button, EmptyState, HairlineTabs, StatusDot } from './ui/Primitives';
 import { AgentLedger, type LedgerEntry } from './uipros/agent-ledger-clean';
 import { BlurCrossfade } from './uipros/blur-crossfade';
 import { ShimmerText } from './uipros/shimmer-loader';
@@ -45,9 +40,7 @@ export function AuditDrawerModal({ open, onClose }: AuditDrawerModalProps) {
     auditLog.forEach((evt, index) => {
       const parsed = parseLedgerTimestamp(evt.timestamp, prevAt + 60_000);
       const at =
-        parsed > prevAt
-          ? parsed
-          : Math.max(prevAt + 1_000, LEDGER_NOW - 30_000 + index * 1_000);
+        parsed > prevAt ? parsed : Math.max(prevAt + 1_000, LEDGER_NOW - 30_000 + index * 1_000);
       map.set(evt.id, at);
       prevAt = at;
       if (at > maxAt) {
@@ -60,9 +53,7 @@ export function AuditDrawerModal({ open, onClose }: AuditDrawerModalProps) {
 
   const filtered = useMemo(
     () =>
-      [...auditLog]
-        .reverse()
-        .filter((evt) => (filter === 'ALL' ? true : evt.category === filter)),
+      [...auditLog].reverse().filter((evt) => (filter === 'ALL' ? true : evt.category === filter)),
     [auditLog, filter],
   );
 
@@ -70,18 +61,14 @@ export function AuditDrawerModal({ open, onClose }: AuditDrawerModalProps) {
     () =>
       filtered.map((evt) => {
         const ExecIcon =
-          evt.executorType === 'HUMAN'
-            ? UserCheck
-            : evt.executorType === 'AGENT'
-              ? Cpu
-              : Workflow;
+          evt.executorType === 'HUMAN' ? User : evt.executorType === 'AGENT' ? Cpu : Pulse;
 
         return {
           id: evt.id,
           action: evt.summary,
           target: evt.unitId ?? evt.category,
           system: evt.sourceType,
-          icon: <ExecIcon aria-hidden="true" />,
+          icon: <AppIcon icon={ExecIcon} weight="duotone" />,
           at: atById.get(evt.id) ?? LEDGER_NOW,
           change: [shortHash(evt.prevEventHash, 12), shortHash(evt.currentEventHash, 12)],
           reversible: false,
@@ -115,152 +102,142 @@ export function AuditDrawerModal({ open, onClose }: AuditDrawerModalProps) {
     <NativeDialog
       open={open}
       onClose={onClose}
-      title="只追加防篡改审计账本 (Append-Only SHA-256 Ledger)"
-      subtitle="事实 (FACT)、决定 (DECISION) 与执行 (EXECUTION) 三者物理分离；每日增量归档 AWS S3 Object Lock (Compliance)。"
+      title="SHA-256 Audit Ledger"
       headerExtra={
-        <Button variant="primary" size="sm" onClick={() => void handleVerify()} disabled={verifying}>
-          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          {verifying ? '重算校验中…' : '重算整链 SHA-256'}
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => void handleVerify()}
+          disabled={verifying}
+        >
+          <AppIcon icon={ShieldCheck} weight="duotone" />
+          <span>{verifying ? 'Verifying…' : 'Verify Chain'}</span>
         </Button>
       }
     >
       <div className="space-y-4">
-        {/* Verification Status Bar */}
-        <BlurCrossfade id={verificationBannerId} duration={160} blur={3} morph="none">
-          <div
-            className="mcp-well flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
-            style={{
-              borderColor: verifying
-                ? 'var(--accent-line)'
-                : verification
-                  ? verification.valid
-                    ? 'var(--signal-ok-line)'
-                    : 'var(--signal-danger-line)'
-                  : 'var(--line)',
-            }}
-          >
+        <BlurCrossfade id={verificationBannerId} duration={160} blur={2} morph="none">
+          <div className="mcp-well flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
             {verifying ? (
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <span
-                  className="h-1.5 w-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                  aria-hidden="true"
-                />
-                <ShimmerText duration={1.4} className="text-[12.5px] font-medium">
-                  正在调用 Web Crypto 重算 {auditLog.length} 条 SHA-256 哈希链…
-                </ShimmerText>
-              </span>
+              <ShimmerText duration={1.4} className="text-[12px] font-medium">
+                Verifying {auditLog.length} SHA-256 chain entries…
+              </ShimmerText>
             ) : verification ? (
               verification.valid ? (
                 <StatusDot
                   tone="ok"
-                  label="哈希链完整性校验通过"
-                  sublabel={`逐条重算 ${verification.checkedCount} 条 · ${verification.verifiedAt}`}
+                  label="Hash chain verified"
+                  sublabel={`${verification.checkedCount} records · ${verification.verifiedAt}`}
                   mono
                 />
               ) : (
                 <StatusDot
                   tone="danger"
-                  label={`检测到链断裂：${verification.brokenEventId ?? 'UNKNOWN'}`}
+                  label={`Chain break: ${verification.brokenEventId ?? 'UNKNOWN'}`}
                   sublabel={verification.verifiedAt}
                   mono
                 />
               )
             ) : (
-              <StatusDot
-                tone="accent"
-                label={`当前账本共 ${auditLog.length} 条不可变记录`}
-                sublabel="点击右上角调用浏览器 Web Crypto 实时验签"
-              />
+              <StatusDot tone="accent" label={`${auditLog.length} immutable records`} />
             )}
 
             <span
-              className="inline-flex items-center gap-1 font-mono-tabular text-[11.5px]"
-              style={{ color: 'var(--ink-faint)' }}
+              className="inline-flex items-center gap-1.5 text-[11.5px] font-medium"
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <Lock className="h-3 w-3" aria-hidden="true" />
-              SHA-256 CHAIN · OBJECT LOCK
+              <AppIcon icon={Lock} weight="duotone" />
+              S3 Object Lock
             </span>
           </div>
         </BlurCrossfade>
 
-        {/* Category Filter Tabs */}
         <HairlineTabs<CategoryFilter>
-          ariaLabel="按审计类别筛选"
+          ariaLabel="Filter audit events by category"
           size="sm"
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'ALL', label: '全部记录', count: auditLog.length },
+            { value: 'ALL', label: 'All', count: auditLog.length },
             {
               value: 'DECISION',
-              label: '人类决定',
+              label: 'Decisions',
               count: auditLog.filter((e) => e.category === 'DECISION').length,
               dotTone: 'warn',
             },
             {
               value: 'FACT',
-              label: '系统事实',
+              label: 'Facts',
               count: auditLog.filter((e) => e.category === 'FACT').length,
               dotTone: 'accent',
             },
             {
               value: 'EXECUTION',
-              label: '执行记录',
+              label: 'Executions',
               count: auditLog.filter((e) => e.category === 'EXECUTION').length,
               dotTone: 'ok',
             },
           ]}
         />
 
-        {/* Event Stream */}
         {filtered.length === 0 ? (
-          <EmptyState
-            title="当前类别暂无审计事件"
-            description="切换其他审计分类查看完整哈希链记录。"
-          />
+          <EmptyState title="No audit events" />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <AgentLedger
-              title="SHA-256 不可变账本流"
-              agent="AWS S3 Object Lock · 只追加不可撤回"
+              title="Append-Only Ledger"
+              agent="AWS S3 Object Lock"
               now={clockNow}
               entries={ledgerEntries}
             />
 
             {agentEvents.length > 0 && (
-              <section
-                aria-label="Agent 执行器与 OBO 委托溯源"
-                className="mcp-well px-3.5 py-2.5 space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-medium" style={{ color: 'var(--ink)' }}>
-                    Agent 执行器与 OBO 委托溯源
-                  </span>
-                  <Badge tone="neutral" mono>
-                    {agentEvents.length} 条 Agent 记录
-                  </Badge>
-                </div>
-                <div className="space-y-1.5">
-                  {agentEvents.map((evt) => (
+              <section aria-label="Agent delegation trace" className="space-y-2">
+                <h3
+                  className="text-[12.5px] font-semibold tracking-[-0.015em]"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Agent Delegation Trace
+                </h3>
+                <div
+                  className="rounded-[7px] overflow-hidden"
+                  style={{
+                    border: '1px solid var(--border-hairline)',
+                    background: 'var(--bg-surface)',
+                  }}
+                >
+                  {agentEvents.map((evt, idx) => (
                     <div
                       key={evt.id}
-                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1.5 text-[11px] font-mono-tabular first:pt-0 first:border-t-0"
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-[11.5px]"
                       style={{
-                        borderTop: '1px solid var(--line-subtle)',
-                        color: 'var(--ink-muted)',
+                        borderBottom:
+                          idx === agentEvents.length - 1
+                            ? 'none'
+                            : '1px solid var(--border-hairline)',
+                        color: 'var(--text-secondary)',
                       }}
                     >
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
-                        <span className="font-semibold" style={{ color: 'var(--ink)' }}>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="font-mono-tabular font-semibold shrink-0"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
                           {evt.id}
                         </span>
                         {evt.unitId && <Badge mono>{evt.unitId}</Badge>}
-                        <span>Tool: {evt.agentMetadata?.tool}</span>
-                        <span>Model: {evt.agentMetadata?.model}</span>
-                        <span>on_behalf_of: {evt.agentMetadata?.onBehalfOf}</span>
+                        <span className="truncate">{evt.agentMetadata?.tool}</span>
+                        <span
+                          className="hidden sm:inline font-mono-tabular text-[11px] shrink-0"
+                          style={{ color: 'var(--text-tertiary)' }}
+                        >
+                          {evt.agentMetadata?.onBehalfOf}
+                        </span>
                       </div>
-                      <time className="shrink-0" style={{ color: 'var(--ink-faint)' }}>
+                      <time
+                        className="font-mono-tabular text-[11px] shrink-0"
+                        style={{ color: 'var(--text-tertiary)' }}
+                      >
                         {evt.timestamp}
                       </time>
                     </div>

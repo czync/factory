@@ -1,6 +1,7 @@
 import React from 'react';
 import { Dialog } from '@base-ui/react/dialog';
-import { X } from 'lucide-react';
+import { X } from '@phosphor-icons/react';
+import { AppIcon } from './ui/Icon';
 import { Button } from './ui/Primitives';
 
 export interface NativeDialogProps {
@@ -14,20 +15,17 @@ export interface NativeDialogProps {
 }
 
 /**
- * Centered modal dialog powered by @base-ui/react/dialog:
- * - Provides accessible portal, focus containment, Esc & backdrop dismiss,
- *   and calm [data-starting-style]/[data-ending-style] motion.
+ * Centered modal dialog powered by @base-ui/react/dialog (28px radius, generous 4px-grid padding).
  */
 export function NativeDialog({
   open,
   onClose,
   title,
-  subtitle,
   headerExtra,
   size = 'lg',
   children,
 }: NativeDialogProps) {
-  const dialogWidth = size === 'md' ? '600px' : '860px';
+  const dialogWidth = size === 'md' ? '640px' : '880px';
 
   return (
     <Dialog.Root
@@ -45,31 +43,21 @@ export function NativeDialog({
           style={{ ['--dialog-width' as string]: dialogWidth }}
         >
           <div
-            className="flex items-start justify-between gap-4 px-5 py-3.5 shrink-0"
-            style={{ borderBottom: '1px solid var(--line)' }}
+            className="flex items-center justify-between gap-3 px-5 py-3.5 shrink-0"
+            style={{ borderBottom: '1px solid var(--border-hairline)' }}
           >
-            <div className="min-w-0">
-              <Dialog.Title
-                className="text-[14.5px] font-semibold tracking-[-0.015em] text-balance"
-                style={{ color: 'var(--ink)' }}
-              >
-                {title}
-              </Dialog.Title>
-              {subtitle && (
-                <Dialog.Description
-                  className="mt-0.5 text-[12px] text-pretty"
-                  style={{ color: 'var(--ink-muted)' }}
-                >
-                  {subtitle}
-                </Dialog.Description>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <Dialog.Title
+              className="truncate text-[14px] font-semibold tracking-[-0.02em]"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {title}
+            </Dialog.Title>
+            <div className="flex items-center gap-2 shrink-0">
               {headerExtra}
               <Dialog.Close
                 render={
-                  <Button variant="ghost" size="sm" iconOnly aria-label="关闭对话框">
-                    <X className="h-4 w-4" aria-hidden="true" />
+                  <Button variant="ghost" size="sm" iconOnly aria-label="Close dialog">
+                    <AppIcon icon={X} />
                   </Button>
                 }
               />

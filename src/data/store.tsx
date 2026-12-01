@@ -1,3 +1,4 @@
+import { PORTAL_SELECTORS } from '../lib/zeroCdpBookmarklets';
 import React, {
   createContext,
   useCallback,
@@ -9,6 +10,14 @@ import React, {
 } from 'react';
 import { sha256Hex } from '@/lib/crypto';
 import { syncColorSchemeMeta } from '@/lib/motion';
+import {
+  INITIAL_BATCH_RECIPES,
+  INITIAL_ONBOARDING_APPS,
+  type BatchRecipe,
+  type BatchRecipeId,
+  type OnboardingApp,
+  type OnboardingLogEntry,
+} from './executionData';
 import {
   INITIAL_AGENTCORE_GATEWAY_TOOLS,
   INITIAL_AGENT_KIT_RELEASES,
@@ -54,6 +63,8 @@ interface ControlPlaneState {
   smeGroups: SmeRuleGroup[];
   decisionQueue: DecisionQueueItem[];
   auditLog: AuditEvent[];
+  onboardingApps: OnboardingApp[];
+  batchRecipes: BatchRecipe[];
 }
 
 export interface AuditChainVerification {
@@ -82,8 +93,30 @@ export interface FactoryContextValue extends ControlPlaneState {
   cmdPaletteOpen: boolean;
   setCmdPaletteOpen: (open: boolean) => void;
   toasts: ToastNotice[];
+  pushToast: (tone: ToastNotice['tone'], title: string, detail?: string) => void;
   dismissToast: (id: string) => void;
+  setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
+
+  // Onboarding & Batch PRs shared workspace state
+  selectedOnboardingAppId: string;
+  setSelectedOnboardingAppId: React.Dispatch<React.SetStateAction<string>>;
+  onboardingReceiptSeq: number;
+  setOnboardingReceiptSeq: React.Dispatch<React.SetStateAction<number>>;
+  setOnboardingApps: React.Dispatch<React.SetStateAction<OnboardingApp[]>>;
+  setBatchRecipes: React.Dispatch<React.SetStateAction<BatchRecipe[]>>;
+  activeBatchRecipeId: BatchRecipeId;
+  setActiveBatchRecipeId: React.Dispatch<React.SetStateAction<BatchRecipeId>>;
+  checkedBatchReposByRecipe: Record<BatchRecipeId, string[]>;
+  setCheckedBatchReposByRecipe: React.Dispatch<
+    React.SetStateAction<Record<BatchRecipeId, string[]>>
+  >;
+  previewBatchAppByRecipe: Partial<Record<BatchRecipeId, string>>;
+  setPreviewBatchAppByRecipe: React.Dispatch<
+    React.SetStateAction<Partial<Record<BatchRecipeId, string>>>
+  >;
+  nextBatchPrNumber: number;
+  setNextBatchPrNumber: React.Dispatch<React.SetStateAction<number>>;
 
   // Lightweight real actions
   confirmDependencyFact: (depId: string, note?: string) => Promise<void>;
@@ -106,8 +139,19 @@ export interface FactoryContextValue extends ControlPlaneState {
   resetDemoData: () => void;
 }
 
-const STORAGE_KEY = 'migration-control-plane-v3';
+const STORAGE_KEY = 'migration-control-plane-v4';
+const THEME_STORAGE_KEY = 'factory-theme';
 const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
+
+export function buildInitialCheckedBatchMap(
+  recipes: readonly BatchRecipe[],
+): Record<BatchRecipeId, string[]> {
+  const map = {} as Record<BatchRecipeId, string[]>;
+  for (const recipe of recipes) {
+    map[recipe.id] = recipe.repos.filter((r) => r.status === 'ready').map((r) => r.appId);
+  }
+  return map;
+}
 
 function nowStamp(): string {
   const d = new Date();
@@ -125,7 +169,8 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
       executorType: 'DETERMINISTIC_SCRIPT',
       sourceType: 'RUNTIME',
       unitId: 'APP-019',
-      summary: 'Sybase MDA 运行时审计日志交叉核验：捕获未登记表读取 SYB_CORE_POSITIONS (T_runtime \\ T_code)',
+      summary:
+        'Sybase MDA runtime audit cross-check captured unregistered read on SYB_CORE_POSITIONS (T_runtime \\ T_code)',
       payloadJson: JSON.stringify({
         table: 'SYB_CORE_POSITIONS',
         dbAccount: 'svc_tradeconf_mq',
@@ -140,7 +185,7 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
       executorType: 'DETERMINISTIC_SCRIPT',
       sourceType: 'EXTERNAL_WEBHOOK',
       unitId: 'APP-W0-01',
-      summary: 'WP-00 基线采样脚本封存 148,200 行脱敏黄金样本至 S3 Object Lock',
+      summary: 'WP-00 baseline sampler sealed 148,200 sanitized golden rows to S3 Object Lock',
       payloadJson: JSON.stringify({
         s3Uri: 's3://factory-baselines/app-w0-01/bl-20270311.tar.zst',
         sha256: '8f4c1a90d7e32b5f61c9e8b204a5d7c1e3f980a1b4d2c7e65f1903a8b2d4c17e',
@@ -153,13 +198,14 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
       initiatorUser: 'm.zhou@custody.internal',
       executorType: 'AGENT',
       agentMetadata: {
-        tool: 'agent-kit v1.4.0 · Copilot Squad',
+        tool: '@factory/agent-kit v2.4.1 · Copilot Squad',
         model: 'claude-sonnet-4.5 (GitHub Copilot)',
         onBehalfOf: 'm.zhou@custody.internal',
       },
       sourceType: 'AI_DRAFT',
       unitId: 'APP-024',
-      summary: '本机 agent-kit verify 检出 PR #407 违反 SQLFLUFF-SYB-001 并存在 37 行 WP-00 利息差异',
+      summary:
+        'Local agent-kit verify flagged PR #407 for SQLFLUFF-SYB-001 violation and 37 WP-00 interest diff rows',
       payloadJson: JSON.stringify({
         pr: 'PR #407',
         rule: 'SQLFLUFF-SYB-001',
@@ -180,7 +226,8 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
       },
       sourceType: 'CODE',
       unitId: 'APP-MOD-02',
-      summary: 'Blitzy 出口 PR #538 通过 AgentCore 预审与 WP-00 双跑，MicroVM 已增量刷新中央知识仓 26 条 Claims',
+      summary:
+        'Blitzy exit PR #538 passed AgentCore pre-review & WP-00 dual-run; MicroVM synced 26 Claims to central knowledge repo',
       payloadJson: JSON.stringify({
         pr: 'PR #538',
         runtime: 'AgentCore Runtime (MicroVM)',
@@ -198,7 +245,8 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
       executorType: 'HUMAN',
       sourceType: 'HUMAN_CONFIRMED',
       unitId: 'APP-MOD-01A',
-      summary: '人类 SME 签字确认核心业务规则 NAV-R04（波动超 3% 自动挂起），锁定为 Blitzy 入口权威规格',
+      summary:
+        'Human SME signed off core rule NAV-R04 (>3% variance auto-hold), locked as authoritative Blitzy input spec',
       payloadJson: JSON.stringify({
         ruleCode: 'NAV-R04',
         sourceRef: 'cobol/nav_tolerance.cbl#L51-L78',
@@ -220,7 +268,24 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
   return chained;
 }
 
-function makeDefaultState(theme: ThemeMode = 'light'): ControlPlaneState {
+function readStoredFactoryTheme(): ThemeMode {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark') return saved;
+      const rawState = window.localStorage.getItem(STORAGE_KEY);
+      if (rawState) {
+        const parsed = JSON.parse(rawState) as Partial<ControlPlaneState>;
+        if (parsed.theme === 'light' || parsed.theme === 'dark') return parsed.theme;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  return 'dark';
+}
+
+function makeDefaultState(theme: ThemeMode = 'dark'): ControlPlaneState {
   return {
     theme,
     waves: INITIAL_WAVES,
@@ -234,6 +299,8 @@ function makeDefaultState(theme: ThemeMode = 'light'): ControlPlaneState {
     smeGroups: INITIAL_SME_GROUPS,
     decisionQueue: INITIAL_DECISION_QUEUE,
     auditLog: [],
+    onboardingApps: INITIAL_ONBOARDING_APPS,
+    batchRecipes: INITIAL_BATCH_RECIPES,
   };
 }
 
@@ -269,7 +336,75 @@ function hydrateReviewBots(bots: ReviewBotSpec[]): ReviewBotSpec[] {
   });
 }
 
+function sanitizeStoredOnboardingLog(entry: OnboardingLogEntry): OnboardingLogEntry {
+  let message = entry.message;
+  if (/^factory onboard /.test(message) && !message.includes('--dry-run')) {
+    message = `${message} --dry-run`;
+  }
+  message = message.replace(/human submit confirmed/gi, 'browser submit not performed');
+  message = message.replace(
+    /Captured receipt (.+?) and synced to factory-server/gi,
+    'Dry-run receipt $1 recorded locally · no upstream receipt confirmed',
+  );
+  message = message.replace(
+    /All \d+ onboarding receipts synced to factory-server\. Ready for WP-00 baseline\./gi,
+    'Dry-run preview completed locally; no upstream submissions persisted. Live verification remains required before WP-00 baseline.',
+  );
+  message = message.replace(
+    /All onboarding steps complete for (.+?)\. Ready for WP-00 baseline\./gi,
+    'All onboarding steps simulated for $1. Live browser/API submission remains required before WP-00 baseline.',
+  );
+  message = message.replace(
+    /returned resource ([^ ]+) \(201 Created\)/gi,
+    'external API call not performed; local receipt $1',
+  );
+  message = message.replace(/14 derived (parameters|fields)/gi, '4 derived $1');
+
+  for (const spec of Object.values(PORTAL_SELECTORS)) {
+    const pattern = new RegExp(
+      `Filled \\d+ fields on ${spec.shortName} via local Chrome CDP`,
+      'gi',
+    );
+    message = message.replace(
+      pattern,
+      `Dry-run prepared ${spec.fields.length} fields on ${spec.shortName} via local recipe`,
+    );
+  }
+
+  if (message === entry.message) return entry;
+  return {
+    ...entry,
+    level: 'info',
+    message,
+  };
+}
+
+function hydrateOnboardingApps(apps: OnboardingApp[]): OnboardingApp[] {
+  const seedById = new Map(INITIAL_ONBOARDING_APPS.map((app) => [app.id, app]));
+  return apps.map((app) => {
+    const seedApp = seedById.get(app.id);
+    return {
+      ...app,
+      steps: (Array.isArray(app.steps) ? app.steps : (seedApp?.steps ?? [])).map((step) => {
+        const seedStep = seedApp?.steps.find((candidate) => candidate.id === step.id);
+        return seedStep
+          ? {
+              ...step,
+              fieldCount: seedStep.fieldCount,
+              subtitle: seedStep.subtitle,
+            }
+          : step;
+      }),
+      initialLogs: (Array.isArray(app.initialLogs)
+        ? app.initialLogs
+        : (seedApp?.initialLogs ?? [])
+      ).map(sanitizeStoredOnboardingLog),
+    };
+  });
+}
+
 function loadInitialState(): ControlPlaneState {
+  const factoryTheme = readStoredFactoryTheme();
   if (typeof window !== 'undefined') {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -286,7 +421,7 @@ function loadInitialState(): ControlPlaneState {
           Array.isArray(parsed.reviewBots)
         ) {
           return {
-            theme: parsed.theme,
+            theme: factoryTheme,
             waves: Array.isArray(parsed.waves) ? parsed.waves : INITIAL_WAVES,
             units: hydrateUnitsWithAgentCore(parsed.units),
             sharedTables: Array.isArray(parsed.sharedTables)
@@ -304,6 +439,14 @@ function loadInitialState(): ControlPlaneState {
             smeGroups: Array.isArray(parsed.smeGroups) ? parsed.smeGroups : INITIAL_SME_GROUPS,
             decisionQueue: parsed.decisionQueue,
             auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
+            onboardingApps:
+              Array.isArray(parsed.onboardingApps) && parsed.onboardingApps.length > 0
+                ? hydrateOnboardingApps(parsed.onboardingApps)
+                : INITIAL_ONBOARDING_APPS,
+            batchRecipes:
+              Array.isArray(parsed.batchRecipes) && parsed.batchRecipes.length > 0
+                ? parsed.batchRecipes
+                : INITIAL_BATCH_RECIPES,
           };
         }
       }
@@ -311,7 +454,7 @@ function loadInitialState(): ControlPlaneState {
       // Ignore corrupt localStorage payload
     }
   }
-  return makeDefaultState('light');
+  return makeDefaultState(factoryTheme);
 }
 
 function deriveBatchTraces(units: MigrationUnit[]): BatchTraceRecord[] {
@@ -351,6 +494,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('trace');
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
+  const [selectedOnboardingAppId, setSelectedOnboardingAppId] = useState<string>(
+    () => state.onboardingApps[0]?.id ?? 'APP-012',
+  );
+  const [onboardingReceiptSeq, setOnboardingReceiptSeq] = useState<number>(1);
+  const [activeBatchRecipeId, setActiveBatchRecipeId] =
+    useState<BatchRecipeId>('harness-pipeline-yaml');
+  const [checkedBatchReposByRecipe, setCheckedBatchReposByRecipe] = useState<
+    Record<BatchRecipeId, string[]>
+  >(() => buildInitialCheckedBatchMap(state.batchRecipes));
+  const [previewBatchAppByRecipe, setPreviewBatchAppByRecipe] = useState<
+    Partial<Record<BatchRecipeId, string>>
+  >({});
+  const [nextBatchPrNumber, setNextBatchPrNumber] = useState<number>(412);
 
   const auditLogRef = useRef<AuditEvent[]>(state.auditLog);
 
@@ -358,17 +514,34 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     auditLogRef.current = state.auditLog;
   }, [state.auditLog]);
 
-  // Sync root <html data-theme> and <meta name="color-scheme"> for Light/Dark precision tokens
+  // Sync root <html data-theme>, <meta name="color-scheme">, and factory-theme key
   useEffect(() => {
     syncColorSchemeMeta(state.theme);
+    try {
+      if (window.localStorage.getItem(THEME_STORAGE_KEY) !== state.theme) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, state.theme);
+      }
+    } catch {
+      // Ignore storage write errors
+    }
   }, [state.theme]);
 
-  // Cross-tab theme synchronization (modern-web-guidance: dark-mode-toggle)
+  // Cross-tab theme synchronization (single source of truth; defaults null storage to 'dark')
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
+      if (event.key === null) {
+        setState((prev) => (prev.theme === 'dark' ? prev : { ...prev, theme: 'dark' }));
+        return;
+      }
+      if (event.key === THEME_STORAGE_KEY) {
+        const nextTheme: ThemeMode =
+          event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'dark';
+        setState((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
+        return;
+      }
       if (event.key !== STORAGE_KEY) return;
       if (event.newValue === null) {
-        setState((prev) => (prev.theme === 'light' ? prev : { ...prev, theme: 'light' }));
+        setState((prev) => (prev.theme === 'dark' ? prev : { ...prev, theme: 'dark' }));
         return;
       }
       try {
@@ -404,10 +577,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     return undefined;
   }, [state.auditLog.length]);
 
-  // Persist domain state + theme under v3 key
+  // Persist domain state + theme under v4 key only when changed
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const serialized = JSON.stringify(state);
+      if (window.localStorage.getItem(STORAGE_KEY) !== serialized) {
+        window.localStorage.setItem(STORAGE_KEY, serialized);
+      }
     } catch {
       // Ignore storage quota errors
     }
@@ -450,12 +626,36 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const setTheme = useCallback((next: ThemeMode) => {
+    setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setState((prev) => ({
       ...prev,
       theme: prev.theme === 'light' ? 'dark' : 'light',
     }));
   }, []);
+
+  const setOnboardingApps = useCallback<React.Dispatch<React.SetStateAction<OnboardingApp[]>>>(
+    (updater) => {
+      setState((prev) => {
+        const nextApps = typeof updater === 'function' ? updater(prev.onboardingApps) : updater;
+        return nextApps === prev.onboardingApps ? prev : { ...prev, onboardingApps: nextApps };
+      });
+    },
+    [],
+  );
+
+  const setBatchRecipes = useCallback<React.Dispatch<React.SetStateAction<BatchRecipe[]>>>(
+    (updater) => {
+      setState((prev) => {
+        const nextRecipes = typeof updater === 'function' ? updater(prev.batchRecipes) : updater;
+        return nextRecipes === prev.batchRecipes ? prev : { ...prev, batchRecipes: nextRecipes };
+      });
+    },
+    [],
+  );
 
   const openInspector = useCallback((unitId: string, tab: InspectorTab = 'trace') => {
     setInspectorUnitId(unitId);
@@ -468,7 +668,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
   const notifyCopied = useCallback(
     (label: string) => {
-      pushToast('info', `已复制：${label}`, '可直接粘贴到本地终端或浏览器书签栏执行');
+      pushToast('info', `Copied: ${label}`);
     },
     [pushToast],
   );
@@ -478,7 +678,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       const target = state.dependencies.find((d) => d.id === depId);
       if (!target) return;
       if (target.confirmed && !target.unregisteredImplicit) {
-        pushToast('info', `${target.targetName} 已在依赖账本确认登记`);
+        pushToast('info', `${target.targetName} already registered`);
         return;
       }
 
@@ -488,12 +688,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         executorType: 'HUMAN',
         sourceType: 'HUMAN_CONFIRMED',
         unitId: target.unitId,
-        summary: `确认运行时隐式依赖 ${target.unitId} → ${target.targetName}，已并入双源共享库依赖账本`,
+        summary: `Confirmed implicit runtime dependency ${target.unitId} → ${target.targetName} in dual-source ledger`,
         payloadJson: JSON.stringify({
           depId,
           unitId: target.unitId,
           targetName: target.targetName,
-          note: note ?? '已与 DBA 核实并纳入双源注册表',
+          note: note ?? 'Verified with DBA and registered in dual-source ledger',
         }),
       });
 
@@ -512,7 +712,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                 source: 'HUMAN_CONFIRMED',
                 targetWave:
                   promotedFromUnknown && d.targetWave === 'Wave-Unknown' ? 'W1' : d.targetWave,
-                note: note ?? d.note ?? '已由工程师确认登记为正式依赖',
+                note: note ?? d.note ?? 'Confirmed and registered by engineer',
               };
             }
             if (
@@ -539,7 +739,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               ? {
                   ...item,
                   status: 'APPROVED',
-                  decisionNote: note ?? '已在共享库依赖账本确认登记',
+                  decisionNote: note ?? 'Registered in shared DB dependency ledger',
                 }
               : item,
           ),
@@ -549,8 +749,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       pushToast(
         'success',
-        `已确认隐式依赖 · ${target.targetName}`,
-        `${target.unitId} 已登记至双源依赖账本并更新 Cutover 锁校验`,
+        `Dependency confirmed · ${target.targetName}`,
+        `${target.unitId} registered in dual-source ledger`,
       );
     },
     [appendAudit, pushToast, state.dependencies],
@@ -585,8 +785,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         sourceType: 'CODE',
         unitId,
         summary: isAgentCore
-          ? `AgentCore Runtime (${sessionId}) 已刷新中央知识仓 ${unit.knowledge.centralRepoPath} (${nextClaims} 条 Claims SHA-256 一致)`
-          : `记录本地知识同步完成：${unit.knowledge.centralRepoPath} (${nextClaims} 条 Claims SHA-256 全部一致)`,
+          ? `AgentCore Runtime (${sessionId}) refreshed ${unit.knowledge.centralRepoPath} (${nextClaims} Claims SHA-256 verified)`
+          : `Recorded local knowledge sync: ${unit.knowledge.centralRepoPath} (${nextClaims} Claims SHA-256 verified)`,
         payloadJson: JSON.stringify({
           unitId,
           mode,
@@ -615,9 +815,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                 ? `AgentCore (${sessionId}) · ${stamp}`
                 : `LOCAL_SYNC · ${stamp}`,
               syncTrigger: isAgentCore ? 'PR_READY' : 'LOCAL_SYNC',
-              dispatchRuntime: isAgentCore
-                ? 'AgentCore Runtime (Bedrock)'
-                : 'Local Copilot CLI',
+              dispatchRuntime: isAgentCore ? 'AgentCore Runtime (Bedrock)' : 'Local Copilot CLI',
               staleClaimFiles: [],
               graphifyStatus: wasMissingGraph ? 'INDEXED' : u.knowledge.graphifyStatus,
               graphNodes: wasMissingGraph ? nextNodes : u.knowledge.graphNodes,
@@ -625,11 +823,13 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
               graphEdgesInferred: wasMissingGraph ? 44 : u.knowledge.graphEdgesInferred,
               graphEdgesAmbiguous: wasMissingGraph ? 6 : u.knowledge.graphEdgesAmbiguous,
               legacyCoverageNote: wasMissingGraph
-                ? 'MicroVM 内 tree-sitter AST 出图完成（零 LLM 成本），产物已同步至中央知识仓并接入 Gateway MCP。'
+                ? 'Tree-sitter AST graph built inside MicroVM (zero LLM cost), synced to central repo and Gateway MCP.'
                 : u.knowledge.legacyCoverageNote,
-              indexPreviewMd: u.knowledge.indexPreviewMd.includes('未建库')
-                ? `# ${u.code} ${u.name} (OKF v0.2)\n\n- [模块结构与入口流](overview.md) — 已由 AgentCore Runtime (Bedrock) 增量生成\n- [外部依赖与数据库契约](dependencies.md) — 已绑定源码 SHA-256\n\n> Grounded Claims: ${nextClaims}/${nextClaims} SHA-256 哈希全部有效 (${stamp})`
-                : `${u.knowledge.indexPreviewMd.replace(/⚠️[^\n]*/g, '✅ Claim 已重新哈希校验通过')}`,
+              indexPreviewMd:
+                u.knowledge.indexPreviewMd.includes('Pending') ||
+                u.knowledge.indexPreviewMd.includes('Not Indexed')
+                  ? `# ${u.code} ${u.name} (OKF v0.2)\n\n- [Module Structure & Flows](overview.md) — Incrementally generated by AgentCore Runtime (Bedrock)\n- [External Dependencies & DB Contracts](dependencies.md) — Bound to source SHA-256\n\n> Grounded Claims: ${nextClaims}/${nextClaims} SHA-256 verified (${stamp})`
+                  : `${u.knowledge.indexPreviewMd.replace(/⚠️[^\n]*/g, '✅ Claim SHA-256 re-verified')}`,
             },
           };
         }),
@@ -646,9 +846,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       pushToast(
         'success',
         isAgentCore
-          ? `${unit.code} AgentCore 知识刷新完成`
-          : `${unit.code} 本机知识同步已记录`,
-        `OpenWiki Claims (${nextClaims}/${nextClaims}) 与 Graphify 索引已更新至中央仓及 Gateway MCP`,
+          ? `${unit.code} AgentCore knowledge refreshed`
+          : `${unit.code} local knowledge synced`,
+        `OpenWiki Claims (${nextClaims}/${nextClaims}) & Graphify synced to Gateway MCP`,
       );
     },
     [appendAudit, pushToast, state.units],
@@ -679,7 +879,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         },
         sourceType: 'EXTERNAL_WEBHOOK',
         unitId,
-        summary: `Dispatch AgentCore PR Auto Review (${sessionId}) 复审 ${prNumber}：结论 ${verdict === 'PASS' ? 'PASS (放行人工独立审)' : 'CHANGES_REQUESTED'}`,
+        summary: `Dispatched AgentCore PR Auto Review (${sessionId}) for ${prNumber}: ${verdict === 'PASS' ? 'PASS (ready for human review)' : 'CHANGES_REQUESTED'}`,
         payloadJson: JSON.stringify({
           unitId,
           prNumber,
@@ -720,23 +920,23 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                     {
                       reviewer: 'Blast-Radius',
                       severity: 'PASS',
-                      summary: 'Graphify 影响面校验通过，未发现无关业务代码改动。',
+                      summary: 'Graphify impact check passed; no unrelated business code modified.',
                       graphImpactNodes: 4,
                     },
                     {
                       reviewer: 'Migration-Semantics',
                       severity: pr.lintPassed ? 'PASS' : 'BLOCK',
                       summary: pr.lintPassed
-                        ? 'OpenWiki 语义对照与静态规则无告警。'
-                        : pr.failingCheckSummary ?? 'Stage 1 静态语义检查未通过。',
+                        ? 'OpenWiki semantic parity and static rules passed with zero warnings.'
+                        : (pr.failingCheckSummary ?? 'Stage 1 static semantic checks failed.'),
                     },
                     {
                       reviewer: 'Contract & Blitzy-Gate',
                       severity: pr.wp00Passed && pr.schemaPassed ? 'PASS' : 'BLOCK',
                       summary:
                         pr.wp00Passed && pr.schemaPassed
-                          ? '证据 Manifest 与 WP-00 基线校验通过。'
-                          : '尚缺 WP-00 外部双跑或 Manifest 校验。',
+                          ? 'Evidence manifest and WP-00 baseline checks passed.'
+                          : 'Missing WP-00 dual-run or evidence manifest verification.',
                     },
                   ],
                   reviewedAt: stamp,
@@ -746,9 +946,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           };
         }),
         gatewayTools: prev.gatewayTools.map((t) =>
-          (existing?.gatewayToolsUsed ?? ['knowledge_graph_impact', 'knowledge_index_read']).includes(
-            t.name,
-          )
+          (
+            existing?.gatewayToolsUsed ?? ['knowledge_graph_impact', 'knowledge_index_read']
+          ).includes(t.name)
             ? { ...t, calls24h: t.calls24h + 1 }
             : t,
         ),
@@ -757,8 +957,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       pushToast(
         verdict === 'PASS' ? 'success' : 'warning',
-        `AgentCore 预审完成 · ${prNumber}`,
-        `MicroVM ${sessionId} (Cedar: READ_ONLY_PR_COMMENT) · 结论：${verdict === 'PASS' ? '预审放行，待人工独立 Review' : '已回写 Comment 要求修改'}`,
+        `AgentCore review complete · ${prNumber}`,
+        `MicroVM ${sessionId} (${verdict})`,
       );
     },
     [appendAudit, pushToast, state.units],
@@ -783,8 +983,8 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         unitId: group.unitId,
         summary:
           decision === 'CONFIRMED'
-            ? `SME 签字确认 ${group.unitId} 的 ${ruleIds.length} 条业务规则，锁定为权威 Spec 事实`
-            : `SME 驳回 ${group.unitId} 的 ${ruleIds.length} 条规则草稿，要求补充源码与基线证据`,
+            ? `SME confirmed ${ruleIds.length} business rule(s) for ${group.unitId}, locked as authoritative spec`
+            : `SME rejected ${ruleIds.length} rule draft(s) for ${group.unitId}, requesting source & baseline evidence`,
         payloadJson: JSON.stringify({
           groupId,
           unitId: group.unitId,
@@ -801,7 +1001,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             : {
                 ...g,
                 rules: g.rules.map((r) =>
-                  ruleIds.includes(r.id) ? { ...r, status: decision, smeNote: note ?? r.smeNote } : r,
+                  ruleIds.includes(r.id)
+                    ? { ...r, status: decision, smeNote: note ?? r.smeNote }
+                    : r,
                 ),
               },
         );
@@ -818,7 +1020,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
             u.id === group.unitId && allConfirmed
               ? {
                   ...u,
-                  observedActivity: `${group.l2Flow} 全部业务规则已获 SME 签字，Blitzy 入口权威规格已锁定`,
+                  observedActivity: `${group.l2Flow} SME rules signed off; Blitzy input spec locked`,
                   riskLevel: u.activePrs.some((p) => !p.wp00Passed) ? 'WATCH' : 'ON_TRACK',
                 }
               : u,
@@ -830,9 +1032,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       pushToast(
         decision === 'CONFIRMED' ? 'success' : 'warning',
         decision === 'CONFIRMED'
-          ? `已签字确认 ${ruleIds.length} 条业务规则`
-          : `已驳回 ${ruleIds.length} 条规则草稿`,
-        'SME 决定已附带签名写入只追加 SHA-256 审计账本',
+          ? `Confirmed ${ruleIds.length} SME rule(s)`
+          : `Rejected ${ruleIds.length} SME rule(s)`,
+        'Appended signed decision to SHA-256 audit ledger',
       );
     },
     [appendAudit, pushToast, state.smeGroups],
@@ -849,7 +1051,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
         executorType: 'HUMAN',
         sourceType: 'HUMAN_CONFIRMED',
         unitId: item.unitId,
-        summary: `人类决策 ${decision === 'APPROVED' ? '批准/确认' : '驳回'}：${item.title}`,
+        summary: `Human decision ${decision === 'APPROVED' ? 'APPROVED' : 'REJECTED'}: ${item.title}`,
         payloadJson: JSON.stringify({
           itemId,
           kind: item.kind,
@@ -928,7 +1130,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
                   if (u.id !== item.unitId) return u;
                   const nextStatus = decision === 'APPROVED' ? 'SME_ACCEPTED' : 'FIX_PR_CREATED';
                   const updatedClusters = u.wp00.diffClusters.map((c) =>
-                    c.id === item.relatedDiffClusterId ? { ...c, status: nextStatus as typeof c.status } : c,
+                    c.id === item.relatedDiffClusterId
+                      ? { ...c, status: nextStatus as typeof c.status }
+                      : c,
                   );
                   const allAccepted = updatedClusters.every((c) => c.status === 'SME_ACCEPTED');
                   return {
@@ -947,7 +1151,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
       pushToast(
         decision === 'APPROVED' ? 'success' : 'info',
-        decision === 'APPROVED' ? '决策已签字生效' : '已驳回并退回本地修复',
+        decision === 'APPROVED' ? 'Decision approved' : 'Decision rejected',
         item.title,
       );
     },
@@ -984,9 +1188,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           verifiedAt: nowStamp(),
         };
       }
-      const recomputed = await sha256Hex(
-        `${prev}|${evt.id}|${evt.timestamp}|${evt.payloadJson}`,
-      );
+      const recomputed = await sha256Hex(`${prev}|${evt.id}|${evt.timestamp}|${evt.payloadJson}`);
       if (recomputed !== evt.currentEventHash) {
         return {
           valid: false,
@@ -1008,13 +1210,19 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     window.localStorage.removeItem(STORAGE_KEY);
     setScope('ALL');
     setInspectorUnitId(null);
+    setSelectedOnboardingAppId(INITIAL_ONBOARDING_APPS[0]?.id ?? 'APP-012');
+    setOnboardingReceiptSeq(1);
+    setActiveBatchRecipeId('harness-pipeline-yaml');
+    setCheckedBatchReposByRecipe(buildInitialCheckedBatchMap(INITIAL_BATCH_RECIPES));
+    setPreviewBatchAppByRecipe({});
+    setNextBatchPrNumber(412);
     void buildInitialAuditLog().then((auditLog) => {
       auditLogRef.current = auditLog;
       setState({
         ...makeDefaultState(state.theme),
         auditLog,
       });
-      pushToast('info', '已重置演示账本数据', '所有追踪快照、依赖确认、知识状态与 SHA-256 审计链已恢复初始值');
+      pushToast('info', 'Demo ledger reset');
     });
   }, [pushToast, state.theme]);
 
@@ -1045,8 +1253,24 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       cmdPaletteOpen,
       setCmdPaletteOpen,
       toasts,
+      pushToast,
       dismissToast,
+      setTheme,
       toggleTheme,
+      selectedOnboardingAppId,
+      setSelectedOnboardingAppId,
+      onboardingReceiptSeq,
+      setOnboardingReceiptSeq,
+      setOnboardingApps,
+      setBatchRecipes,
+      activeBatchRecipeId,
+      setActiveBatchRecipeId,
+      checkedBatchReposByRecipe,
+      setCheckedBatchReposByRecipe,
+      previewBatchAppByRecipe,
+      setPreviewBatchAppByRecipe,
+      nextBatchPrNumber,
+      setNextBatchPrNumber,
       confirmDependencyFact,
       markKnowledgeSynced,
       triggerAgentCorePrReview,
@@ -1069,8 +1293,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       closeInspector,
       cmdPaletteOpen,
       toasts,
+      pushToast,
       dismissToast,
+      setTheme,
       toggleTheme,
+      selectedOnboardingAppId,
+      onboardingReceiptSeq,
+      setOnboardingApps,
+      setBatchRecipes,
+      activeBatchRecipeId,
+      checkedBatchReposByRecipe,
+      previewBatchAppByRecipe,
+      nextBatchPrNumber,
       confirmDependencyFact,
       markKnowledgeSynced,
       triggerAgentCorePrReview,

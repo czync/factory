@@ -141,8 +141,8 @@ export function DataTable<TData extends RowData>({
   onSortingChange,
   maxHeight,
   density = 'dense',
-  emptyTitle = '暂无匹配记录',
-  emptyDescription = '调整筛选条件或切换视图范围后重试。',
+  emptyTitle = 'No matching records',
+  emptyDescription = 'Adjust filters or switch scope to try again.',
   emptyAction,
   className = '',
 }: DataTableProps<TData>) {
@@ -190,9 +190,7 @@ export function DataTable<TData extends RowData>({
         header: col.header,
         accessorFn: (row: TData) => (col.accessor ? col.accessor(row) : ''),
         enableSorting: isSortable,
-        sortFn: customSort
-          ? (rowA, rowB) => customSort(rowA.original, rowB.original)
-          : 'collator',
+        sortFn: customSort ? (rowA, rowB) => customSort(rowA.original, rowB.original) : 'collator',
         cell: (info) =>
           col.cell ? col.cell(info.row.original) : formatDefaultCell(info.getValue()),
       };
@@ -267,9 +265,7 @@ export function DataTable<TData extends RowData>({
   }, [activeRowId, rows]);
 
   const rovingTabIndexTarget =
-    activeIndex >= 0
-      ? activeIndex
-      : Math.min(focusedRowIndex, Math.max(rows.length - 1, 0));
+    activeIndex >= 0 ? activeIndex : Math.min(focusedRowIndex, Math.max(rows.length - 1, 0));
 
   return (
     <div
@@ -289,21 +285,13 @@ export function DataTable<TData extends RowData>({
           <span id={captionId} className="mcp-sr-only">
             {caption}
           </span>
-          <EmptyState
-            title={emptyTitle}
-            description={emptyDescription}
-            action={emptyAction}
-          />
+          <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} />
         </>
       ) : (
         <table className="mcp-table" data-density={density}>
           <caption
             id={captionId}
-            className={
-              showCaption
-                ? 'px-3 py-2 text-left text-[12px] font-medium'
-                : 'mcp-sr-only'
-            }
+            className={showCaption ? 'px-4 py-3 text-left text-[14px] font-medium' : 'mcp-sr-only'}
             style={showCaption ? { color: 'var(--ink-muted)' } : undefined}
           >
             {caption}
@@ -317,11 +305,7 @@ export function DataTable<TData extends RowData>({
                   const canSort = header.column.getCanSort();
                   const sorted = header.column.getIsSorted();
                   const ariaSort: 'ascending' | 'descending' | undefined =
-                    sorted === 'asc'
-                      ? 'ascending'
-                      : sorted === 'desc'
-                        ? 'descending'
-                        : undefined;
+                    sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined;
                   const align = colMeta?.align ?? 'left';
 
                   return (
@@ -340,16 +324,16 @@ export function DataTable<TData extends RowData>({
                             const nextDesc = sorted === 'asc';
                             header.column.toggleSorting(nextDesc, false);
                             const label = colMeta?.header ?? header.column.id;
-                            const dirText = nextDesc ? '降序' : '升序';
+                            const dirText = nextDesc ? 'descending' : 'ascending';
                             setSortAnnouncement(
-                              `已按「${label}」${dirText}排列，共 ${rows.length} 行`,
+                              `Sorted by ${label} ${dirText}, ${rows.length} rows`,
                             );
                           }}
                         >
                           <span>
                             {colMeta?.headerRender
                               ? colMeta.headerRender()
-                              : colMeta?.header ?? header.column.id}
+                              : (colMeta?.header ?? header.column.id)}
                           </span>
                           <svg
                             className="mcp-sort-icon"
@@ -374,7 +358,7 @@ export function DataTable<TData extends RowData>({
                       ) : colMeta?.headerRender ? (
                         colMeta.headerRender()
                       ) : (
-                        colMeta?.header ?? header.column.id
+                        (colMeta?.header ?? header.column.id)
                       )}
                     </th>
                   );
@@ -405,7 +389,8 @@ export function DataTable<TData extends RowData>({
                     const colMeta = colMap.get(cell.column.id);
                     const align = colMeta?.align ?? 'left';
                     const monoClass = colMeta?.mono ? 'font-mono-tabular text-[12px]' : '';
-                    const cellClass = `${ALIGN_CLASS[align]} ${monoClass} ${colMeta?.className ?? ''}`.trim();
+                    const cellClass =
+                      `${ALIGN_CLASS[align]} ${monoClass} ${colMeta?.className ?? ''}`.trim();
 
                     if (cellIndex === rowHeaderColIndex) {
                       return (

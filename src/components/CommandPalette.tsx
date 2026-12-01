@@ -1,45 +1,72 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Dialog } from '@base-ui/react/dialog';
 import { useNavigate } from '@tanstack/react-router';
-import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  CornerDownLeft,
+  Cube,
   Database,
-  GitPullRequestArrow,
-  Layers,
-  Search,
+  FileCode,
+  GitPullRequest,
+  Graph,
+  Lightning,
+  MagnifyingGlass,
+  MapTrifold,
+  Moon,
   ShieldCheck,
-  Table2,
-  X,
-} from 'lucide-react';
+  Stack,
+  Sun,
+  type Icon as PhosphorIcon,
+} from '@phosphor-icons/react';
+import {
+  CODEGRAPH_NODES,
+  MIGRATION_WAVES,
+  ROADMAP_TIMELINE_MONTHS,
+  TARGET_CUTOVER_MONTH,
+} from '@/data/factoryWorkspaceData';
+import type { BatchRecipeId } from '@/data/executionData';
 import { useFactory } from '@/data/store';
-import { SPRING_INDICATOR, SPRING_TACTILE } from '@/lib/motion';
-import { Badge, Button, Kbd, type SignalTone } from './ui/Primitives';
+import { EASE_CALM, SPRING_INDICATOR } from '@/lib/motion';
+import type { FactoryTheme } from './AppShell';
+import { Kbd } from './ui/Primitives';
+import { HighlightMatch } from './uipros/highlight-match';
 
-type PaletteAction =
-  | { kind: 'route'; to: '/' | '/trace' | '/knowledge' | '/standards' }
-  | { kind: 'inspector'; unitId: string };
-
-interface PaletteItem {
-  id: string;
-  group: 'routes' | 'apps' | 'prs' | 'tables' | 'rules';
-  title: string;
-  subtitle?: string;
-  meta?: string;
-  badgeText?: string;
-  badgeTone?: SignalTone;
-  action: PaletteAction;
+export interface CommandPaletteProps {
+  theme: FactoryTheme;
+  onToggleTheme: () => void;
 }
 
-const GROUP_LABELS: Record<PaletteItem['group'], string> = {
-  routes: '视图导航',
-  apps: '应用单元 (Applications)',
-  prs: 'PR 与批次追踪',
-  tables: '共享 Sybase 表',
-  rules: '确定性校验规则',
-};
+type RouteTarget = '/' | '/codegraph' | '/onboarding' | '/batch-prs' | '/signoff';
 
-const GROUP_ORDER: readonly PaletteItem['group'][] = ['apps', 'prs', 'tables', 'rules', 'routes'];
+type CommandAction =
+  | { kind: 'route'; to: RouteTarget }
+  | { kind: 'theme' }
+  | { kind: 'inspect'; unitId: string }
+  | { kind: 'onboarding'; appId: string }
+  | { kind: 'recipe'; recipeId: BatchRecipeId };
+
+type CommandGroup =
+  | 'Workspace'
+  | 'Applications'
+  | 'Waves'
+  | 'Recipes'
+  | 'Sybase Tables'
+  | 'Appearance';
+
+interface CommandItem {
+  id: string;
+  group: CommandGroup;
+  title: string;
+  subtitle: string;
+  shortcut?: string;
+  badge?: string;
+  digitKey?: '1' | '2' | '3' | '4' | '5';
+  goLetter?: 'r' | 'c' | 'o' | 'b' | 's';
+  keywords: string;
+  icon: PhosphorIcon;
+  featured?: boolean;
+  action: CommandAction;
+}
+
+const TIMELINE_START_MONTH = ROADMAP_TIMELINE_MONTHS[0]?.month ?? 2;
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -48,236 +75,475 @@ function isEditableElement(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
-export function CommandPalette() {
+export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const {
-    units,
-    batchTraces,
-    sharedTables,
-    verificationRules,
     cmdPaletteOpen,
     setCmdPaletteOpen,
     openInspector,
     closeInspector,
+    units,
+    onboardingApps,
+    batchRecipes,
+    setSelectedOnboardingAppId,
+    setActiveBatchRecipeId,
   } = useFactory();
   const navigate = useNavigate();
 
   const inputRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
   const openStateRef = useRef(cmdPaletteOpen);
+  const queryRef = useRef('');
+  const gChordTimerRef = useRef<number | null>(null);
+  const gChordPendingRef = useRef(false);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-
   const listboxId = useId();
-  const prefersReducedMotion = Boolean(useReducedMotion());
 
   useEffect(() => {
     openStateRef.current = cmdPaletteOpen;
   }, [cmdPaletteOpen]);
 
-  // Global Cmd+K / Ctrl+K listener (always toggles palette; ignores non-shortcut typing in inputs)
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+
+  useEffect(() => {
+    return () => {
+      if (gChordTimerRef.current !== null) {
+        window.clearTimeout(gChordTimerRef.current);
+      }
+    };
+  }, []);
+
+  const allCommands = useMemo<CommandItem[]>(() => {
+    const workspaceItems: CommandItem[] = [
+      {
+        id: 'route-roadmap',
+        group: 'Workspace',
+        title: 'Go to Roadmap',
+        subtitle: `M${TIMELINE_START_MONTH}–M${TARGET_CUTOVER_MONTH} Wave timeline & milestones`,
+        shortcut: 'mod+1',
+        digitKey: '1',
+        goLetter: 'r',
+        keywords: 'roadmap waves timeline schedule gantt cutover',
+        icon: MapTrifold,
+        featured: true,
+        action: { kind: 'route', to: '/' },
+      },
+      {
+        id: 'route-codegraph',
+        group: 'Workspace',
+        title: 'Go to CodeGraph',
+        subtitle: 'Shared Sybase locks & OpenWiki claims',
+        shortcut: 'mod+2',
+        digitKey: '2',
+        goLetter: 'c',
+        keywords: 'codegraph graph openwiki sybase mda dependencies ast',
+        icon: Graph,
+        featured: true,
+        action: { kind: 'route', to: '/codegraph' },
+      },
+      {
+        id: 'route-onboarding',
+        group: 'Workspace',
+        title: 'Go to Onboarding',
+        subtitle: 'Portal autofill & GHE / Harness API',
+        shortcut: 'mod+3',
+        digitKey: '3',
+        goLetter: 'o',
+        keywords: 'onboarding autofill playwright cdp sailpoint cyberark harness ghe',
+        icon: Lightning,
+        featured: true,
+        action: { kind: 'route', to: '/onboarding' },
+      },
+      {
+        id: 'route-batch-prs',
+        group: 'Workspace',
+        title: 'Go to Batch PRs',
+        subtitle: 'Deterministic mechanical PR recipes',
+        shortcut: 'mod+4',
+        digitKey: '4',
+        goLetter: 'b',
+        keywords: 'batch prs recipes diff harness dockerfile vault',
+        icon: GitPullRequest,
+        featured: true,
+        action: { kind: 'route', to: '/batch-prs' },
+      },
+      {
+        id: 'route-signoff',
+        group: 'Workspace',
+        title: 'Go to Sign-Off',
+        subtitle: 'Standards & Human SME approval gates',
+        shortcut: 'mod+5',
+        digitKey: '5',
+        goLetter: 's',
+        keywords: 'signoff standards review sme approval audit ledger',
+        icon: ShieldCheck,
+        featured: true,
+        action: { kind: 'route', to: '/signoff' },
+      },
+    ];
+
+    const seenAppCodes = new Set<string>();
+    const featuredIds = new Set(['APP-012', 'APP-019', 'APP-MOD-01A']);
+    const appItems: CommandItem[] = [];
+
+    for (const unit of units) {
+      seenAppCodes.add(unit.code);
+      appItems.push({
+        id: `inspect-${unit.id}`,
+        group: 'Applications',
+        title: `${unit.code} · ${unit.name}`,
+        subtitle: `Open App Inspector · ${unit.wave} · ${unit.disposition}`,
+        badge: 'Inspect',
+        keywords: `app inspect drawer ${unit.id} ${unit.code} ${unit.name} ${unit.wave} ${unit.jiraKey} ${unit.disposition}`,
+        icon: Cube,
+        featured: featuredIds.has(unit.code),
+        action: { kind: 'inspect', unitId: unit.id },
+      });
+    }
+
+    for (const app of onboardingApps) {
+      if (seenAppCodes.has(app.id)) continue;
+      seenAppCodes.add(app.id);
+      appItems.push({
+        id: `onboard-${app.id}`,
+        group: 'Applications',
+        title: `${app.id} · ${app.name}`,
+        subtitle: `Open in Onboarding · ${app.wave} · ${app.track}`,
+        badge: 'Onboard',
+        keywords: `app onboarding ${app.id} ${app.name} ${app.wave} ${app.derivedParams.gheRepo}`,
+        icon: Lightning,
+        featured: false,
+        action: { kind: 'onboarding', appId: app.id },
+      });
+    }
+
+    const waveItems: CommandItem[] = MIGRATION_WAVES.map((wave) => ({
+      id: `wave-${wave.id}`,
+      group: 'Waves',
+      title: `${wave.id} · ${wave.title}`,
+      subtitle: `${wave.evidenceSummary} · Target ${wave.targetMonthLabel}`,
+      badge: `${wave.progress}%`,
+      keywords: `wave roadmap ${wave.id} ${wave.title} ${wave.dbLockTables.join(' ')} ${wave.evidenceSummary}`,
+      icon: Stack,
+      featured: false,
+      action: { kind: 'route', to: '/' },
+    }));
+
+    const recipeItems: CommandItem[] = batchRecipes.map((recipe) => ({
+      id: `recipe-${recipe.id}`,
+      group: 'Recipes',
+      title: recipe.name,
+      subtitle: `${recipe.targetFile} · ${recipe.summary}`,
+      badge: recipe.wpRef,
+      keywords: `recipe batch pr ${recipe.id} ${recipe.name} ${recipe.targetFile} ${recipe.summary}`,
+      icon: FileCode,
+      featured: false,
+      action: { kind: 'recipe', recipeId: recipe.id },
+    }));
+
+    const sybaseItems: CommandItem[] = CODEGRAPH_NODES.filter(
+      (node) => node.kind === 'sybase_table',
+    ).map((node) => ({
+      id: `sybase-${node.id}`,
+      group: 'Sybase Tables',
+      title: node.name,
+      subtitle: `${node.subtitle} · ${node.runtimeAudit}`,
+      badge: node.wave,
+      keywords: `sybase table mda lock database ${node.name} ${node.sharedTable} ${node.wave}`,
+      icon: Database,
+      featured: false,
+      action: { kind: 'route', to: '/codegraph' },
+    }));
+
+    const appearanceItems: CommandItem[] = [
+      {
+        id: 'toggle-theme',
+        group: 'Appearance',
+        title:
+          theme === 'dark' ? 'Switch to Porcelain Light Theme' : 'Switch to Obsidian Dark Theme',
+        subtitle: 'Toggle Dark / Light appearance',
+        shortcut: 'shift+mod+L',
+        keywords: 'theme dark light obsidian porcelain appearance color mode',
+        icon: theme === 'dark' ? Sun : Moon,
+        featured: true,
+        action: { kind: 'theme' },
+      },
+    ];
+
+    return [
+      ...workspaceItems,
+      ...appItems,
+      ...waveItems,
+      ...recipeItems,
+      ...sybaseItems,
+      ...appearanceItems,
+    ];
+  }, [batchRecipes, onboardingApps, theme, units]);
+
+  const closePalette = useCallback(
+    (restoreFocus = true) => {
+      setQuery('');
+      setActiveIndex(0);
+      setCmdPaletteOpen(false);
+      if (restoreFocus) {
+        const prev = lastFocusedRef.current;
+        if (prev && typeof prev.focus === 'function') {
+          window.requestAnimationFrame(() => {
+            prev.focus();
+          });
+        }
+      }
+    },
+    [setCmdPaletteOpen],
+  );
+
+  const executeItem = useCallback(
+    (item: CommandItem) => {
+      closePalette(item.action.kind === 'theme');
+      switch (item.action.kind) {
+        case 'theme':
+          onToggleTheme();
+          break;
+        case 'route':
+          closeInspector();
+          void navigate({ to: item.action.to });
+          break;
+        case 'inspect':
+          openInspector(item.action.unitId, 'trace');
+          break;
+        case 'onboarding':
+          closeInspector();
+          setSelectedOnboardingAppId(item.action.appId);
+          void navigate({ to: '/onboarding' });
+          break;
+        case 'recipe':
+          closeInspector();
+          setActiveBatchRecipeId(item.action.recipeId);
+          void navigate({ to: '/batch-prs' });
+          break;
+      }
+    },
+    [
+      closeInspector,
+      closePalette,
+      navigate,
+      onToggleTheme,
+      openInspector,
+      setActiveBatchRecipeId,
+      setSelectedOnboardingAppId,
+    ],
+  );
+
+  // Capture focus origin & focus combobox input when opened
+  useEffect(() => {
+    if (!cmdPaletteOpen) return;
+    if (document.activeElement instanceof HTMLElement) {
+      lastFocusedRef.current = document.activeElement;
+    }
+    const id = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [cmdPaletteOpen]);
+
+  // Global keyboard shortcuts: ⌘K, '/', Escape, ⌘1–⌘5 / ⇧⌘L, and 1–5 / T / G+letter when closed
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const lower = e.key.toLowerCase();
+
+      if ((e.metaKey || e.ctrlKey) && lower === 'k') {
         e.preventDefault();
-        setCmdPaletteOpen(!openStateRef.current);
+        if (openStateRef.current) {
+          closePalette(true);
+        } else {
+          setQuery('');
+          setActiveIndex(0);
+          setCmdPaletteOpen(true);
+        }
         return;
       }
 
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !openStateRef.current) {
-        if (isEditableElement(e.target)) return;
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && lower === 'l') {
+        const themeCmd = allCommands.find((c) => c.id === 'toggle-theme');
+        if (themeCmd) {
+          e.preventDefault();
+          executeItem(themeCmd);
+        }
+        return;
+      }
+
+      if (openStateRef.current) {
+        if (e.metaKey || e.ctrlKey || e.altKey) {
+          if (e.key >= '1' && e.key <= '5') {
+            const match = allCommands.find((c) => c.digitKey === e.key);
+            if (match) {
+              e.preventDefault();
+              executeItem(match);
+              return;
+            }
+          }
+        }
+
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (queryRef.current.length > 0) {
+            setQuery('');
+            setActiveIndex(0);
+          } else {
+            closePalette(true);
+          }
+        }
+        return;
+      }
+
+      if (isEditableElement(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+
+      if (e.key === '/') {
         e.preventDefault();
+        setQuery('');
+        setActiveIndex(0);
         setCmdPaletteOpen(true);
+        return;
+      }
+
+      if (gChordPendingRef.current) {
+        gChordPendingRef.current = false;
+        if (gChordTimerRef.current !== null) {
+          window.clearTimeout(gChordTimerRef.current);
+          gChordTimerRef.current = null;
+        }
+        const chordMatch = allCommands.find((c) => c.goLetter === lower);
+        if (chordMatch) {
+          e.preventDefault();
+          executeItem(chordMatch);
+          return;
+        }
+      }
+
+      if (lower === 'g') {
+        gChordPendingRef.current = true;
+        if (gChordTimerRef.current !== null) {
+          window.clearTimeout(gChordTimerRef.current);
+        }
+        gChordTimerRef.current = window.setTimeout(() => {
+          gChordPendingRef.current = false;
+          gChordTimerRef.current = null;
+        }, 900);
+        return;
+      }
+
+      if (e.key >= '1' && e.key <= '5') {
+        const match = allCommands.find((c) => c.digitKey === e.key);
+        if (match) {
+          e.preventDefault();
+          executeItem(match);
+        }
+        return;
+      }
+
+      if (lower === 't') {
+        const themeCmd = allCommands.find((c) => c.id === 'toggle-theme');
+        if (themeCmd) {
+          e.preventDefault();
+          executeItem(themeCmd);
+        }
       }
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [setCmdPaletteOpen]);
+  }, [allCommands, closePalette, executeItem, setCmdPaletteOpen]);
 
-  const executeItem = useCallback(
-    (item: PaletteItem) => {
-      setQuery('');
-      setActiveIndex(0);
-      setCmdPaletteOpen(false);
+  const filteredCommands = useMemo(() => {
+    const raw = query.trim().toLowerCase();
+    if (!raw) {
+      return allCommands.filter((item) => item.featured);
+    }
+    const terms = raw.split(/\s+/).filter(Boolean);
+    return allCommands.filter((item) => {
+      const haystack =
+        `${item.title} ${item.subtitle} ${item.keywords} ${item.group}`.toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [allCommands, query]);
 
-      if (item.action.kind === 'inspector') {
-        openInspector(item.action.unitId, 'trace');
+  const groupedSections = useMemo(() => {
+    const groups: Array<{
+      label: CommandGroup;
+      items: Array<{ item: CommandItem; flatIdx: number }>;
+    }> = [];
+    filteredCommands.forEach((item, flatIdx) => {
+      const existing = groups.find((g) => g.label === item.group);
+      if (existing) {
+        existing.items.push({ item, flatIdx });
       } else {
-        closeInspector();
-        void navigate({ to: item.action.to });
+        groups.push({ label: item.group, items: [{ item, flatIdx }] });
       }
-    },
-    [closeInspector, navigate, openInspector, setCmdPaletteOpen],
-  );
-
-  const groupedItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const isDefaultView = q.length === 0;
-
-    const allRouteItems: PaletteItem[] = [
-      {
-        id: 'route-apps',
-        group: 'routes',
-        title: 'Applications · 应用全景',
-        subtitle: '78 应用纳管台账、三态进度与风险筛选',
-        meta: '/',
-        action: { kind: 'route', to: '/' },
-      },
-      {
-        id: 'route-trace',
-        group: 'routes',
-        title: 'Batch Trace · 批次追踪',
-        subtitle: 'Jira ↔ Branch/PR ↔ Verification Loop 全链路视图',
-        meta: '/trace',
-        action: { kind: 'route', to: '/trace' },
-      },
-      {
-        id: 'route-knowledge',
-        group: 'routes',
-        title: 'Knowledge & Deps · 依赖与知识仓',
-        subtitle: '共享 Sybase 表“数据先到”锁与中央 OpenWiki / Graphify',
-        meta: '/knowledge',
-        action: { kind: 'route', to: '/knowledge' },
-      },
-      {
-        id: 'route-standards',
-        group: 'routes',
-        title: 'Standards & Review · 标准与签字',
-        subtitle: 'agent-kit 发版、确定性规则、只读 Bot 与人类 SME 签字台',
-        meta: '/standards',
-        action: { kind: 'route', to: '/standards' },
-      },
-    ];
-
-    const routeItems = allRouteItems.filter((r) => {
-      if (isDefaultView) return true;
-      return `${r.title} ${r.subtitle ?? ''} ${r.meta ?? ''}`.toLowerCase().includes(q);
     });
-
-    const appSource = isDefaultView
-      ? [...units]
-          .sort((a, b) => {
-            const rank = { HIGH: 0, WATCH: 1, ON_TRACK: 2 };
-            return rank[a.riskLevel] - rank[b.riskLevel];
-          })
-          .slice(0, 5)
-      : units.filter((u) =>
-          `${u.code} ${u.name} ${u.jiraKey} ${u.domain} ${u.owner} ${u.wave} ${u.disposition}`
-            .toLowerCase()
-            .includes(q),
-        );
-
-    const appItems: PaletteItem[] = appSource.map((u) => ({
-      id: `app-${u.id}`,
-      group: 'apps',
-      title: `${u.code} · ${u.name}`,
-      subtitle: `${u.domain} · ${u.owner} · ${u.jiraKey}`,
-      meta: u.wave,
-      badgeText: u.riskLevel === 'HIGH' ? '阻塞' : u.disposition,
-      badgeTone:
-        u.riskLevel === 'HIGH' ? 'danger' : u.disposition === 'Modernize' ? 'accent' : 'neutral',
-      action: { kind: 'inspector', unitId: u.id },
-    }));
-
-    const prSource = isDefaultView
-      ? batchTraces.slice(0, 4)
-      : batchTraces.filter((t) =>
-          `${t.pr.prNumber} ${t.pr.title} ${t.pr.jiraKey} ${t.unitCode} ${t.wpCode} ${t.pr.branch} ${t.pr.aiExecutor}`
-            .toLowerCase()
-            .includes(q),
-        );
-
-    const prItems: PaletteItem[] = prSource.map((t) => {
-      const hasFail = !t.pr.lintPassed || !t.pr.schemaPassed || !t.pr.commitTrailerComplete;
-      return {
-        id: `pr-${t.id}`,
-        group: 'prs',
-        title: `${t.pr.prNumber} · ${t.pr.title}`,
-        subtitle: `${t.unitCode} · ${t.pr.jiraKey} · ${t.pr.aiExecutor}`,
-        meta: t.wpCode,
-        badgeText: hasFail ? 'CI 拦截' : t.pr.reviewState,
-        badgeTone: hasFail ? 'danger' : t.pr.reviewState === 'APPROVED' || t.pr.reviewState === 'MERGED' ? 'ok' : 'neutral',
-        action: { kind: 'inspector', unitId: t.unitId },
-      };
-    });
-
-    const tableSource = isDefaultView
-      ? [...sharedTables]
-          .sort((a, b) => b.unregisteredReaders - a.unregisteredReaders)
-          .slice(0, 3)
-      : sharedTables.filter((tbl) =>
-          `${tbl.name} ${tbl.ownerAppId} ${tbl.ownerAppName} ${tbl.targetWave} ${tbl.status}`
-            .toLowerCase()
-            .includes(q),
-        );
-
-    const tableItems: PaletteItem[] = tableSource.map((tbl) => ({
-      id: `tbl-${tbl.name}`,
-      group: 'tables',
-      title: tbl.name,
-      subtitle: `归属 ${tbl.ownerAppId} (${tbl.ownerAppName}) · ${tbl.readersCount} 读取方`,
-      meta: tbl.targetWave,
-      badgeText:
-        tbl.unregisteredReaders > 0 ? `${tbl.unregisteredReaders} 未登记` : tbl.status,
-      badgeTone:
-        tbl.unregisteredReaders > 0 || tbl.status === 'WAVE_UNKNOWN'
-          ? 'danger'
-          : tbl.status === 'ORACLE_READY'
-            ? 'ok'
-            : 'warn',
-      action: { kind: 'route', to: '/knowledge' },
-    }));
-
-    const ruleSource = isDefaultView
-      ? verificationRules.slice(0, 3)
-      : verificationRules.filter((r) =>
-          `${r.code} ${r.name} ${r.tool} ${r.layer} ${r.wpScope} ${r.sourceCaseJira} ${r.description}`
-            .toLowerCase()
-            .includes(q),
-        );
-
-    const ruleItems: PaletteItem[] = ruleSource.map((r) => ({
-      id: `rule-${r.id}`,
-      group: 'rules',
-      title: `${r.code} · ${r.name}`,
-      subtitle: `${r.tool} · ${r.wpScope} · 30d 拦截 ${r.intercepts30d} 次`,
-      meta: r.layer,
-      badgeText: r.status,
-      badgeTone: r.status === 'NEW' ? 'accent' : r.status === 'WARN' ? 'warn' : 'neutral',
-      action: { kind: 'route', to: '/standards' },
-    }));
-
-    const byGroup: Record<PaletteItem['group'], PaletteItem[]> = {
-      apps: appItems,
-      prs: prItems,
-      tables: tableItems,
-      rules: ruleItems,
-      routes: routeItems,
-    };
-
-    const groups = GROUP_ORDER.map((group) => ({
-      group,
-      label: GROUP_LABELS[group],
-      items: byGroup[group],
-    })).filter((g) => g.items.length > 0);
-
-    const flat: PaletteItem[] = groups.flatMap((g) => g.items);
-    return { groups, flat };
-  }, [batchTraces, query, sharedTables, units, verificationRules]);
+    return groups;
+  }, [filteredCommands]);
 
   const clampedIndex =
-    groupedItems.flat.length > 0
-      ? Math.min(activeIndex, groupedItems.flat.length - 1)
-      : -1;
-
-  const activeItem = clampedIndex >= 0 ? groupedItems.flat[clampedIndex] : undefined;
+    filteredCommands.length > 0 ? Math.min(activeIndex, filteredCommands.length - 1) : -1;
+  const activeItem = clampedIndex >= 0 ? filteredCommands[clampedIndex] : undefined;
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    const total = groupedItems.flat.length;
+    const total = filteredCommands.length;
+
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && query.length === 0) {
+      if (e.key >= '1' && e.key <= '5') {
+        const match = allCommands.find((c) => c.digitKey === e.key);
+        if (match) {
+          e.preventDefault();
+          executeItem(match);
+          return;
+        }
+      }
+      if (e.key === 'T' && e.shiftKey) {
+        const themeCmd = allCommands.find((c) => c.id === 'toggle-theme');
+        if (themeCmd) {
+          e.preventDefault();
+          executeItem(themeCmd);
+          return;
+        }
+      }
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (query.length > 0) {
+        setQuery('');
+        setActiveIndex(0);
+      } else {
+        closePalette(true);
+      }
+      return;
+    }
+
     if (total === 0) return;
 
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'Tab' && groupedSections.length > 1) {
+      e.preventDefault();
+      const currentGroupIdx = groupedSections.findIndex((g) =>
+        g.items.some((entry) => entry.flatIdx === clampedIndex),
+      );
+      const step = e.shiftKey ? -1 : 1;
+      const nextGroup =
+        groupedSections[(currentGroupIdx + step + groupedSections.length) % groupedSections.length];
+      const firstInNext = nextGroup?.items[0];
+      if (firstInNext) {
+        setActiveIndex(firstInNext.flatIdx);
+        itemRefs.current[firstInNext.flatIdx]?.scrollIntoView({ block: 'nearest' });
+      }
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       const next = (clampedIndex + 1) % total;
       setActiveIndex(next);
@@ -296,257 +562,152 @@ export function CommandPalette() {
       const last = total - 1;
       setActiveIndex(last);
       itemRefs.current[last]?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter') {
-      if (activeItem) {
-        e.preventDefault();
-        executeItem(activeItem);
-      }
+    } else if (e.key === 'Enter' && activeItem) {
+      e.preventDefault();
+      executeItem(activeItem);
     }
   };
-
-  const renderGroupIcon = (group: PaletteItem['group'], active: boolean) => {
-    const color = active ? 'var(--accent)' : 'var(--ink-muted)';
-    const cls = 'h-3.5 w-3.5 shrink-0';
-    switch (group) {
-      case 'apps':
-        return <Layers className={cls} style={{ color }} aria-hidden="true" />;
-      case 'prs':
-        return <GitPullRequestArrow className={cls} style={{ color }} aria-hidden="true" />;
-      case 'tables':
-        return <Table2 className={cls} style={{ color }} aria-hidden="true" />;
-      case 'rules':
-        return <ShieldCheck className={cls} style={{ color }} aria-hidden="true" />;
-      case 'routes':
-        return <Database className={cls} style={{ color }} aria-hidden="true" />;
-    }
-  };
-
-  // Build flat index lookup cleanly without mutable render counter
-  const flatIndexMap = useMemo(() => {
-    const map = new Map<string, number>();
-    groupedItems.flat.forEach((item, idx) => {
-      map.set(item.id, idx);
-    });
-    return map;
-  }, [groupedItems.flat]);
 
   return (
-    <Dialog.Root
-      open={cmdPaletteOpen}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          setQuery('');
-          setActiveIndex(0);
-        }
-        setCmdPaletteOpen(nextOpen);
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="bui-backdrop" />
-        <Dialog.Popup
-          initialFocus={inputRef}
-          className="bui-dialog-popup"
-          style={{ ['--dialog-width' as string]: '620px' }}
+    <AnimatePresence>
+      {cmdPaletteOpen && (
+        <motion.div
+          key="cmd-backdrop"
+          className="cmd-backdrop"
+          role="presentation"
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.12, ease: EASE_CALM }}
+          onMouseDown={(e: React.MouseEvent<HTMLDivElement>) => {
+            if (e.target === e.currentTarget) {
+              closePalette(true);
+            }
+          }}
         >
-          <Dialog.Title className="mcp-sr-only">全局命令面板</Dialog.Title>
-
-          {/* Top Search Input */}
-          <div
-            className="flex items-center gap-2 px-3.5 h-12 shrink-0"
-            style={{ borderBottom: '1px solid var(--line)' }}
+          <motion.div
+            key="cmd-dialog"
+            className="cmd-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: -2 }}
+            transition={
+              prefersReducedMotion ? { duration: 0 } : { duration: 0.14, ease: EASE_CALM }
+            }
           >
-            <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--ink-muted)' }} aria-hidden="true" />
-            <input
-              ref={inputRef}
-              type="text"
-              role="combobox"
-              aria-expanded={cmdPaletteOpen}
-              aria-controls={listboxId}
-              aria-autocomplete="list"
-              aria-activedescendant={activeItem ? `cmd-opt-${activeItem.id}` : undefined}
-              placeholder="搜索应用编号、Jira、PR、Sybase 共享表、校验规则或页面…"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setActiveIndex(0);
-              }}
-              onKeyDown={handleInputKeyDown}
-              className="flex-1 min-w-0 bg-transparent text-[13.5px] outline-none placeholder:text-[var(--ink-faint)]"
-              style={{ color: 'var(--ink)' }}
-            />
-            {query && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setQuery('');
+            <div className="cmd-input-wrap">
+              <MagnifyingGlass size={15} weight="regular" color="var(--text-secondary)" />
+              <input
+                ref={inputRef}
+                type="text"
+                className="cmd-input"
+                role="combobox"
+                aria-expanded={cmdPaletteOpen}
+                aria-controls={listboxId}
+                aria-autocomplete="list"
+                aria-activedescendant={activeItem ? `cmd-opt-${activeItem.id}` : undefined}
+                placeholder="Search apps, waves, recipes, Sybase tables, or views..."
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
                   setActiveIndex(0);
-                  inputRef.current?.focus();
                 }}
-                aria-label="清空搜索词"
-                className="text-[11px]"
-              >
-                清空
-              </Button>
-            )}
-            <Kbd className="hidden sm:inline-flex">ESC</Kbd>
-            <Dialog.Close
-              render={
-                <Button variant="ghost" size="sm" iconOnly aria-label="关闭命令面板" className="shrink-0">
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              }
-            />
-          </div>
+                onKeyDown={handleInputKeyDown}
+              />
+              <Kbd shortcut="esc" />
+            </div>
 
-          {/* Grouped Search Results */}
-          <LayoutGroup id={listboxId}>
-            <div
-              id={listboxId}
-              role="listbox"
-              aria-label="命令面板结果"
-              className="flex-1 max-h-[min(430px,58svh)] overflow-y-auto overscroll-contain p-2"
-            >
-              {groupedItems.groups.length === 0 ? (
-                <div className="px-4 py-10 text-center">
-                  <p className="text-[13px] font-medium" style={{ color: 'var(--ink)' }}>
-                    未找到匹配「{query}」的条目
-                  </p>
-                  <p className="mt-1 text-[12px]" style={{ color: 'var(--ink-muted)' }}>
-                    可尝试输入应用代码（如 APP-012）、Jira Key（MIG-1042）、表名（SYB_）或规则编号。
-                  </p>
+            <div id={listboxId} role="listbox" aria-label="Commands" className="cmd-list">
+              {filteredCommands.length === 0 ? (
+                <div
+                  className="px-4 py-8 text-center text-[12.5px]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  No matching commands or entities for &ldquo;{query}&rdquo;
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {groupedItems.groups.map((group) => {
-                    const groupLabelId = `${listboxId}-group-${group.group}`;
-                    return (
-                      <div key={group.group} role="group" aria-labelledby={groupLabelId}>
-                        <div
-                          id={groupLabelId}
-                          className="px-2.5 pt-1 pb-1 text-[11px] font-medium tracking-[0.02em]"
-                          style={{ color: 'var(--ink-faint)' }}
+                groupedSections.map((section) => (
+                  <div key={section.label} role="group" aria-label={section.label}>
+                    <div className="cmd-group-label">{section.label}</div>
+                    {section.items.map(({ item, flatIdx }) => {
+                      const selected = flatIdx === clampedIndex;
+                      const IconComponent = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          id={`cmd-opt-${item.id}`}
+                          ref={(el) => {
+                            itemRefs.current[flatIdx] = el;
+                          }}
+                          type="button"
+                          role="option"
+                          tabIndex={-1}
+                          aria-selected={selected}
+                          className={`cmd-item${selected ? ' selected' : ''}`}
+                          onMouseEnter={() => setActiveIndex(flatIdx)}
+                          onClick={() => executeItem(item)}
                         >
-                          {group.label}
-                        </div>
-                        <div className="space-y-0.5">
-                          {group.items.map((item) => {
-                            const flatIdx = flatIndexMap.get(item.id) ?? -1;
-                            const active = flatIdx === clampedIndex;
-                            return (
-                              <motion.button
-                                key={item.id}
-                                id={`cmd-opt-${item.id}`}
-                                ref={(el: HTMLButtonElement | null) => {
-                                  if (flatIdx >= 0) {
-                                    itemRefs.current[flatIdx] = el;
-                                  }
+                          {selected && (
+                            <motion.span
+                              layoutId={prefersReducedMotion ? undefined : 'cmd-active'}
+                              transition={prefersReducedMotion ? { duration: 0 } : SPRING_INDICATOR}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 rounded-[7px]"
+                              style={{ background: 'var(--bg-active)' }}
+                            />
+                          )}
+                          <span className="cmd-item-left">
+                            <IconComponent
+                              size={15}
+                              weight={selected ? 'duotone' : 'regular'}
+                              color={selected ? 'var(--accent-text)' : 'var(--text-secondary)'}
+                            />
+                            <span className="cmd-item-title">
+                              <HighlightMatch text={item.title} query={query} />
+                            </span>
+                            <span className="cmd-item-sub">
+                              <HighlightMatch text={item.subtitle} query={query} />
+                            </span>
+                          </span>
+                          <span className="relative z-[1] shrink-0">
+                            {item.shortcut ? (
+                              <Kbd shortcut={item.shortcut} />
+                            ) : item.badge ? (
+                              <span
+                                className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                                style={{
+                                  background: 'var(--bg-subtle)',
+                                  border: '1px solid var(--border-hairline)',
+                                  color: 'var(--text-secondary)',
                                 }}
-                                type="button"
-                                role="option"
-                                tabIndex={-1}
-                                aria-selected={active}
-                                whileTap={prefersReducedMotion ? undefined : { scale: 0.992 }}
-                                transition={SPRING_TACTILE}
-                                onMouseEnter={() => {
-                                  if (flatIdx >= 0) setActiveIndex(flatIdx);
-                                }}
-                                onClick={() => executeItem(item)}
-                                className="relative w-full flex items-center justify-between gap-3 rounded-[6px] px-2.5 py-2 text-left cursor-pointer"
                               >
-                                {active && (
-                                  <motion.span
-                                    layoutId={
-                                      prefersReducedMotion ? undefined : `${listboxId}-active`
-                                    }
-                                    transition={
-                                      prefersReducedMotion ? { duration: 0 } : SPRING_INDICATOR
-                                    }
-                                    className="pointer-events-none absolute inset-0 rounded-[6px]"
-                                    style={{ backgroundColor: 'var(--bg-hover)' }}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <div className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1">
-                                  {renderGroupIcon(item.group, active)}
-                                  <div className="min-w-0 flex-1">
-                                    <div
-                                      className="truncate text-[12.5px] font-medium leading-snug"
-                                      style={{ color: active ? 'var(--ink)' : 'var(--ink-secondary)' }}
-                                    >
-                                      {item.title}
-                                    </div>
-                                    {item.subtitle && (
-                                      <div
-                                        className="truncate text-[11.5px] leading-snug"
-                                        style={{ color: 'var(--ink-muted)' }}
-                                      >
-                                        {item.subtitle}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="relative z-10 flex items-center gap-2 shrink-0">
-                                  {item.badgeText && (
-                                    <Badge tone={item.badgeTone ?? 'neutral'} mono>
-                                      {item.badgeText}
-                                    </Badge>
-                                  )}
-                                  {item.meta && (
-                                    <span
-                                      className="font-mono-tabular text-[11px]"
-                                      style={{ color: 'var(--ink-faint)' }}
-                                    >
-                                      {item.meta}
-                                    </span>
-                                  )}
-                                  {active && (
-                                    <CornerDownLeft
-                                      className="h-3.5 w-3.5 shrink-0"
-                                      style={{ color: 'var(--accent)' }}
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                </div>
-                              </motion.button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                                {item.badge}
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
               )}
             </div>
-          </LayoutGroup>
 
-          {/* Calm Footer Legend */}
-          <footer
-            className="flex items-center justify-between gap-3 px-3.5 py-2 text-[11.5px] shrink-0"
-            style={{
-              borderTop: '1px solid var(--line)',
-              backgroundColor: 'var(--bg-sidebar)',
-              color: 'var(--ink-muted)',
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1">
-                <Kbd>↑</Kbd>
-                <Kbd>↓</Kbd>
-                <span>选择</span>
+            <div className="cmd-footer">
+              <span>
+                Navigate <Kbd shortcut="up" /> <Kbd shortcut="down" /> · Section{' '}
+                <Kbd shortcut="tab" /> · Run <Kbd shortcut="enter" />
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Kbd>↵</Kbd>
-                <span>打开</span>
+              <span>
+                Theme <Kbd shortcut="shift+mod+L" />
               </span>
             </div>
-            <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-              {groupedItems.flat.length} 项匹配
-            </span>
-          </footer>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
