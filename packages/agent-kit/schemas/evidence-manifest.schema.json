@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://factory.custody.internal/schemas/evidence-manifest.schema.json",
+  "title": "Migration Factory Verification Evidence Manifest",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "appId",
+    "agentKitVersion",
+    "gitCommit",
+    "generatedAt",
+    "status",
+    "summary",
+    "guardrails",
+    "evidence_sha256"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "3.0.0" },
+    "appId": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$" },
+    "wp": { "type": ["string", "null"] },
+    "agentKitVersion": { "type": "string" },
+    "gitCommit": { "type": ["string", "null"] },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "status": { "type": "string", "enum": ["passed", "failed", "blocked"] },
+    "summary": {
+      "type": "object",
+      "required": ["rulesExecuted", "filesScanned", "errors", "warnings"],
+      "properties": {
+        "rulesExecuted": { "type": "integer", "minimum": 0 },
+        "filesScanned": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "guardrails": {
+      "type": "object",
+      "required": ["frozenBaselineUntouched", "excuseCommentHits", "trailerChecked"],
+      "properties": {
+        "frozenBaselineUntouched": { "type": "boolean" },
+        "excuseCommentHits": { "type": "integer", "minimum": 0 },
+        "trailerChecked": { "type": "boolean" },
+        "missingTrailers": { "type": "array", "items": { "type": "string" } },
+        "changedFilesCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "blockedItems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["check", "reason"],
+        "properties": {
+          "check": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "evidence_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "version": "3.0.0",
+  "rules": [
+    {
+      "id": "WP00-01",
+      "wp": "WP-00",
+      "severity": "error",
+      "title": "WP-00 source snapshot manifest bound to appId and SHA-256 verified",
+      "check": "file_exists",
+      "target": ".factory/wp00-baseline.json",
+      "remediation": "Run `factory verify --init-baseline --app <appId>` to bind a deterministic SHA-256 snapshot manifest."
+    },
+    {
+      "id": "WP00-02",
+      "wp": "WP-00",
+      "severity": "error",
+      "title": "WP-00 Golden Master dual-run equivalence verified before Release promotion",
+      "check": "file_exists",
+      "target": ".factory/wp00-baseline.json",
+      "remediation": "Attach verified Golden Master equivalence evidence via `factory verify --init-baseline --app <appId> --golden-master-report <file>`."
+    },
+    {
+      "id": "WP01-01",
+      "wp": "WP-01",
+      "severity": "error",
+      "title": "No deprecated Artifactory hostname",
+      "check": "forbidden_pattern",
+      "pattern": "artifactory-old\\.corp\\.internal",
+      "caseSensitive": false,
+      "remediation": "Run `factory batch-pr --recipe legacy-path-rewrite --repos APP-012` to migrate to artifactory.aws.corp.internal."
+    },
+    {
+      "id": "WP01-02",
+      "wp": "WP-01",
+      "severity": "error",
+      "title": "No legacy Solaris Sybase path",
+      "check": "forbidden_pattern",
+      "pattern": "/opt/custody/sybase/interfaces",
+      "caseSensitive": true,
+      "remediation": "Replace with /etc/custody/db/interfaces or Vault-injected connection URI."
+    },
+    {
+      "id": "WP02-01",
+      "wp": "WP-02",
+      "severity": "error",
+      "title": "Hardened ECS Dockerfile present with non-root runtime stage and healthcheck",
+      "check": "file_exists",
+      "target": "Dockerfile",
+      "remediation": "Run `factory batch-pr --recipe standard-ecs-dockerfile --repos APP-012`."
+    },
+    {
+      "id": "WP02-02",
+      "wp": "WP-02",
+      "severity": "error",
+      "title": "No root container runtime user in container specs",
+      "check": "forbidden_pattern",
+      "filePattern": "^(?:Dockerfile.*|.+\\.dockerfile)$",
+      "pattern": "^\\s*USER\\s+(root|0)(?:[:\\s#]|$)",
+      "caseSensitive": false,
+      "remediation": "Run workload as non-root UID 65532:65532 using approved cgr.dev/chainguard/jre base image."
+    },
+    {
+      "id": "WP03-01",
+      "wp": "WP-03",
+      "severity": "error",
+      "title": "Standard Harness pipeline definition (org.factory_ecs_asis_v2 + Vault mount) present",
+      "check": "file_exists",
+      "target": ".harness/pipeline.yaml",
+      "remediation": "Run `factory batch-pr --recipe harness-pipeline-yaml --repos APP-012`."
+    },
+    {
+      "id": "WP04-01",
+      "wp": "WP-04",
+      "severity": "error",
+      "title": "No hardcoded Solaris Sybase TDS endpoint bypassing Wave lock",
+      "check": "forbidden_pattern",
+      "pattern": "sybase://prod-solaris",
+      "caseSensitive": false,
+      "remediation": "Run `factory graph APP-012` to verify shared Sybase table locks and route through Vault datasource."
+    },
+    {
+      "id": "WP04-02",
+      "wp": "WP-04",
+      "severity": "error",
+      "title": "CodeGraph + Sybase MDA shared-table dependency alignment verified",
+      "check": "file_exists",
+      "target": ".factory/wp04-db-alignment.json",
+      "remediation": "Run `factory graph <appId>` and record verified CodeGraph/MDA lock alignment in `.factory/wp04-db-alignment.json`."
+    }
+  ]
+}

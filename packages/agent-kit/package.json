@@ -1,0 +1,21 @@
+{
+  "name": "@factory/agent-kit",
+  "version": "3.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Versioned enterprise migration kit (factory-mode router, 20 principles, 21 playbooks, deterministic checks, schemas, templates, and portal autofill recipes).",
+  "files": [
+    "manifest.json",
+    "architecture/",
+    "codemods/",
+    "engine/",
+    "router/",
+    "principles/",
+    "playbooks/",
+    "schemas/",
+    "rules/",
+    "templates/",
+    "recipes/",
+    "skills/"
+  ]
+}

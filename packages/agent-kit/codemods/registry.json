@@ -1,0 +1,38 @@
+{
+  "version": "3.0.0",
+  "description": "Layer 1 (Inverse Trust Pyramid): Deterministic codemods and template transforms executed before any LLM edit.",
+  "codemods": [
+    {
+      "id": "standard-ecs-dockerfile",
+      "wp": "WP-02",
+      "deterministic": true,
+      "kind": "template",
+      "command": "factory batch-pr --recipe standard-ecs-dockerfile --repos <appId>",
+      "description": "Generate Chainguard non-root Dockerfile with valid HEALTHCHECK CMD."
+    },
+    {
+      "id": "harness-pipeline-yaml",
+      "wp": "WP-03",
+      "deterministic": true,
+      "kind": "template",
+      "command": "factory batch-pr --recipe harness-pipeline-yaml --repos <appId>",
+      "description": "Generate org.factory_ecs_asis_v2 Harness pipeline with Vault mount."
+    },
+    {
+      "id": "vault-secret-injection",
+      "wp": "WP-03",
+      "deterministic": true,
+      "kind": "template",
+      "command": "factory batch-pr --recipe vault-secret-injection --repos <appId>",
+      "description": "Generate HashiCorp Vault secret mapping replacing plaintext properties."
+    },
+    {
+      "id": "legacy-path-rewrite",
+      "wp": "WP-01",
+      "deterministic": true,
+      "kind": "text-rewrite",
+      "command": "factory batch-pr --recipe legacy-path-rewrite --repos <appId>",
+      "description": "Deterministically rewrite legacy Solaris paths and deprecated Artifactory hostnames."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://factory.custody.internal/schemas/decision-trail.schema.json",
+  "title": "Migration Decision Trail (decisions.tsv row contract)",
+  "type": "object",
+  "required": ["timestamp", "step", "decision", "rationale", "status"],
+  "properties": {
+    "timestamp": { "type": "string", "format": "date-time" },
+    "step": { "type": "string", "minLength": 1 },
+    "decision": { "type": "string", "minLength": 1 },
+    "rationale": { "type": "string", "minLength": 1 },
+    "alternativesConsidered": { "type": "string" },
+    "evidenceRef": { "type": "string" },
+    "status": { "type": "string", "enum": ["verified", "pending_human", "blocked"] }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://factory.custody.internal/schemas/wp00-baseline.schema.json",
+  "title": "WP-00 Legacy Baseline Manifest",
+  "type": "object",
+  "required": [
+    "wp",
+    "appId",
+    "appSlug",
+    "verificationLevel",
+    "generatedBy",
+    "agentKitVersion",
+    "fileCount",
+    "baselineSha256",
+    "files",
+    "createdAt"
+  ],
+  "properties": {
+    "wp": { "type": "string", "const": "WP-00" },
+    "appId": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9_-]{1,31}$" },
+    "appSlug": { "type": "string", "minLength": 1 },
+    "verificationLevel": {
+      "type": "string",
+      "enum": ["snapshot_verified", "golden_master_verified"]
+    },
+    "generatedBy": { "type": "string" },
+    "agentKitVersion": { "type": "string" },
+    "gitCommit": { "type": ["string", "null"] },
+    "fileCount": { "type": "integer", "minimum": 1 },
+    "baselineSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "files": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+    },
+    "goldenMaster": {
+      "type": "object",
+      "required": [
+        "buildFingerprintSha256",
+        "sampleDatasetSha256",
+        "legacyOutputSha256",
+        "targetOutputSha256",
+        "parityPassed",
+        "verifiedAt"
+      ],
+      "properties": {
+        "buildFingerprintSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "sampleDatasetSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "legacyOutputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "targetOutputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "parityPassed": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "if": {
+    "properties": {
+      "verificationLevel": { "const": "golden_master_verified" }
+    }
+  },
+  "then": {
+    "required": ["goldenMaster"],
+    "properties": {
+      "goldenMaster": {
+        "properties": {
+          "parityPassed": { "const": true }
+        }
+      }
+    }
+  }
+}

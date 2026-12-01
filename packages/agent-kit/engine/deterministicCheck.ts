@@ -1,0 +1,375 @@
+import { createHash } from 'node:crypto';
+
+export interface DeterministicCheckOutcome {
+  ok: boolean;
+  reason: string;
+}
+
+export interface RuntimeVerifyEvidence {
+  schemaVersion?: string;
+  appId: string;
+  gitCommit: string;
+  status: 'PASS' | 'FAIL' | 'BLOCKED';
+  mode: 'dual_run_parity' | 'smoke_runtime' | 'batch_replay';
+  comparatorVersion: string;
+  fixtureDatasetSha256: string;
+  legacyRunId?: string;
+  targetRunId?: string;
+  diffClusters: number;
+  unexplainedDiffClusters: number;
+  blockedReason?: string;
+  verifiedAt: string;
+}
+
+const SHA256_HEX = /^[a-f0-9]{64}$/i;
+
+/**
+ * Parse `git status --porcelain` without stripping the leading status column.
+ * Fixes the bug where `.trim().slice(3)` truncated the first character of unstaged paths.
+ */
+export function parseGitPorcelainPaths(stdout: string): string[] {
+  const paths: string[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    if (rawLine.length < 4) continue;
+    const payload = rawLine.slice(3).trim();
+    if (!payload) continue;
+    const renameIdx = payload.indexOf(' -> ');
+    const target = renameIdx >= 0 ? payload.slice(renameIdx + 4).trim() : payload;
+    const unquoted =
+      target.startsWith('"') && target.endsWith('"') ? target.slice(1, -1) : target;
+    if (unquoted) paths.push(unquoted);
+  }
+  return [...new Set(paths)].sort();
+}
+
+/**
+ * Strip YAML full-line and inline comments (outside quotes) so comment-only tokens cannot spoof checks.
+ */
+export function stripYamlComments(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      let inSingle = false;
+      let inDouble = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === "'" && !inDouble) inSingle = !inSingle;
+        else if (ch === '"' && !inSingle && line[i - 1] !== '\\') inDouble = !inDouble;
+        else if (ch === '#' && !inSingle && !inDouble) {
+          return line.slice(0, i);
+        }
+      }
+      return line;
+    })
+    .join('\n');
+}
+
+/**
+ * Shared WP02-01 verifier: rejects `HEALTHCHECK NONE`, requires non-root USER and real HEALTHCHECK CMD.
+ */
+export function verifyHardenedDockerfileContent(content: string): DeterministicCheckOutcome {
+  const activeLines = content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('#'));
+
+  const hasFrom = activeLines.some((l) => /^FROM\s+/i.test(l));
+  if (!hasFrom) return { ok: false, reason: 'Dockerfile missing FROM instruction' };
+
+  const userLines = activeLines.filter((l) => /^USER\s+/i.test(l));
+  if (userLines.length === 0) {
+    return { ok: false, reason: 'Dockerfile missing non-root USER instruction' };
+  }
+  const lastUser = userLines[userLines.length - 1] ?? '';
+  if (/^USER\s+(root|0)(?:[:\s]|$)/i.test(lastUser)) {
+    return { ok: false, reason: `Final container runtime user is root (${lastUser})` };
+  }
+
+  const healthLines = activeLines.filter((l) => /^HEALTHCHECK\s+/i.test(l));
+  if (healthLines.length === 0) {
+    return { ok: false, reason: 'Dockerfile missing HEALTHCHECK instruction' };
+  }
+  const lastHealth = healthLines[healthLines.length - 1] ?? '';
+  if (/^HEALTHCHECK\s+NONE\b/i.test(lastHealth)) {
+    return { ok: false, reason: 'Dockerfile explicitly disables healthcheck via HEALTHCHECK NONE' };
+  }
+  if (!/\bCMD\b/i.test(lastHealth)) {
+    return { ok: false, reason: 'Dockerfile HEALTHCHECK must define a CMD probe' };
+  }
+
+  return { ok: true, reason: `non-root (${lastUser}) + active HEALTHCHECK CMD verified` };
+}
+
+/**
+ * Shared WP03-01 verifier: strips YAML comments first so commented-out templates cannot pass.
+ */
+export function verifyHarnessPipelineContent(
+  content: string,
+  expectedAppId?: string,
+): DeterministicCheckOutcome {
+  const active = stripYamlComments(content);
+  if (!active.trim()) {
+    return { ok: false, reason: 'Harness pipeline YAML has no active (non-comment) content' };
+  }
+  if (!/org\.factory_ecs_asis_v2\b/.test(active)) {
+    return {
+      ok: false,
+      reason: 'Missing active template reference `org.factory_ecs_asis_v2`',
+    };
+  }
+  if (!/(?:vaultMount:\s*["']?secret\/custody\/[a-z0-9_-]+|\bvault\b)/im.test(active)) {
+    return { ok: false, reason: 'Missing active Vault secret mount/connector reference' };
+  }
+  if (expectedAppId && !new RegExp(`\\b${expectedAppId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(active)) {
+    return {
+      ok: false,
+      reason: `Harness pipeline does not reference bound appId ${expectedAppId} in active YAML`,
+    };
+  }
+  return { ok: true, reason: 'active org.factory_ecs_asis_v2 + Vault reference verified' };
+}
+
+/**
+ * Shared WP04-02 verifier: requires explicit static + MDA observation provenance when sharedTables is empty.
+ */
+export function verifyWp04DbAlignmentContent(
+  content: string,
+  expectedAppId?: string,
+): DeterministicCheckOutcome {
+  let parsed: Record<string, unknown>;
+  try {
+    const raw = JSON.parse(content) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, reason: 'wp04-db-alignment.json must be a JSON object' };
+    }
+    parsed = raw as Record<string, unknown>;
+  } catch {
+    return { ok: false, reason: 'wp04-db-alignment.json is not valid JSON' };
+  }
+
+  if (expectedAppId && typeof parsed.appId === 'string' && parsed.appId.toUpperCase() !== expectedAppId.toUpperCase()) {
+    return {
+      ok: false,
+      reason: `appId mismatch (manifest=${parsed.appId}, expected=${expectedAppId})`,
+    };
+  }
+
+  if (parsed.aligned !== true) {
+    return { ok: false, reason: 'wp04-db-alignment.json must set aligned=true' };
+  }
+
+  if (!Array.isArray(parsed.sharedTables)) {
+    return { ok: false, reason: 'wp04-db-alignment.json missing sharedTables array' };
+  }
+
+  if (parsed.sharedTables.length === 0) {
+    const hasObservation =
+      (typeof parsed.mdaObservationWindow === 'string' && parsed.mdaObservationWindow.trim().length > 0) ||
+      parsed.mdaAuditChecked === true ||
+      (typeof parsed.staticScanSnapshotId === 'string' && parsed.staticScanSnapshotId.trim().length > 0);
+    if (!hasObservation) {
+      return {
+        ok: false,
+        reason:
+          'sharedTables is empty without provenance (provide mdaObservationWindow, mdaAuditChecked: true, or staticScanSnapshotId)',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    reason: `aligned=true (${parsed.sharedTables.length} shared table(s) verified)`,
+  };
+}
+
+/**
+ * Shared WP00-01 / WP00-02 baseline content verifier.
+ * Ensures golden_master_verified cannot pass with missing goldenMaster, parityPassed !== true,
+ * or differing hashes lacking comparator provenance.
+ */
+export function verifyWp00BaselineContent(
+  content: string,
+  opts: { expectedAppId?: string; requireGoldenMaster?: boolean } = {},
+): DeterministicCheckOutcome {
+  let parsed: Record<string, unknown>;
+  try {
+    const raw = JSON.parse(content) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, reason: 'wp00-baseline.json must be a JSON object' };
+    }
+    parsed = raw as Record<string, unknown>;
+  } catch {
+    return { ok: false, reason: 'wp00-baseline.json is not valid JSON' };
+  }
+
+  if (parsed.wp !== 'WP-00') {
+    return { ok: false, reason: 'wp00-baseline.json missing wp="WP-00"' };
+  }
+  if (typeof parsed.appId !== 'string' || !parsed.appId.trim()) {
+    return { ok: false, reason: 'wp00-baseline.json missing appId' };
+  }
+  if (
+    opts.expectedAppId &&
+    parsed.appId.toUpperCase() !== opts.expectedAppId.toUpperCase()
+  ) {
+    return {
+      ok: false,
+      reason: `appId mismatch (manifest=${parsed.appId}, expected=${opts.expectedAppId})`,
+    };
+  }
+  if (typeof parsed.baselineSha256 !== 'string' || !SHA256_HEX.test(parsed.baselineSha256)) {
+    return { ok: false, reason: 'wp00-baseline.json missing valid 64-char baselineSha256' };
+  }
+  const files = parsed.files;
+  if (!files || typeof files !== 'object' || Array.isArray(files) || Object.keys(files).length === 0) {
+    return { ok: false, reason: 'wp00-baseline.json has empty files map' };
+  }
+
+  const level = parsed.verificationLevel;
+  const gm =
+    parsed.goldenMaster && typeof parsed.goldenMaster === 'object' && !Array.isArray(parsed.goldenMaster)
+      ? (parsed.goldenMaster as Record<string, unknown>)
+      : null;
+
+  if (opts.requireGoldenMaster || level === 'golden_master_verified') {
+    if (!gm) {
+      return {
+        ok: false,
+        reason: 'golden_master_verified requires goldenMaster dual-run evidence object',
+      };
+    }
+    if (gm.parityPassed !== true) {
+      return { ok: false, reason: 'goldenMaster.parityPassed is not true' };
+    }
+    const hashFields = [
+      'buildFingerprintSha256',
+      'sampleDatasetSha256',
+      'legacyOutputSha256',
+      'targetOutputSha256',
+    ] as const;
+    for (const field of hashFields) {
+      if (typeof gm[field] !== 'string' || !SHA256_HEX.test(gm[field])) {
+        return { ok: false, reason: `goldenMaster.${field} must be a valid SHA-256 hex digest` };
+      }
+    }
+    const byteEqual = gm.legacyOutputSha256 === gm.targetOutputSha256;
+    const hasComparator =
+      typeof gm.comparatorVersion === 'string' && gm.comparatorVersion.trim().length > 0;
+    if (!byteEqual && !hasComparator) {
+      return {
+        ok: false,
+        reason:
+          'legacyOutputSha256 differs from targetOutputSha256 without comparatorVersion provenance',
+      };
+    }
+    return {
+      ok: true,
+      reason: byteEqual
+        ? 'Golden Master byte-identical parity verified'
+        : `Golden Master normalized parity verified (comparator=${String(gm.comparatorVersion)})`,
+    };
+  }
+
+  return {
+    ok: true,
+    reason: `WP-00 snapshot bound to ${parsed.appId} (${Object.keys(files).length} files)`,
+  };
+}
+
+/**
+ * Verify Layer 3 runtime/dual-run evidence artifact (`.factory/runtime-verify.json`).
+ */
+export function verifyRuntimeEvidenceContent(
+  content: string,
+  expectedHeadSha?: string,
+): { status: 'PASS' | 'FAIL' | 'BLOCKED'; reason: string; evidence?: RuntimeVerifyEvidence } {
+  let parsed: RuntimeVerifyEvidence;
+  try {
+    parsed = JSON.parse(content) as RuntimeVerifyEvidence;
+  } catch {
+    return { status: 'FAIL', reason: 'runtime-verify.json is not valid JSON' };
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { status: 'FAIL', reason: 'runtime-verify.json must be a JSON object' };
+  }
+  if (expectedHeadSha && parsed.gitCommit && parsed.gitCommit !== expectedHeadSha) {
+    return {
+      status: 'FAIL',
+      reason: `runtime-verify.json gitCommit (${parsed.gitCommit}) does not match PR headSha (${expectedHeadSha})`,
+      evidence: parsed,
+    };
+  }
+  if (parsed.status === 'BLOCKED') {
+    return {
+      status: 'BLOCKED',
+      reason: parsed.blockedReason || 'Runtime verification explicitly marked BLOCKED',
+      evidence: parsed,
+    };
+  }
+  if (parsed.status !== 'PASS') {
+    return {
+      status: 'FAIL',
+      reason: `Runtime verification status is ${String(parsed.status)}`,
+      evidence: parsed,
+    };
+  }
+  if (typeof parsed.unexplainedDiffClusters !== 'number' || parsed.unexplainedDiffClusters > 0) {
+    return {
+      status: 'FAIL',
+      reason: `Runtime parity has ${String(parsed.unexplainedDiffClusters)} unexplained diff cluster(s)`,
+      evidence: parsed,
+    };
+  }
+  if (!SHA256_HEX.test(parsed.fixtureDatasetSha256 ?? '')) {
+    return {
+      status: 'FAIL',
+      reason: 'runtime-verify.json missing valid fixtureDatasetSha256',
+      evidence: parsed,
+    };
+  }
+  return {
+    status: 'PASS',
+    reason: `${parsed.mode} passed (comparator=${parsed.comparatorVersion}, diffClusters=${parsed.diffClusters}, unexplained=0)`,
+    evidence: parsed,
+  };
+}
+
+/**
+ * Recompute and verify `.factory/evidence-manifest.json` integrity against PR headSha.
+ */
+export function verifyEvidenceManifestContent(
+  content: string,
+  expectedHeadSha?: string,
+): DeterministicCheckOutcome {
+  let parsed: Record<string, unknown>;
+  try {
+    const raw = JSON.parse(content) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, reason: 'evidence-manifest.json must be a JSON object' };
+    }
+    parsed = raw as Record<string, unknown>;
+  } catch {
+    return { ok: false, reason: 'evidence-manifest.json is not valid JSON' };
+  }
+
+  const claimedHash = parsed.evidence_sha256;
+  if (typeof claimedHash !== 'string' || !SHA256_HEX.test(claimedHash)) {
+    return { ok: false, reason: 'evidence-manifest.json missing valid evidence_sha256' };
+  }
+
+  const { evidence_sha256: _ignored, ...rest } = parsed;
+  const recomputed = createHash('sha256').update(JSON.stringify(rest), 'utf8').digest('hex');
+  if (recomputed !== claimedHash) {
+    return { ok: false, reason: 'evidence-manifest.json SHA-256 tamper detected' };
+  }
+  if (expectedHeadSha && parsed.gitCommit !== expectedHeadSha) {
+    return {
+      ok: false,
+      reason: `evidence-manifest.json gitCommit (${String(parsed.gitCommit)}) does not match headSha (${expectedHeadSha})`,
+    };
+  }
+  if (parsed.status !== 'passed') {
+    return { ok: false, reason: `evidence-manifest.json status is ${String(parsed.status)}` };
+  }
+  return { ok: true, reason: `evidence_sha256 verified (${claimedHash.slice(0, 12)})` };
+}

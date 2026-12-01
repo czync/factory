@@ -1,0 +1,132 @@
+{
+  "name": "@factory/agent-kit",
+  "version": "3.0.0",
+  "updatedAt": "2026-11-30",
+  "router": "router/factory-mode.md",
+  "guardrails": "rules/guardrails.json",
+  "architecture": "architecture/boundaries.json",
+  "codemods": "codemods/registry.json",
+  "schemas": {
+    "evidenceManifest": "schemas/evidence-manifest.schema.json",
+    "wp00Baseline": "schemas/wp00-baseline.schema.json",
+    "decisionTrail": "schemas/decision-trail.schema.json"
+  },
+  "playbooks": [
+    "as-is-migration",
+    "wp00-baseline-capture",
+    "db-wave-alignment",
+    "modernize-spec-handoff",
+    "pr-auto-review",
+    "investigation",
+    "bug-fix",
+    "refactoring",
+    "feature",
+    "perf-issue",
+    "runtime-forensics",
+    "trace-forensics",
+    "hillclimb",
+    "prototype",
+    "multi-phase-plan",
+    "opening-a-pr",
+    "babysit",
+    "session-pickup",
+    "pause-safely",
+    "authoring-a-skill",
+    "eval"
+  ],
+  "principles": [
+    "laziness-protocol",
+    "foundational-thinking",
+    "redesign-from-first-principles",
+    "subtract-before-you-add",
+    "minimize-reader-load",
+    "outcome-oriented-execution",
+    "exhaust-the-design-space",
+    "build-the-lever",
+    "model-the-domain",
+    "boundary-discipline",
+    "type-system-discipline",
+    "make-operations-idempotent",
+    "migrate-callers-then-delete-legacy-apis",
+    "separate-before-serializing-shared-state",
+    "prove-it-works",
+    "fix-root-causes",
+    "sequence-verifiable-units",
+    "guard-the-context-window",
+    "never-block-on-the-human",
+    "encode-lessons-in-structure"
+  ],
+  "workPackages": [
+    {
+      "id": "WP-00",
+      "title": "Legacy Baseline & Golden Master",
+      "required": true,
+      "summary": "Capture deterministic legacy build fingerprint, anonymized snapshot samples, and dual-run equivalence baseline before refactoring."
+    },
+    {
+      "id": "WP-01",
+      "title": "Repository Hygiene & Secret Protection",
+      "required": true,
+      "summary": "Remove hardcoded credentials, legacy hostnames, and binary/recording artifacts; enforce branch protection."
+    },
+    {
+      "id": "WP-02",
+      "title": "Containerization & Runtime Hardening",
+      "required": true,
+      "summary": "Package workload with approved Chainguard base image, non-root user, and ECS healthcheck endpoint."
+    },
+    {
+      "id": "WP-03",
+      "title": "Harness CI/CD & Vault Secret Injection",
+      "required": true,
+      "summary": "Adopt org.factory_ecs_asis_v2 Harness pipeline template and mount secrets via HashiCorp Vault."
+    },
+    {
+      "id": "WP-04",
+      "title": "Database & Shared Sybase Lock Alignment",
+      "required": true,
+      "summary": "Verify all Sybase table read/write dependencies against CodeGraph + MDA runtime audit before Wave cutover."
+    }
+  ],
+  "batchRecipes": [
+    {
+      "id": "harness-pipeline-yaml",
+      "title": "Standard Harness Pipeline YAML",
+      "targetPath": ".harness/pipeline.yaml",
+      "template": "templates/harness-pipeline.yaml.tmpl",
+      "description": "Add or standardize org.factory_ecs_asis_v2 Harness pipeline with Vault mount and WP-00 gate."
+    },
+    {
+      "id": "standard-ecs-dockerfile",
+      "title": "Hardened ECS Dockerfile",
+      "targetPath": "Dockerfile",
+      "template": "templates/Dockerfile.ecs.tmpl",
+      "description": "Add Chainguard non-root Dockerfile with standard healthcheck."
+    },
+    {
+      "id": "vault-secret-injection",
+      "title": "Vault Secret Injection Config",
+      "targetPath": "config/vault-inject.yaml",
+      "template": "templates/vault-inject.yaml.tmpl",
+      "description": "Generate HashiCorp Vault secret mapping replacing legacy plaintext env/properties."
+    },
+    {
+      "id": "legacy-path-rewrite",
+      "title": "Deterministic Legacy Path Rewrite",
+      "targetPath": "**/*",
+      "replacements": [
+        {
+          "from": "/opt/custody/sybase/interfaces",
+          "to": "/etc/custody/db/interfaces",
+          "caseSensitive": true
+        },
+        {
+          "from": "artifactory-old.corp.internal",
+          "to": "artifactory.aws.corp.internal",
+          "caseSensitive": false
+        }
+      ],
+      "description": "Replace deterministic legacy Solaris paths and deprecated Artifactory hostnames."
+    }
+  ]
+}

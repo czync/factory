@@ -1,0 +1,23 @@
+{
+  "version": "3.0.0",
+  "description": "Deterministic guardrails shared by local `factory verify` and AWS Bedrock AgentCore PR Auto Reviewer Stage 1.",
+  "frozenPaths": [
+    ".factory/wp00-baseline.json"
+  ],
+  "requiredCommitTrailers": [
+    "Migration-App",
+    "Migration-WP",
+    "AI-Tool",
+    "Agent-Kit-Version"
+  ],
+  "asIsMaxChangedFilesWarning": 25,
+  "excuseCommentRules": [
+    {
+      "id": "GUARD-CMT-01",
+      "severity": "warn",
+      "title": "No workaround/hack excuse comments in newly added code",
+      "pattern": "(?://|/\\*|#|--).*\\b(HACK|WORKAROUND|TEMP\\s*FIX|BYPASS\\s*CHECK|SKIP\\s*VERIFY)\\b",
+      "remediation": "Fix the root cause or encode the constraint in @factory/agent-kit rules instead of leaving an excuse comment."
+    }
+  ]
+}

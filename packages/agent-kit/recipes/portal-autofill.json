@@ -1,0 +1,86 @@
+{
+  "version": "2.4.1",
+  "portals": {
+    "sailpoint": {
+      "label": "SailPoint AWS Role Group",
+      "urlPattern": "https://sailpoint.corp.internal/identityiq/request",
+      "submitPolicy": "human-click-required",
+      "fields": [
+        {
+          "name": "appId",
+          "selector": "input[name='application_id']",
+          "source": "appId",
+          "required": true
+        },
+        {
+          "name": "roleName",
+          "selector": "input[name='entitlement_name']",
+          "source": "iamRole",
+          "required": true
+        },
+        {
+          "name": "costCenter",
+          "selector": "input[name='cost_center']",
+          "source": "costCenter",
+          "required": true
+        },
+        {
+          "name": "namespace",
+          "selector": "input[name='aws_namespace']",
+          "source": "namespace",
+          "required": true
+        }
+      ]
+    },
+    "cyberark": {
+      "label": "CyberArk Safe & Vault Mount",
+      "urlPattern": "https://cyberark.corp.internal/PasswordVault/v10/safes/new",
+      "submitPolicy": "human-click-required",
+      "fields": [
+        {
+          "name": "safeName",
+          "selector": "input[name='safeName']",
+          "source": "vaultSafe",
+          "required": true
+        },
+        {
+          "name": "ownerGroup",
+          "selector": "input[name='ownerGroup']",
+          "source": "iamRole",
+          "required": true
+        },
+        {
+          "name": "costCenter",
+          "selector": "input[name='costCenter']",
+          "source": "costCenter",
+          "required": true
+        }
+      ]
+    },
+    "servicenow": {
+      "label": "ServiceNow Standard Change / Firewall Request",
+      "urlPattern": "https://servicenow.corp.internal/sp?id=sc_cat_item",
+      "submitPolicy": "human-click-required",
+      "fields": [
+        {
+          "name": "shortDescription",
+          "selector": "input[name='short_description']",
+          "source": "changeSummary",
+          "required": true
+        },
+        {
+          "name": "cmdbCi",
+          "selector": "input[name='cmdb_ci']",
+          "source": "appId",
+          "required": true
+        },
+        {
+          "name": "costCenter",
+          "selector": "input[name='cost_center']",
+          "source": "costCenter",
+          "required": true
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+pipeline:
+  name: "{{APP_SLUG}}"
+  identifier: "{{APP_IDENTIFIER}}"
+  projectIdentifier: custody_aws_migration
+  orgIdentifier: custody
+  template:
+    templateRef: org.factory_ecs_asis_v2
+    versionLabel: "2.4.1"
+  properties:
+    appId: "{{APP_ID}}"
+    costCenter: "{{COST_CENTER}}"
+    vaultMount: "secret/custody/{{APP_ID_LOWER}}"
+    wp00BaselineRequired: true
+    artifactRegistry: artifactory.aws.corp.internal

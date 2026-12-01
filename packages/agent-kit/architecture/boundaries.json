@@ -1,0 +1,41 @@
+{
+  "version": "3.0.0",
+  "description": "Layer 1 (Inverse Trust Pyramid): Deterministic repository architecture boundaries, forbidden legacy APIs, and golden reference templates. Plug real Custody app profiles here as pilots complete.",
+  "asIsReadOnlyGlobs": [
+    ".factory/wp00-baseline.json"
+  ],
+  "forbiddenApis": [
+    {
+      "id": "ARCH-API-01",
+      "wp": "WP-01",
+      "severity": "error",
+      "title": "Deprecated Solaris Sybase interfaces path",
+      "pattern": "/opt/custody/sybase/interfaces",
+      "replacement": "/etc/custody/db/interfaces or Vault-injected datasource URI",
+      "goldenReference": "packages/agent-kit/templates/vault-inject.yaml.tmpl"
+    },
+    {
+      "id": "ARCH-API-02",
+      "wp": "WP-04",
+      "severity": "error",
+      "title": "Direct Solaris Sybase TDS endpoint bypassing Wave lock",
+      "pattern": "sybase://prod-solaris",
+      "replacement": "Vault-managed Oracle/Sybase datasource aligned with WP-04 ledger",
+      "goldenReference": "packages/agent-kit/templates/vault-inject.yaml.tmpl"
+    }
+  ],
+  "goldenSampleApps": [
+    {
+      "stack": "netcobol-sybase-autosys",
+      "status": "placeholder",
+      "referenceAppId": "TBD-PILOT-COBOL-01",
+      "notes": "Bind the first clean migrated NetCOBOL + Sybase + AutoSys pilot repo here so subsequent waves copy verified patterns."
+    },
+    {
+      "stack": "java-ecs-vault",
+      "status": "placeholder",
+      "referenceAppId": "TBD-PILOT-JAVA-01",
+      "notes": "Bind the first clean migrated Java + Chainguard ECS + Harness pilot repo here."
+    }
+  ]
+}
