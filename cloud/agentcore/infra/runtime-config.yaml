@@ -1,0 +1,41 @@
+# Deployment inputs. Resolve placeholders in the target AWS account before provisioning.
+image: ${ECR_IMAGE_DIGEST}
+platform: linux/arm64
+protocolConfiguration:
+  serverProtocol: HTTP
+networkConfiguration:
+  networkMode: VPC
+  networkModeConfig:
+    subnets: ['${PRIVATE_SUBNET_A}', '${PRIVATE_SUBNET_B}']
+    securityGroups: ['${RUNTIME_SECURITY_GROUP}']
+privateLinkServices:
+  - com.amazonaws.${AWS_REGION}.bedrock-runtime
+  - com.amazonaws.${AWS_REGION}.bedrock-agentcore
+privateRoutes: [factory-server, ghe]
+lifecycleConfiguration:
+  idleRuntimeSessionTimeout: 900
+  maxLifetime: 3600
+runtimes:
+  factory-pr-reviewer:
+    agentRuntimeName: factory_pr_reviewer
+    roleArn: ${PR_REVIEWER_ROLE_ARN}
+    gatewayPolicyTemplate: policies/pr-reviewer.cedar
+    environmentVariables:
+      WORKER_MODE: pr-reviewer
+      FACTORY_SERVER_URL: ${FACTORY_SERVER_URL}
+      GHE_ORIGIN: ${GHE_ORIGIN}
+      BEDROCK_MODEL_ID: ${PR_MODEL_ID}
+    secrets: [FACTORY_MCP_TOKEN, GHE_READ_TOKEN]
+  factory-knowledge-builder:
+    agentRuntimeName: factory_knowledge_builder
+    roleArn: ${KB_BUILDER_ROLE_ARN}
+    gatewayPolicyTemplate: policies/kb-builder.cedar
+    environmentVariables:
+      WORKER_MODE: kb-builder
+      FACTORY_SERVER_URL: ${FACTORY_SERVER_URL}
+      GHE_ORIGIN: ${GHE_ORIGIN}
+      BEDROCK_MODEL_ID: ${WIKI_MODEL_ID}
+    secrets: [FACTORY_INGEST_TOKEN, GHE_READ_TOKEN]
+dispatcher:
+  permittedAction: bedrock-agentcore:InvokeAgentRuntime
+  resources: ['${AGENTCORE_PR_RUNTIME_ARN}', '${AGENTCORE_KB_RUNTIME_ARN}']
