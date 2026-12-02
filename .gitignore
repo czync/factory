@@ -4,3 +4,4 @@ dist/
 *.local
 
 .factory-server-state.json
+.research/
