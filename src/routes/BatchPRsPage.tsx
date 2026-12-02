@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -11,8 +12,10 @@ import {
 } from '@phosphor-icons/react';
 import { CheckboxField, SelectField } from '../components/ui/Primitives';
 import { BlurCrossfade } from '../components/uipros/blur-crossfade';
+import { DiffTimeline, type DiffEdit } from '../components/uipros/diff-timeline-clean';
 import { MultiStateBadge, type BadgeExecutionState } from '../components/uipros/multi-state-badge';
 import { NumberTicker } from '../components/uipros/number-ticker';
+import { SegmentedControl, type SegmentOption } from '../components/uipros/segmented-control-clean';
 import { ShimmerText } from '../components/uipros/shimmer-loader';
 import { type BatchTargetRepo } from '../data/executionData';
 import { useFactory } from '../data/store';
@@ -274,340 +277,346 @@ export function BatchPRsPage() {
   const totalOpenCount = activeRecipe.repos.filter((r) => r.status === 'pr-open').length;
   const totalMergedCount = activeRecipe.repos.filter((r) => r.status === 'merged').length;
 
-  return (
-    <div
-      className="grid flex-1 min-h-0 overflow-hidden"
-      style={{ gridTemplateColumns: '330px 1fr' }}
-    >
-      {/* LEFT PANE: Recipe Selector + Checkable Target Repos */}
-      <aside
-        className="flex flex-col min-h-0 overflow-y-auto"
-        style={{
-          borderRight: '1px solid var(--border-hairline)',
-          background: 'var(--bg-surface)',
-        }}
-      >
-        {/* Recipes Section */}
-        <div
-          className="flex items-center justify-between px-4 py-2.5 shrink-0"
-          style={{
-            borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--bg-subtle)',
-          }}
-        >
-          <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>
-            Deterministic Recipes
-          </span>
-          <span
-            className="text-[11px] font-mono tabular-nums"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            agent-kit v{activeRecipe.agentKitVersion}
-          </span>
-        </div>
+  const diffTimelineEdits = useMemo<DiffEdit[]>(() => {
+    const fileBase = activeRecipe.targetFile.split('/').pop() ?? activeRecipe.targetFile;
+    return activeRecipe.repos.map((repo, idx) => ({
+      at: (idx + 1) * 14,
+      file: `${repo.repoName}/${fileBase}`,
+      added: Math.max(1, repo.additions),
+      removed: repo.deletions,
+      diff: repo.diffLines
+        .filter((l) => l.type !== 'hunk')
+        .slice(0, 6)
+        .map((l) => ({
+          kind: l.type === 'add' ? 'add' : l.type === 'del' ? 'del' : 'ctx',
+          text: l.content,
+        })),
+    }));
+  }, [activeRecipe]);
 
-        <div>
-          {recipes.map((recipe) => {
-            const isActive = recipe.id === activeRecipe.id;
+  return (
+    <section className="marlow-page" aria-label="Deterministic Batch Pull Requests">
+      {/* Marlow Breadcrumbs */}
+      <div className="marlow-crumbs">
+        <Link to="/">Workspace</Link>
+        <span className="marlow-crumbs-sep">›</span>
+        <span>Batch PRs</span>
+        <span className="marlow-crumbs-sep">›</span>
+        <span className="marlow-crumbs-cur">{activeRecipe.name}</span>
+      </div>
+
+      {/* Marlow Title + Primary CTA Row */}
+      <div className="marlow-title-row">
+        <h1 className="marlow-h1">
+          <span>Batch PR Campaign:</span>
+          <span className="marlow-h1-scope">{activeRecipe.name}</span>
+        </h1>
+
+        <div className="marlow-actions">
+          <button
+            type="button"
+            disabled={eligibleCheckedIds.length === 0 || isBusy}
+            aria-busy={isBusy || undefined}
+            onClick={handleOpenBatchPrs}
+            className="btn-primary"
+          >
+            {isBusy && busyOpeningCount !== null ? (
+              <ShimmerText duration={0.9}>
+                Opening {busyOpeningCount} PR{busyOpeningCount === 1 ? '' : 's'}…
+              </ShimmerText>
+            ) : readyRepos.length === 0 ? (
+              <>
+                <CheckCircle size={15} weight="fill" />
+                <span>All PRs Open</span>
+              </>
+            ) : eligibleCheckedIds.length === 0 ? (
+              <>
+                <GitPullRequest size={15} weight="bold" />
+                <span>Select Repos</span>
+              </>
+            ) : (
+              <>
+                <GitPullRequest size={15} weight="bold" />
+                <span className="tabular-nums">
+                  Open <NumberTicker value={eligibleCheckedIds.length} duration={200} /> Batch PR
+                  {eligibleCheckedIds.length === 1 ? '' : 's'}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Marlow Metadata Strip */}
+      <div className="marlow-meta">
+        <span className="marlow-meta-strong">{activeRecipe.wpRef}</span>
+        <span>Target File: {activeRecipe.targetFile}</span>
+        <span>agent-kit: v{activeRecipe.agentKitVersion}</span>
+        <span>
+          PRs: <NumberTicker value={totalOpenCount} duration={200} /> open ·{' '}
+          <NumberTicker value={totalMergedCount} duration={200} /> merged
+        </span>
+        <MultiStateBadge
+          state={isBusy ? 'processing' : syncBadgeState}
+          labels={{
+            idle: 'Dry-run ready',
+            processing: 'Syncing run…',
+            success: 'Run persisted',
+            error: 'Local dry-run',
+          }}
+        />
+      </div>
+
+      {/* Marlow Underline Recipe Tabs (gliding spring indicator) */}
+      <div className="mt-4">
+        <SegmentedControl<typeof activeRecipe.id>
+          variant="underline"
+          kind="tabs"
+          size="md"
+          value={activeRecipe.id}
+          onChange={setActiveRecipeId}
+          aria-label="Deterministic recipes"
+          options={recipes.map((recipe): SegmentOption<typeof activeRecipe.id> => {
             const readyCount = recipe.repos.filter((r) => r.status === 'ready').length;
             const openCount = recipe.repos.filter((r) => r.status === 'pr-open').length;
-            const mergedCount = recipe.repos.filter((r) => r.status === 'merged').length;
-
-            const pillLabel =
-              readyCount > 0
-                ? `${readyCount} ready`
-                : openCount > 0
-                  ? `${openCount} open`
-                  : `${mergedCount} merged`;
-
-            const pillTone =
-              readyCount > 0 || openCount > 0
-                ? {
-                    bg:
-                      openCount > 0 && readyCount === 0 ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                    color:
-                      openCount > 0 && readyCount === 0
-                        ? 'var(--accent-text)'
-                        : 'var(--text-secondary)',
-                    border:
-                      openCount > 0 && readyCount === 0
-                        ? '1px solid var(--accent-border)'
-                        : '1px solid var(--border-hairline)',
-                  }
-                : {
-                    bg: 'var(--emerald-soft)',
-                    color: 'var(--emerald-text)',
-                    border: '1px solid var(--signal-ok-line)',
-                  };
-
-            return (
-              <button
-                key={recipe.id}
-                type="button"
-                aria-current={isActive ? 'true' : undefined}
-                data-selected={isActive || undefined}
-                onClick={() => setActiveRecipeId(recipe.id)}
-                className="row-item w-full text-left px-4 py-3 cursor-pointer"
-                style={{
-                  borderBottom: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div className="flex items-center justify-between gap-2 mb-0.5">
-                  <span
-                    className="text-[12.5px] font-medium truncate font-mono"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    {recipe.name}
-                  </span>
-                  <span
-                    className="text-[11px] font-medium px-1.5 py-0.5 rounded-[5px] shrink-0 tabular-nums"
-                    style={{
-                      background: pillTone.bg,
-                      color: pillTone.color,
-                      border: pillTone.border,
-                    }}
-                  >
-                    {pillLabel}
-                  </span>
-                </div>
-                <div
-                  className="text-[11.5px] leading-[1.4]"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  {recipe.summary}
-                </div>
-              </button>
-            );
+            return {
+              value: recipe.id,
+              label: <span className="font-mono text-[13.5px]">{recipe.name}</span>,
+              count: readyCount > 0 ? readyCount : `${openCount} open`,
+            };
           })}
-        </div>
+        />
+      </div>
 
-        {/* Target Repositories Section */}
-        <div
-          className="flex items-center justify-between px-4 py-2.5 shrink-0"
+      {/* Crisp Marlow Card Hosting Target Repos + Unified Diff Viewer */}
+      <div className="marlow-card mt-4 grid flex-1 grid-cols-1 xl:grid-cols-[316px_minmax(0,1fr)]">
+        {/* LEFT PANE: Recipe Summary + Checkable Target Repos */}
+        <aside
+          className="flex flex-col min-h-0 overflow-y-auto border-b xl:border-b-0 xl:border-r"
           style={{
-            borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--bg-subtle)',
-          }}
-        >
-          <span
-            className="text-[11px] font-medium tabular-nums"
-            style={{ color: 'var(--text-tertiary)' }}
-          >
-            Target Repositories (<NumberTicker value={eligibleCheckedIds.length} duration={200} />{' '}
-            selected)
-          </span>
-          <div className="flex items-center gap-1 text-[11px]">
-            <button
-              type="button"
-              onClick={handleSelectAll}
-              disabled={readyRepos.length === 0 || isBusy}
-              className="chip rounded-[5px] px-1.5 py-0.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ color: 'var(--accent-text)' }}
-            >
-              Select All
-            </button>
-            <span style={{ color: 'var(--text-tertiary)' }}>·</span>
-            <button
-              type="button"
-              onClick={handleSelectNone}
-              disabled={eligibleCheckedIds.length === 0 || isBusy}
-              className="chip rounded-[5px] px-1.5 py-0.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              None
-            </button>
-          </div>
-        </div>
-
-        <div role="group" aria-label="Target repositories" className="flex-1">
-          {activeRecipe.repos.map((repo, idx) => {
-            const isChecked = eligibleCheckedIds.includes(repo.appId);
-            const isPreviewed = repo.appId === previewRepo.appId;
-            const isReady = repo.status === 'ready';
-            const badgeKey = `${repo.status}-${repo.prNumber ?? 'diff'}`;
-
-            return (
-              <div
-                key={repo.appId}
-                data-selected={isPreviewed || undefined}
-                className="row-item flex items-center gap-2.5 px-4 py-2.5 text-[12px]"
-                style={{
-                  borderBottom: '1px solid var(--border-hairline)',
-                }}
-              >
-                <CheckboxField
-                  checked={isChecked}
-                  disabled={!isReady || isBusy}
-                  ariaLabel={`Select ${repo.appId} ${repo.repoName} for batch PR`}
-                  onCheckedChange={() => handleToggleRepo(repo.appId)}
-                  className="shrink-0"
-                />
-
-                <button
-                  type="button"
-                  ref={(el) => {
-                    repoRowRefs.current[idx] = el;
-                  }}
-                  aria-current={isPreviewed ? 'true' : undefined}
-                  aria-label={`Preview diff for ${repo.appId} ${repo.repoName}`}
-                  onClick={() =>
-                    setPreviewAppByRecipe((prev) => ({
-                      ...prev,
-                      [activeRecipe.id]: repo.appId,
-                    }))
-                  }
-                  onKeyDown={(e) => handleRepoRowKeyDown(e, idx)}
-                  className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
-                >
-                  <span className="min-w-0 truncate">
-                    <span
-                      className="tabular-nums mr-1.5 font-mono"
-                      style={{
-                        color: 'var(--text-primary)',
-                        fontWeight: isPreviewed ? 500 : 400,
-                      }}
-                    >
-                      {repo.appId}
-                    </span>
-                    <span style={{ color: 'var(--text-secondary)' }}>{repo.repoName}</span>
-                  </span>
-
-                  <span className="shrink-0 flex items-center gap-1.5">
-                    <BlurCrossfade id={badgeKey} as="span" duration={180} blur={2} morph="none">
-                      {repo.status === 'pr-open' && repo.prNumber ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-mono tabular-nums"
-                          style={{
-                            background: 'var(--accent-soft)',
-                            color: 'var(--accent-text)',
-                            border: '1px solid var(--accent-border)',
-                          }}
-                        >
-                          <GitPullRequest size={11} />#{repo.prNumber}
-                        </span>
-                      ) : repo.status === 'merged' && repo.prNumber ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums"
-                          style={{
-                            background: 'var(--emerald-soft)',
-                            color: 'var(--emerald-text)',
-                            border: '1px solid var(--signal-ok-line)',
-                          }}
-                        >
-                          <span className="font-mono">#{repo.prNumber}</span> Merged
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-mono tabular-nums">
-                          <span style={{ color: 'var(--emerald-text)' }}>+{repo.additions}</span>{' '}
-                          <span style={{ color: 'var(--rose-text)' }}>-{repo.deletions}</span>
-                        </span>
-                      )}
-                    </BlurCrossfade>
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </aside>
-
-      {/* RIGHT PANE: Unified Diff Viewer */}
-      <section
-        className="flex flex-col min-h-0 overflow-hidden"
-        style={{ background: 'var(--bg-canvas)' }}
-      >
-        {/* Diff Header */}
-        <div
-          className="flex items-center justify-between gap-3 px-4 py-2.5 shrink-0"
-          style={{
-            borderBottom: '1px solid var(--border-hairline)',
+            borderColor: 'var(--border-hairline)',
             background: 'var(--bg-surface)',
           }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="shrink-0 inline-flex" style={{ color: 'var(--text-secondary)' }}>
-              <FileCode size={15} />
-            </span>
+          <div
+            className="px-4 py-3 text-[12.5px] leading-[1.45]"
+            style={{
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {activeRecipe.summary}
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-2 px-4 py-2 shrink-0"
+            style={{
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-surface)',
+            }}
+          >
             <span
-              className="text-[12px] font-medium truncate font-mono"
-              title={activeRecipe.targetFile}
-              style={{ color: 'var(--text-primary)' }}
+              className="text-[12px] font-semibold tabular-nums"
+              style={{ color: 'var(--text-tertiary)' }}
             >
-              {activeRecipe.targetFile}
+              Repositories (<NumberTicker value={eligibleCheckedIds.length} duration={200} />/
+              {activeRecipe.repos.length})
             </span>
-            <span style={{ color: 'var(--text-tertiary)' }}>·</span>
-            {/* Styled Base UI SelectField replacing raw OS <select> */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                className="text-[11.5px] whitespace-nowrap"
-                style={{ color: 'var(--text-tertiary)' }}
+
+            <div className="flex items-center gap-1 text-[12px]">
+              <button
+                type="button"
+                onClick={handleSelectAll}
+                disabled={readyRepos.length === 0 || isBusy}
+                className="chip h-6 rounded-[5px] px-2 font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ color: 'var(--accent-text)' }}
               >
-                Dry-run:
-              </span>
-              <SelectField<string>
-                ariaLabel="Preview repository diff"
-                size="sm"
-                mono
-                value={previewRepo.appId}
-                options={repoSelectOptions}
-                onChange={(nextAppId) =>
-                  setPreviewAppByRecipe((prev) => ({
-                    ...prev,
-                    [activeRecipe.id]: nextAppId,
-                  }))
-                }
-                triggerClassName="max-w-[230px]"
-              />
+                All
+              </button>
+              <button
+                type="button"
+                onClick={handleSelectNone}
+                disabled={eligibleCheckedIds.length === 0 || isBusy}
+                className="chip h-6 rounded-[5px] px-2 font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Clear
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div role="group" aria-label="Target repositories" className="flex-1">
+            {activeRecipe.repos.map((repo, idx) => {
+              const isChecked = eligibleCheckedIds.includes(repo.appId);
+              const isPreviewed = repo.appId === previewRepo.appId;
+              const isReady = repo.status === 'ready';
+              const badgeKey = `${repo.status}-${repo.prNumber ?? 'diff'}`;
+
+              return (
+                <div
+                  key={repo.appId}
+                  data-selected={isPreviewed || undefined}
+                  className="row-item flex items-center gap-2.5 px-4 py-3 text-[13px]"
+                  style={{
+                    borderBottom: '1px solid var(--border-hairline)',
+                  }}
+                >
+                  <CheckboxField
+                    checked={isChecked}
+                    disabled={!isReady || isBusy}
+                    ariaLabel={`Select ${repo.appId} ${repo.repoName} for batch PR`}
+                    onCheckedChange={() => handleToggleRepo(repo.appId)}
+                    className="shrink-0"
+                  />
+
+                  <button
+                    type="button"
+                    ref={(el) => {
+                      repoRowRefs.current[idx] = el;
+                    }}
+                    aria-current={isPreviewed ? 'true' : undefined}
+                    aria-label={`Preview diff for ${repo.appId} ${repo.repoName}`}
+                    onClick={() =>
+                      setPreviewAppByRecipe((prev) => ({
+                        ...prev,
+                        [activeRecipe.id]: repo.appId,
+                      }))
+                    }
+                    onKeyDown={(e) => handleRepoRowKeyDown(e, idx)}
+                    className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
+                  >
+                    <span className="min-w-0 truncate">
+                      <span
+                        className="tabular-nums mr-1.5 font-mono"
+                        style={{
+                          color: 'var(--text-primary)',
+                          fontWeight: isPreviewed ? 600 : 500,
+                        }}
+                      >
+                        {repo.appId}
+                      </span>
+                      <span style={{ color: 'var(--text-secondary)' }}>{repo.repoName}</span>
+                    </span>
+
+                    <span className="shrink-0 flex items-center gap-1.5">
+                      <BlurCrossfade id={badgeKey} as="span" duration={180} blur={2} morph="none">
+                        {repo.status === 'pr-open' && repo.prNumber ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-mono tabular-nums"
+                            style={{
+                              background: 'var(--accent-soft)',
+                              color: 'var(--accent-text)',
+                              border: '1px solid var(--accent-border)',
+                            }}
+                          >
+                            <GitPullRequest size={11} />#{repo.prNumber}
+                          </span>
+                        ) : repo.status === 'merged' && repo.prNumber ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums"
+                            style={{
+                              background: 'var(--emerald-soft)',
+                              color: 'var(--emerald-text)',
+                              border: '1px solid var(--signal-ok-line)',
+                            }}
+                          >
+                            <span className="font-mono">#{repo.prNumber}</span> Merged
+                          </span>
+                        ) : (
+                          <span className="text-[11.5px] font-mono tabular-nums">
+                            <span style={{ color: 'var(--emerald-text)' }}>+{repo.additions}</span>{' '}
+                            <span style={{ color: 'var(--rose-text)' }}>-{repo.deletions}</span>
+                          </span>
+                        )}
+                      </BlurCrossfade>
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* RIGHT PANE: Unified Diff Viewer */}
+        <div
+          className="flex flex-col min-h-0 overflow-hidden"
+          style={{ background: 'var(--bg-surface)' }}
+        >
+          {/* Diff Header */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 shrink-0"
+            style={{
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-subtle)',
+            }}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="shrink-0 inline-flex" style={{ color: 'var(--text-secondary)' }}>
+                <FileCode size={16} />
+              </span>
+              <span
+                className="text-[12.5px] font-semibold truncate font-mono"
+                title={activeRecipe.targetFile}
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {activeRecipe.targetFile}
+              </span>
+              <span style={{ color: 'var(--text-tertiary)' }}>·</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className="text-[12px] whitespace-nowrap"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  Preview:
+                </span>
+                <SelectField<string>
+                  ariaLabel="Preview repository diff"
+                  size="sm"
+                  mono
+                  value={previewRepo.appId}
+                  options={repoSelectOptions}
+                  onChange={(nextAppId) =>
+                    setPreviewAppByRecipe((prev) => ({
+                      ...prev,
+                      [activeRecipe.id]: nextAppId,
+                    }))
+                  }
+                  triggerClassName="max-w-[310px]"
+                />
+              </div>
+            </div>
+
             <span
-              className="hidden 2xl:inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-[5px]"
+              className="inline-flex items-center gap-1.5 text-[11.5px] font-mono px-2.5 py-1 rounded-[5px]"
               style={{
                 color: 'var(--text-secondary)',
-                background: 'var(--bg-subtle)',
+                background: 'var(--bg-surface)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
               <GitBranch size={12} />
               {previewRepo.branchName}
             </span>
-
-            <button
-              type="button"
-              disabled={eligibleCheckedIds.length === 0 || isBusy}
-              aria-busy={isBusy || undefined}
-              onClick={handleOpenBatchPrs}
-              className="btn-primary h-7 px-3"
-            >
-              {isBusy && busyOpeningCount !== null ? (
-                <ShimmerText duration={0.9}>
-                  Opening {busyOpeningCount} PR{busyOpeningCount === 1 ? '' : 's'}…
-                </ShimmerText>
-              ) : readyRepos.length === 0 ? (
-                <>
-                  <CheckCircle size={13} weight="fill" />
-                  <span>All PRs open</span>
-                </>
-              ) : eligibleCheckedIds.length === 0 ? (
-                <>
-                  <GitPullRequest size={13} weight="bold" />
-                  <span>Select repos to open PRs</span>
-                </>
-              ) : (
-                <>
-                  <GitPullRequest size={13} weight="bold" />
-                  <span className="tabular-nums">
-                    Open <NumberTicker value={eligibleCheckedIds.length} duration={200} /> Batch PR
-                    {eligibleCheckedIds.length === 1 ? '' : 's'}
-                  </span>
-                </>
-              )}
-            </button>
           </div>
-        </div>
 
-        {/* Confirmation / PR Tracking Bar */}
+          {/* Interactive Diff Timeline (edit-by-edit line addition/removal chart across target repos) */}
+          <div
+            className="px-4 py-3 shrink-0"
+            style={{
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-subtle)',
+            }}
+          >
+            <DiffTimeline
+              agent={{ id: activeRecipe.id, name: `agent-kit v${activeRecipe.agentKitVersion}` }}
+              context={`${activeRecipe.name} · ${activeRecipe.repos.length} repos`}
+              edits={diffTimelineEdits}
+              live={isBusy}
+              maxRows={5}
+            />
+          </div>
+
+          {/* Confirmation / PR Tracking Bar */}
         <AnimatePresence initial={false}>
           {lastBatchResult && lastBatchResult.records.length > 0 && (
             <motion.div
@@ -743,49 +752,34 @@ export function BatchPRsPage() {
 
         {/* Bottom Safety & Tracking Strip */}
         <div
-          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[11px] shrink-0"
+          className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-[11.5px] shrink-0"
           style={{
             borderTop: '1px solid var(--border-hairline)',
-            background: 'var(--bg-surface)',
+            background: 'var(--bg-subtle)',
             color: 'var(--text-secondary)',
           }}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck size={13} color="var(--emerald)" />
+            <ShieldCheck size={14} color="var(--emerald)" />
             <span className="truncate">
               Deterministic template only (<span className="font-mono">{activeRecipe.wpRef}</span>)
               · Never pushes directly to default branch
             </span>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <MultiStateBadge
-              state={isBusy ? 'processing' : syncBadgeState}
-              labels={{
-                idle: 'Dry-run ready',
-                processing: 'Syncing run…',
-                success: 'Run persisted',
-                error: 'Local dry-run',
-              }}
-            />
-            <div
-              className="flex items-center gap-2 font-mono tabular-nums"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              <span className="inline-flex items-center gap-1 2xl:hidden">
-                <GitBranch size={11} />
-                {previewRepo.branchName}
-              </span>
-              <span className="2xl:hidden">·</span>
-              <span>{previewRepo.ghePath}</span>
-              <span>·</span>
-              <span>
-                <NumberTicker value={totalOpenCount} duration={200} /> open /{' '}
-                <NumberTicker value={totalMergedCount} duration={200} /> merged
-              </span>
-            </div>
+          <div
+            className="flex items-center gap-2 font-mono tabular-nums"
+            style={{ color: 'var(--text-tertiary)' }}
+          >
+            <span>{previewRepo.ghePath}</span>
+            <span>·</span>
+            <span>
+              <NumberTicker value={totalOpenCount} duration={200} /> open /{' '}
+              <NumberTicker value={totalMergedCount} duration={200} /> merged
+            </span>
           </div>
         </div>
-      </section>
-    </div>
+        </div>
+      </div>
+    </section>
   );
 }

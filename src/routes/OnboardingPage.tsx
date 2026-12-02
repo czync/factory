@@ -55,10 +55,10 @@ const WAVE_FILTER_PILLS: readonly { value: WaveFilter; label: string }[] = [
   { value: 'W2', label: 'W2' },
 ];
 
-const STATUS_FILTER_OPTIONS: SegmentOption<StatusFilter>[] = [
-  { value: 'ALL', label: 'All' },
-  { value: 'ACTIVE', label: 'Active' },
-  { value: 'DONE', label: 'Complete' },
+const STATUS_FILTER_OPTIONS: readonly { value: StatusFilter; label: string }[] = [
+  { value: 'ALL', label: 'All Applications' },
+  { value: 'ACTIVE', label: 'Active Queue' },
+  { value: 'DONE', label: 'Simulated Complete' },
 ];
 
 function nowTimestamp(): string {
@@ -354,68 +354,133 @@ export function OnboardingPage() {
   }));
 
   return (
-    <div
-      className="grid flex-1 min-h-0 overflow-hidden"
-      style={{ gridTemplateColumns: '296px 1fr' }}
-    >
-      {/* LEFT PANE: App Queue */}
-      <aside
-        className="flex flex-col min-h-0 overflow-hidden"
-        style={{
-          borderRight: '1px solid var(--border-hairline)',
-          background: 'var(--bg-surface)',
-        }}
-      >
-        {/* Queue Header */}
-        <div
-          className="flex items-center justify-between px-4 py-2.5 shrink-0"
-          style={{
-            borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--bg-subtle)',
-          }}
-        >
-          <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>
-            Onboarding Queue
-          </span>
-          <span
-            className="text-[11px] tabular-nums"
-            style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}
-          >
-            <NumberTicker value={filteredApps.length} duration={220} />/{apps.length} apps
-          </span>
-        </div>
+    <section className="marlow-page" aria-label="Application Onboarding Workbench">
+      {/* Marlow Breadcrumbs */}
+      <div className="marlow-crumbs">
+        <Link to="/">Workspace</Link>
+        <span className="marlow-crumbs-sep">›</span>
+        <span>Onboarding</span>
+        <span className="marlow-crumbs-sep">›</span>
+        <span className="marlow-crumbs-cur">{selectedApp.id}</span>
+      </div>
 
-        {/* Harmonized Filter Bar: tray for Status + compact inline pills for Wave */}
-        <div
-          className="flex flex-col gap-2 px-3 py-2.5 shrink-0"
-          style={{
-            borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--bg-subtle)',
-          }}
-        >
-          <SegmentedControl<StatusFilter>
-            aria-label="Filter queue by status"
-            variant="tray"
-            size="sm"
-            kind="radio"
-            fullWidth
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={STATUS_FILTER_OPTIONS}
+      {/* Marlow Title + Primary Actions Row (uniform 34px controls) */}
+      <div className="marlow-title-row">
+        <h1 className="marlow-h1">
+          <span>Onboarding:</span>
+          <span className="marlow-h1-scope">
+            {selectedApp.id} · {selectedApp.name}
+          </span>
+        </h1>
+
+        <div className="marlow-actions">
+          <CopyButton
+            text={cliCommand}
+            label="Copy CLI"
+            copiedLabel="Copied CLI"
+            variant="secondary"
+            size="md"
+            onCopied={() => notifyCopied(`${selectedApp.id} onboarding CLI`)}
           />
 
-          <div
-            role="radiogroup"
-            aria-label="Filter queue by wave"
-            className="flex items-center justify-between gap-1"
-          >
+          {progress.isComplete ? (
             <span
-              className="text-[11px] font-medium px-1"
-              style={{ color: 'var(--text-tertiary)' }}
+              className="inline-flex items-center gap-1.5 h-[34px] px-3.5 rounded-[6px] text-[13.5px] font-semibold"
+              style={{
+                background: 'var(--emerald-soft)',
+                color: 'var(--emerald-text)',
+                border: '1px solid var(--signal-ok-line)',
+              }}
             >
-              Wave
+              <CheckCircle size={15} weight="fill" />
+              <span>Simulation Complete</span>
             </span>
-            <div className="flex items-center gap-1">
+          ) : (
+            <button
+              type="button"
+              disabled={!nextStep || isSelectedAppBusy}
+              aria-busy={isSelectedAppBusy || undefined}
+              onClick={() => nextStep && handleRunStep(selectedApp, nextStep)}
+              className="btn-primary"
+            >
+              {isSelectedAppBusy && busyStep ? (
+                <ShimmerText duration={1}>{busyStep.ctaLabel}</ShimmerText>
+              ) : (
+                <>
+                  <Play size={13} weight="fill" />
+                  <span>{primaryCtaLabel}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Marlow Metadata Strip */}
+      <div className="marlow-meta">
+        <span className="marlow-meta-strong">
+          Wave {selectedApp.wave} · {selectedApp.track}
+        </span>
+        <span>
+          Steps Simulated: <NumberTicker value={progress.done} duration={220} />/{progress.total}
+        </span>
+        <span>Playwright CDP: :{selectedApp.cdpPort}</span>
+        <MultiStateBadge
+          state={isSelectedAppBusy ? 'processing' : syncBadgeState}
+          labels={{
+            idle: 'Dry-run ready',
+            processing: isSelectedAppBusy ? 'Previewing…' : 'Syncing…',
+            success: 'Dry-run synced',
+            error: 'Local dry-run',
+          }}
+        />
+      </div>
+
+      {/* Marlow Underline Tabs (gliding spring indicator) */}
+      <div className="mt-4">
+        <SegmentedControl<StatusFilter>
+          variant="underline"
+          kind="tabs"
+          size="md"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          aria-label="Filter onboarding queue"
+          options={STATUS_FILTER_OPTIONS.map(
+            (opt): SegmentOption<StatusFilter> => ({
+              value: opt.value,
+              label: opt.label,
+            }),
+          )}
+        />
+      </div>
+
+      {/* Crisp Marlow Card Hosting App Queue + Execution Workbench */}
+      <div className="marlow-card mt-4 grid flex-1 grid-cols-1 xl:grid-cols-[300px_minmax(0,1fr)]">
+        {/* LEFT PANE: App Queue */}
+        <aside
+          className="flex flex-col min-h-0 overflow-hidden border-b xl:border-b-0 xl:border-r"
+          style={{
+            borderColor: 'var(--border-hairline)',
+            background: 'var(--bg-surface)',
+          }}
+        >
+          {/* Queue Header + Wave Pills */}
+          <div
+            className="flex items-center justify-between gap-2 px-4 py-2.5 shrink-0"
+            style={{
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-subtle)',
+            }}
+          >
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--text-tertiary)' }}>
+              Queue (<NumberTicker value={filteredApps.length} duration={220} />/{apps.length})
+            </span>
+
+            <div
+              role="radiogroup"
+              aria-label="Filter queue by wave"
+              className="flex items-center gap-1"
+            >
               {WAVE_FILTER_PILLS.map((opt) => {
                 const active = waveFilter === opt.value;
                 return (
@@ -426,7 +491,7 @@ export function OnboardingPage() {
                     aria-checked={active}
                     data-active={active || undefined}
                     onClick={() => setWaveFilter(opt.value)}
-                    className="chip h-6 rounded-[5px] px-2 text-[11px] font-medium cursor-pointer"
+                    className="chip h-6 rounded-[5px] px-2 text-[11.5px] font-medium cursor-pointer"
                   >
                     {opt.label}
                   </button>
@@ -434,215 +499,142 @@ export function OnboardingPage() {
               })}
             </div>
           </div>
-        </div>
 
-        {/* Scrollable App List */}
-        <div className="flex-1 overflow-y-auto">
-          {filteredApps.length === 0 ? (
-            <div
-              className="px-4 py-8 text-center text-[12px]"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              No applications match current filters.
-            </div>
-          ) : (
-            <AnimatePresence initial={false}>
-              {filteredApps.map((app) => {
-                const isSelected = app.id === selectedApp.id;
-                const stats = getAppProgress(app);
-                const dotColor = stats.isComplete
-                  ? 'var(--emerald)'
-                  : stats.nextStep?.channel === 'Portal Autofill'
-                    ? 'var(--accent)'
-                    : stats.nextStep
-                      ? 'var(--amber)'
-                      : 'var(--text-tertiary)';
+          {/* Scrollable App List */}
+          <div className="flex-1 overflow-y-auto max-h-[300px] xl:max-h-none">
+            {filteredApps.length === 0 ? (
+              <div
+                className="px-4 py-8 text-center text-[13px]"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                No applications match current filters.
+              </div>
+            ) : (
+              <AnimatePresence initial={false}>
+                {filteredApps.map((app) => {
+                  const isSelected = app.id === selectedApp.id;
+                  const stats = getAppProgress(app);
+                  const dotColor = stats.isComplete
+                    ? 'var(--emerald)'
+                    : stats.nextStep?.channel === 'Portal Autofill'
+                      ? 'var(--accent)'
+                      : stats.nextStep
+                        ? 'var(--amber)'
+                        : 'var(--text-tertiary)';
 
-                const metaText = stats.isComplete
-                  ? `${stats.done}/${stats.total} simulated · Live verification pending`
-                  : stats.nextStep?.channel === 'Portal Autofill'
-                    ? `${stats.done}/${stats.total} simulated · ${stats.nextStep.portalName ?? 'Portal'} preview ready`
-                    : `${stats.done}/${stats.total} simulated · ${stats.nextStep?.channel ?? 'Pending'} preview`;
+                  const metaText = stats.isComplete
+                    ? `${stats.done}/${stats.total} simulated · Live pending`
+                    : stats.nextStep?.channel === 'Portal Autofill'
+                      ? `${stats.done}/${stats.total} · ${stats.nextStep.portalName ?? 'Portal'} ready`
+                      : `${stats.done}/${stats.total} · ${stats.nextStep?.channel ?? 'Pending'}`;
 
-                return (
-                  <motion.button
-                    key={app.id}
-                    layout="position"
-                    initial={prefersReducedMotion ? false : { opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
-                    transition={
-                      prefersReducedMotion ? { duration: 0 } : { duration: 0.12, ease: EASE_CALM }
-                    }
-                    type="button"
-                    aria-current={isSelected ? 'true' : undefined}
-                    data-selected={isSelected || undefined}
-                    onClick={() => setSelectedAppId(app.id)}
-                    className="row-item w-full text-left px-4 py-3 flex items-center justify-between gap-2 cursor-pointer"
-                    style={{
-                      borderBottom: '1px solid var(--border-hairline)',
-                    }}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 mb-0.5">
-                        <span
-                          className="text-[12.5px] font-medium truncate"
-                          style={{ color: 'var(--text-primary)' }}
+                  return (
+                    <motion.button
+                      key={app.id}
+                      layout="position"
+                      initial={prefersReducedMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={
+                        prefersReducedMotion ? { duration: 0 } : { duration: 0.12, ease: EASE_CALM }
+                      }
+                      type="button"
+                      aria-current={isSelected ? 'true' : undefined}
+                      data-selected={isSelected || undefined}
+                      onClick={() => setSelectedAppId(app.id)}
+                      className="row-item w-full text-left px-4 py-3 flex items-center justify-between gap-2 cursor-pointer"
+                      style={{
+                        borderBottom: '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 mb-0.5">
+                          <span
+                            className="text-[13px] font-semibold truncate"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            <span className="tabular-nums font-mono">{app.id}</span> · {app.name}
+                          </span>
+                        </div>
+                        <div
+                          className="text-[12px] truncate tabular-nums"
+                          style={{ color: 'var(--text-secondary)' }}
                         >
-                          <span className="tabular-nums font-mono">{app.id}</span> · {app.name}
+                          {metaText}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className="text-[11px] font-mono px-1.5 py-0.5 rounded-[5px] tabular-nums"
+                          style={{
+                            background: 'var(--bg-subtle)',
+                            border: '1px solid var(--border-hairline)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {app.wave}
                         </span>
+                        <span
+                          className="w-[7px] h-[7px] rounded-full shrink-0"
+                          style={{ background: dotColor }}
+                        />
                       </div>
-                      <div
-                        className="text-[11.5px] truncate tabular-nums"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        {metaText}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className="text-[11px] font-mono px-1.5 py-0.5 rounded-[5px] tabular-nums"
-                        style={{
-                          background: 'var(--bg-subtle)',
-                          border: '1px solid var(--border-hairline)',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        {app.wave}
-                      </span>
-                      <span
-                        className="w-[7px] h-[7px] rounded-full shrink-0"
-                        style={{ background: dotColor }}
-                      />
-                    </div>
-                  </motion.button>
-                );
-              })}
-            </AnimatePresence>
-          )}
-        </div>
-      </aside>
+                    </motion.button>
+                  );
+                })}
+              </AnimatePresence>
+            )}
+          </div>
+        </aside>
 
-      {/* RIGHT PANE: Execution Workbench */}
-      <section className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
-        <BlurCrossfade id={selectedApp.id} duration={140} blur={2} morph="none">
-          <div className="flex flex-col gap-4">
-            {/* Detail Header + AgentProgressRing + 2px Segmented Step Progress Bar */}
-            <div
-              className="flex flex-col gap-3 pb-3.5"
-              style={{ borderBottom: '1px solid var(--border-hairline)' }}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2.5 mb-1">
+        {/* RIGHT PANE: Execution Workbench */}
+        <div className="flex-1 min-w-0 p-6">
+          <BlurCrossfade id={selectedApp.id} duration={140} blur={2} morph="none">
+            <div className="flex flex-col gap-4">
+              {/* Detail Progress Header */}
+              <div
+                className="flex flex-col gap-3 pb-3.5"
+                style={{ borderBottom: '1px solid var(--border-hairline)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <AgentProgressRing
                       completed={progress.done}
                       total={progress.total}
                       busy={isSelectedAppBusy}
                     />
                     <h2
-                      className="text-[16px] font-semibold tracking-[-0.022em]"
+                      className="text-[16.5px] font-bold tracking-[-0.02em]"
                       style={{ color: 'var(--text-primary)' }}
                     >
-                      <span className="font-mono">{selectedApp.id}</span> · {selectedApp.name}
+                      Execution Pipeline · <span className="font-mono">{selectedApp.id}</span>
                     </h2>
                     <span
-                      className="text-[11px] font-medium px-1.5 py-0.5 rounded-[5px]"
-                      style={{
-                        background: 'var(--bg-subtle)',
-                        border: '1px solid var(--border-hairline)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <span className="font-mono">{selectedApp.wave}</span> · {selectedApp.track}
-                    </span>
-                    <span
-                      className="text-[11.5px] tabular-nums"
+                      className="text-[12px] tabular-nums"
                       style={{
                         color: progress.isComplete
                           ? 'var(--emerald-text)'
                           : 'var(--text-secondary)',
                       }}
                     >
-                      <span className="font-mono">
-                        <NumberTicker value={progress.done} duration={240} />/{progress.total}
-                      </span>{' '}
-                      simulated
+                      (<span className="font-mono">{progress.done}/{progress.total}</span> dry-run
+                      steps)
                     </span>
                   </div>
-                  <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                    Preview-only dry-run for GHE, Harness, and local Portal recipes · No upstream
-                    submission is performed
-                  </p>
+                  <span className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                    Preview-only dry-run · No upstream submission is performed
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <MultiStateBadge
-                    state={isSelectedAppBusy ? 'processing' : syncBadgeState}
-                    labels={{
-                      idle: 'Ready',
-                      processing: isSelectedAppBusy ? 'Previewing…' : 'Syncing…',
-                      success: 'Dry-run synced',
-                      error: 'Local dry-run',
-                    }}
-                  />
-                  <Link
-                    to="/mock-portals/servicenow"
-                    className="btn-ghost h-7 px-2.5 text-[12px] no-underline inline-flex items-center gap-1.5"
-                  >
-                    <Browser size={13} />
-                    <span>Mock Portals</span>
-                  </Link>
-                  <CopyButton
-                    text={cliCommand}
-                    label="Copy CLI"
-                    copiedLabel="Copied CLI"
-                    variant="ghost"
-                    onCopied={() => notifyCopied(`${selectedApp.id} onboarding CLI`)}
-                  />
-
-                  {progress.isComplete ? (
-                    <span
-                      className="inline-flex items-center gap-1.5 h-7 px-3 rounded-[5px] text-[12px] font-medium"
-                      style={{
-                        background: 'var(--emerald-soft)',
-                        color: 'var(--emerald-text)',
-                        border: '1px solid var(--signal-ok-line)',
-                      }}
-                    >
-                      <CheckCircle size={14} weight="fill" />
-                      <span>Simulation Complete</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!nextStep || isSelectedAppBusy}
-                      aria-busy={isSelectedAppBusy || undefined}
-                      onClick={() => nextStep && handleRunStep(selectedApp, nextStep)}
-                      className="btn-primary h-7 px-3"
-                    >
-                      {isSelectedAppBusy && busyStep ? (
-                        <ShimmerText duration={1}>{busyStep.ctaLabel}</ShimmerText>
-                      ) : (
-                        <>
-                          <Play size={12} weight="fill" />
-                          <span>{primaryCtaLabel}</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
+                <SegmentedProgressBar
+                  ariaLabel={`${selectedApp.id} onboarding progress`}
+                  segments={progressSegments}
+                />
               </div>
 
-              <SegmentedProgressBar
-                ariaLabel={`${selectedApp.id} onboarding progress`}
-                segments={progressSegments}
-              />
-            </div>
-
-            {/* Unboxed Derived Parameters Metadata Strip (hairline divider, wider GHE repo cell) */}
+            {/* Unboxed Derived Parameters Metadata Strip (3-column layout so identifiers never clip) */}
             <dl
-              className="grid grid-cols-2 md:grid-cols-6 gap-x-4 gap-y-2.5 pb-3.5"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 pb-3.5"
               style={{ borderBottom: '1px solid var(--border-hairline)' }}
             >
               <div className="min-w-0">
@@ -650,8 +642,7 @@ export function OnboardingPage() {
                   Namespace
                 </dt>
                 <dd
-                  className="text-[11.5px] font-mono truncate tabular-nums"
-                  title={portalParams.namespace}
+                  className="text-[12px] font-mono break-all tabular-nums"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   {portalParams.namespace}
@@ -662,23 +653,10 @@ export function OnboardingPage() {
                   Cost Center
                 </dt>
                 <dd
-                  className="text-[11.5px] font-mono truncate tabular-nums"
-                  title={portalParams.costCenter}
+                  className="text-[12px] font-mono tabular-nums"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   {portalParams.costCenter}
-                </dd>
-              </div>
-              <div className="min-w-0 md:col-span-2">
-                <dt className="text-[11px] mb-0.5" style={{ color: 'var(--text-tertiary)' }}>
-                  GHE Repository
-                </dt>
-                <dd
-                  className="text-[11.5px] font-mono truncate tabular-nums"
-                  title={selectedApp.derivedParams.gheRepo}
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {selectedApp.derivedParams.gheRepo}
                 </dd>
               </div>
               <div className="min-w-0">
@@ -686,11 +664,21 @@ export function OnboardingPage() {
                   IAM Role
                 </dt>
                 <dd
-                  className="text-[11.5px] font-mono truncate tabular-nums"
-                  title={portalParams.iamRole}
+                  className="text-[12px] font-mono break-all tabular-nums"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   {portalParams.iamRole}
+                </dd>
+              </div>
+              <div className="min-w-0 sm:col-span-2">
+                <dt className="text-[11px] mb-0.5" style={{ color: 'var(--text-tertiary)' }}>
+                  GHE Repository
+                </dt>
+                <dd
+                  className="text-[12px] font-mono break-all tabular-nums"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {selectedApp.derivedParams.gheRepo}
                 </dd>
               </div>
               <div className="min-w-0">
@@ -698,8 +686,7 @@ export function OnboardingPage() {
                   Vault Mount
                 </dt>
                 <dd
-                  className="text-[11.5px] font-mono truncate tabular-nums"
-                  title={selectedApp.derivedParams.vaultPath}
+                  className="text-[12px] font-mono break-all tabular-nums"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   {selectedApp.derivedParams.vaultPath}
@@ -707,14 +694,15 @@ export function OnboardingPage() {
               </div>
             </dl>
 
-            {/* Hairline Step Table */}
+            {/* Hairline Step Table (horizontally scrollable on narrow screens) */}
             <div
-              className="rounded-[7px] overflow-hidden"
+              className="rounded-[8px] overflow-x-auto"
               style={{
                 border: '1px solid var(--border-hairline)',
                 background: 'var(--bg-surface)',
               }}
             >
+              <div className="min-w-[540px]">
               {/* Table Header */}
               <div
                 className="grid items-center gap-3 px-3.5 py-2 text-[11px] font-medium"
@@ -905,6 +893,7 @@ export function OnboardingPage() {
                   </div>
                 );
               })}
+              </div>
             </div>
 
             {/* Zero-CDP Fallback Panel (de-boxed hairline section) */}
@@ -1004,8 +993,9 @@ export function OnboardingPage() {
               </div>
             </div>
           </div>
-        </BlurCrossfade>
-      </section>
-    </div>
+          </BlurCrossfade>
+        </div>
+      </div>
+    </section>
   );
 }

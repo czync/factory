@@ -1,10 +1,20 @@
 import { Suspense, lazy, useId, useMemo, useState } from 'react';
-import { ArrowUpRight, Check, CheckSquare, FileCode, ShieldCheck, X } from '@phosphor-icons/react';
+import { Link } from '@tanstack/react-router';
+import {
+  ArrowUpRight,
+  Check,
+  CheckSquare,
+  FileCode,
+  ShieldCheck,
+  X,
+} from '@phosphor-icons/react';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
-import { CheckboxField, CollapsiblePanel, CopyCommandBar } from '@/components/ui/Primitives';
+import { CheckboxField, CollapsiblePanel } from '@/components/ui/Primitives';
 import { ApprovalGates, type ApprovalGate } from '@/components/uipros/approval-gates';
 import { BlurCrossfade } from '@/components/uipros/blur-crossfade';
+import { CopyButton } from '@/components/uipros/copy-button';
 import { HoldToConfirm } from '@/components/uipros/hold-to-confirm';
+import { InlineDiff } from '@/components/uipros/inline-diff-clean';
 import { NumberTicker } from '@/components/uipros/number-ticker';
 import { SegmentedControl, type SegmentOption } from '@/components/uipros/segmented-control-clean';
 import { SegmentedProgressBar } from '@/components/uipros/segmented-progress-bar';
@@ -23,7 +33,6 @@ const LazyAuditDrawerModal = lazy(() =>
   import('@/components/AuditDrawerModal').then((m) => ({ default: m.AuditDrawerModal })),
 );
 
-type PageTab = 'signoff' | 'standards';
 type RuleLayerFilter = 'ALL' | VerificationRule['layer'];
 type SignoffFilter = 'PENDING' | 'ALL';
 
@@ -84,6 +93,8 @@ export function StandardsReviewPage() {
     smeGroups,
     decisionQueue,
     auditLog,
+    activeSignoffTab: activeTab,
+    setActiveSignoffTab: setActiveTab,
     confirmSmeRules,
     resolveDecisionItem,
     openInspector,
@@ -94,7 +105,6 @@ export function StandardsReviewPage() {
   const rejectInputId = useId();
   const decisionInputId = useId();
 
-  const [activeTab, setActiveTab] = useState<PageTab>('signoff');
   const [layerFilter, setLayerFilter] = useState<RuleLayerFilter>('ALL');
   const [signoffFilter, setSignoffFilter] = useState<SignoffFilter>('PENDING');
   const [selection, setSelection] = useState<SignoffSelection | null>(null);
@@ -295,24 +305,6 @@ export function StandardsReviewPage() {
     });
   }, [decisionQueue]);
 
-  const pageTabOptions = useMemo<SegmentOption<PageTab>[]>(
-    () => [
-      {
-        value: 'signoff',
-        label: 'Human Sign-Off',
-        count: pendingCounts.total,
-        controls: `${tabIdPrefix}-panel-signoff`,
-      },
-      {
-        value: 'standards',
-        label: 'Rules & Releases',
-        count: verificationRules.length,
-        controls: `${tabIdPrefix}-panel-standards`,
-      },
-    ],
-    [pendingCounts.total, tabIdPrefix, verificationRules.length],
-  );
-
   const signoffFilterOptions = useMemo<SegmentOption<SignoffFilter>[]>(
     () => [
       { value: 'PENDING', label: 'Pending', count: pendingCounts.pendingQueueItems },
@@ -461,66 +453,77 @@ export function StandardsReviewPage() {
       : `${activeSelection.kind}:${activeSelection.id}`;
 
   return (
-    <section
-      className="flex flex-1 min-h-0 flex-col overflow-hidden"
-      aria-label="Standards and Human Sign-Off"
-    >
-      {/* Top Linear-style Toolbar Strip (replaces KPI card bloat) */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-2 text-[12px] shrink-0"
-        style={{
-          borderColor: 'var(--border-hairline)',
-          background: 'var(--bg-subtle)',
-        }}
-      >
-        <SegmentedControl<PageTab>
-          aria-label="Standards and sign-off views"
-          kind="tabs"
-          variant="tray"
-          size="sm"
-          value={activeTab}
-          onChange={setActiveTab}
-          options={pageTabOptions}
-        />
+    <section className="marlow-page" aria-label="Standards and Human Sign-Off">
+      {/* Marlow Breadcrumbs */}
+      <div className="marlow-crumbs">
+        <Link to="/">Workspace</Link>
+        <span className="marlow-crumbs-sep">›</span>
+        <span>Governance</span>
+        <span className="marlow-crumbs-sep">›</span>
+        <span className="marlow-crumbs-cur">
+          {activeTab === 'signoff' ? 'Human Sign-Off' : 'Rules & Releases'}
+        </span>
+      </div>
 
-        <div
-          className="flex flex-wrap items-center gap-3 text-[12px] tabular-nums"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <span>
-            Pending{' '}
-            <strong
-              className="font-mono font-medium"
-              style={{
-                color: pendingCounts.total > 0 ? 'var(--amber-text)' : 'var(--text-primary)',
-              }}
-            >
-              <NumberTicker value={pendingCounts.total} duration={240} />
-            </strong>
+      {/* Marlow Title + Actions Row */}
+      <div className="marlow-title-row">
+        <h1 className="marlow-h1">
+          <span>Governance &amp; Sign-Off:</span>
+          <span className="marlow-h1-scope">
+            {activeTab === 'signoff' ? 'SME & Approval Gates' : 'Verification Standards'}
           </span>
-          <span style={{ color: 'var(--text-tertiary)' }}>·</span>
-          <span>
-            Gates{' '}
-            <strong className="font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
-              <NumberTicker value={pendingCounts.pendingDecisions} duration={240} />
-            </strong>
-          </span>
-          <span style={{ color: 'var(--text-tertiary)' }}>·</span>
-          <span>
-            SME{' '}
-            <strong className="font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
-              <NumberTicker value={pendingCounts.pendingSmeRules} duration={240} />
-            </strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => setAuditOpen(true)}
-            className="btn-secondary h-7 px-2.5 text-[12px] ml-1"
-          >
-            <ShieldCheck size={13} />
-            <span>Audit Ledger ({auditLog.length})</span>
+        </h1>
+
+        <div className="marlow-actions">
+          <button type="button" onClick={() => setAuditOpen(true)} className="btn-secondary">
+            <ShieldCheck size={15} />
+            <span>Audit Ledger</span>
           </button>
         </div>
+      </div>
+
+      {/* Marlow Metadata Strip */}
+      <div className="marlow-meta">
+        <span className="marlow-meta-strong">
+          Pending Sign-Offs: <NumberTicker value={pendingCounts.total} duration={240} />
+        </span>
+        <span>
+          Approval Gates: <NumberTicker value={pendingCounts.pendingDecisions} duration={240} /> open
+        </span>
+        <span>
+          SME Business Rules: <NumberTicker value={pendingCounts.pendingSmeRules} duration={240} />{' '}
+          pending
+        </span>
+        <span>Verification Rules: {verificationRules.length} enforced</span>
+        <span>
+          Audit Events: <NumberTicker value={auditLog.length} duration={240} />
+        </span>
+      </div>
+
+      {/* Marlow Underline Tabs (gliding spring indicator) */}
+      <div className="mt-4">
+        <SegmentedControl<'signoff' | 'standards'>
+          variant="underline"
+          kind="tabs"
+          size="md"
+          value={activeTab}
+          onChange={setActiveTab}
+          aria-label="Standards and sign-off views"
+          options={[
+            {
+              value: 'signoff',
+              label: 'Human Sign-Off',
+              count: pendingCounts.total,
+              controls: `${tabIdPrefix}-panel-signoff`,
+            },
+            {
+              value: 'standards',
+              label: 'Rules & Releases',
+              count: verificationRules.length,
+              controls: `${tabIdPrefix}-panel-standards`,
+            },
+          ]}
+        />
       </div>
 
       {/* Main Content Area */}
@@ -528,16 +531,15 @@ export function StandardsReviewPage() {
         <div
           id={`${tabIdPrefix}-panel-signoff`}
           role="tabpanel"
-          aria-label="Human Sign-Off"
-          className="grid flex-1 min-h-0 overflow-hidden"
-          style={{ gridTemplateColumns: '296px 1fr' }}
+          aria-labelledby={`${tabIdPrefix}-tab-signoff`}
+          className="marlow-card mt-4 grid flex-1 grid-cols-1 xl:grid-cols-[304px_minmax(0,1fr)]"
         >
-          {/* LEFT PANE: Hairline Sign-Off Queue (matches Onboarding queue) */}
+          {/* LEFT PANE: Hairline Sign-Off Queue */}
           <aside
             aria-label="Sign-off queue"
-            className="flex flex-col min-h-0 overflow-hidden"
+            className="flex flex-col min-h-0 overflow-hidden border-b xl:border-b-0 xl:border-r"
             style={{
-              borderRight: '1px solid var(--border-hairline)',
+              borderColor: 'var(--border-hairline)',
               background: 'var(--bg-surface)',
             }}
           >
@@ -1101,11 +1103,29 @@ export function StandardsReviewPage() {
                             </div>
                           </div>
 
-                          {/* Source Snippet Disclosure */}
+                          {/* Source Snippet & Interactive AI Spec Diff Disclosure */}
                           <div
-                            className="px-3.5 py-2"
+                            className="px-3.5 py-2 space-y-1.5"
                             style={{ borderTop: '1px solid var(--border-hairline)' }}
                           >
+                            {isPending && (
+                              <CollapsiblePanel
+                                trigger={
+                                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium">
+                                    <ShieldCheck size={13} />
+                                    <span>Review AI Spec Wording Diff (InlineDiff)</span>
+                                  </span>
+                                }
+                              >
+                                <div className="mt-2">
+                                  <InlineDiff
+                                    label={`AI extracted spec · ${rule.code}`}
+                                    original={rule.logicSpec}
+                                    suggested={`${rule.logicSpec} -> ${rule.outputSpec}`}
+                                  />
+                                </div>
+                              </CollapsiblePanel>
+                            )}
                             <CollapsiblePanel
                               trigger={
                                 <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px]">
@@ -1147,13 +1167,24 @@ export function StandardsReviewPage() {
                                 <input
                                   id={`${rejectInputId}-${rule.id}`}
                                   type="text"
+                                  autoFocus
                                   value={rejectRuleNote}
                                   onChange={(e) => setRejectRuleNote(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && rejectRuleNote.trim().length > 0 && !submitting) {
+                                      e.preventDefault();
+                                      void handleRejectSingleRule(activeSmeGroup, rule);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setRejectingRuleId(null);
+                                      setRejectRuleNote('');
+                                    }
+                                  }}
                                   placeholder="Explain why extracted rule diverges from production logic..."
-                                  className="flex-1 min-w-[220px] h-7 rounded-[5px] px-2.5 text-[12px]"
+                                  className="flex-1 min-w-[220px] h-8 rounded-[6px] px-2.5 text-[12.5px]"
                                   style={{
-                                    background: 'var(--bg-canvas)',
-                                    border: '1px solid var(--border-hairline)',
+                                    background: 'var(--bg-surface)',
+                                    border: '1px solid var(--border-strong)',
                                     color: 'var(--text-primary)',
                                   }}
                                 />
@@ -1449,30 +1480,39 @@ export function StandardsReviewPage() {
         <div
           id={`${tabIdPrefix}-panel-standards`}
           role="tabpanel"
-          aria-label="Rules and Releases"
-          className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-6"
+          aria-labelledby={`${tabIdPrefix}-tab-standards`}
+          className="mt-4 flex-1 space-y-6"
         >
           {/* Section 1: agent-kit Releases Hairline Table */}
           <section className="space-y-2.5" aria-label="agent-kit releases">
-            <div className="flex items-center justify-between gap-3">
-              <h2
-                className="text-[13.5px] font-semibold tracking-[-0.02em]"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                agent-kit Releases
-              </h2>
-              <span className="text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
-                {PROGRAM_TOTALS.totalApps} portfolio apps tracked
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <h2
+                  className="text-[13.5px] font-semibold tracking-[-0.02em]"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  agent-kit Releases
+                </h2>
+                <span className="text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
+                  {PROGRAM_TOTALS.totalApps} portfolio apps tracked
+                </span>
+              </div>
+              <CopyButton
+                text="pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory"
+                label="Copy sync CLI"
+                size="sm"
+                onCopied={() => notifyCopied('agent-kit sync command')}
+              />
             </div>
 
             <div
-              className="rounded-[7px] overflow-hidden"
+              className="rounded-[8px] overflow-x-auto"
               style={{
                 border: '1px solid var(--border-hairline)',
                 background: 'var(--bg-surface)',
               }}
             >
+              <div className="min-w-[660px]">
               <div
                 className="grid items-center gap-3 px-3.5 py-2 text-[11px] font-medium"
                 style={{
@@ -1545,12 +1585,8 @@ export function StandardsReviewPage() {
                   </div>
                 );
               })}
+              </div>
             </div>
-
-            <CopyCommandBar
-              command="pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory"
-              onCopy={() => notifyCopied('agent-kit sync command')}
-            />
           </section>
 
           {/* Section 2: Verification Rules Dense Table */}
@@ -1592,12 +1628,13 @@ export function StandardsReviewPage() {
               Review Bots
             </h2>
             <div
-              className="rounded-[7px] overflow-hidden"
+              className="rounded-[8px] overflow-x-auto"
               style={{
                 border: '1px solid var(--border-hairline)',
                 background: 'var(--bg-surface)',
               }}
             >
+              <div className="min-w-[640px]">
               <div
                 className="grid items-center gap-3 px-3.5 py-2 text-[11px] font-medium"
                 style={{
@@ -1672,6 +1709,7 @@ export function StandardsReviewPage() {
                   </div>
                 );
               })}
+              </div>
             </div>
           </section>
         </div>

@@ -6,6 +6,7 @@ import {
   createRouter,
   lazyRouteComponent,
   redirect,
+  useRouterState,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
 import { FactoryProvider } from './data/store';
@@ -22,8 +23,16 @@ function RoutePendingFallback() {
   );
 }
 
-const rootRoute = createRootRoute({
-  component: () => (
+function RootLayout() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  if (pathname.startsWith('/mock-portals')) {
+    return (
+      <Suspense fallback={<RoutePendingFallback />}>
+        <Outlet />
+      </Suspense>
+    );
+  }
+  return (
     <FactoryProvider>
       <AppShell>
         <Suspense fallback={<RoutePendingFallback />}>
@@ -31,7 +40,11 @@ const rootRoute = createRootRoute({
         </Suspense>
       </AppShell>
     </FactoryProvider>
-  ),
+  );
+}
+
+const rootRoute = createRootRoute({
+  component: RootLayout,
 });
 
 const roadmapRoute = createRoute({

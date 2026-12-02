@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { animate, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
@@ -11,17 +11,15 @@ import {
   ClockCounterClockwise,
   Cpu,
   Database,
-  FunnelSimple,
   HardDrives,
   Minus,
   Plus,
   ShieldCheck,
   Warning,
 } from '@phosphor-icons/react';
-import { Tooltip } from '@/components/ui/Primitives';
 import { BlurCrossfade } from '@/components/uipros/blur-crossfade';
 import { NumberTicker } from '@/components/uipros/number-ticker';
-import { SegmentedControl, type SegmentOption } from '@/components/uipros/segmented-control-clean';
+import { SegmentedControl } from '@/components/uipros/segmented-control-clean';
 import {
   CODEGRAPH_EDGES,
   CODEGRAPH_NODES,
@@ -34,6 +32,7 @@ import {
   factoryQueryKeys,
   fetchFactEvidence,
   fetchGraph,
+  fetchGraphImpact,
   fetchWiki,
   type ServerGraphEdge,
   type ServerGraphNode,
@@ -207,7 +206,7 @@ function mapServerGraphToCanvas(
         source: se.from,
         target: se.to,
         kind: se.kind,
-        label: `${opsLabel}${se.label}`.trim(),
+        label: [opsLabel + se.label, se.condition, se.resolutionStatus === 'resolved' ? undefined : se.resolutionStatus].filter(Boolean).join(' · '),
         sybaseLock,
         ops: se.ops,
         statementCount: se.statementCount,
@@ -425,10 +424,16 @@ function LinkRow({ direction, node, edge, onSelect }: LinkRowProps) {
 export function CodeGraphPage() {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const navigate = useNavigate();
-  const { units, onboardingApps, openInspector, setSelectedOnboardingAppId, pushToast } =
-    useFactory();
+  const {
+    units,
+    onboardingApps,
+    openInspector,
+    selectedCodeGraphNodeId: selectedNodeId,
+    setSelectedCodeGraphNodeId: setSelectedNodeId,
+    setSelectedOnboardingAppId,
+    pushToast,
+  } = useFactory();
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string>('app-012');
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const [filter, setFilter] = useState<DependencyFilter>('all');
@@ -448,12 +453,12 @@ export function CodeGraphPage() {
     retry: false,
   });
 
-  const isLiveGraph = graphQuery.isSuccess;
+  const isLiveGraph = Boolean(graphQuery.data);
   const snapshotSource = graphQuery.data?.source ?? (isLiveGraph ? 'reference_fixture' : 'offline');
   const snapshotId = graphQuery.data?.snapshotId ?? 'offline';
 
   const { graphNodes, allEdges, baseViewBox } = useMemo(() => {
-    if (graphQuery.isSuccess && graphQuery.data) {
+    if (graphQuery.data) {
       const mapped = mapServerGraphToCanvas(graphQuery.data.nodes, graphQuery.data.edges);
       return {
         graphNodes: mapped.nodes,
@@ -466,7 +471,7 @@ export function CodeGraphPage() {
       allEdges: CODEGRAPH_EDGES,
       baseViewBox: BASE_VIEWBOX,
     };
-  }, [graphQuery.isSuccess, graphQuery.data]);
+  }, [graphQuery.data]);
 
   useEffect(() => {
     vbRef.current = vb;
@@ -503,34 +508,60 @@ export function CodeGraphPage() {
     return map;
   }, [graphNodes]);
 
-  const selectedNode = useMemo(
-    () => nodeMap.get(selectedNodeId) ?? graphNodes[0],
-    [graphNodes, nodeMap, selectedNodeId],
-  );
+  const selectedNode = useMemo(() => {
+    const direct = nodeMap.get(selectedNodeId);
+    if (direct) return direct;
+    const targetUpper = selectedNodeId.toUpperCase();
+    return (
+      graphNodes.find(
+        (n) =>
+          n.id.toUpperCase() === targetUpper ||
+          n.code.toUpperCase() === targetUpper ||
+          n.name.toUpperCase() === targetUpper,
+      ) ?? graphNodes[0]
+    );
+  }, [graphNodes, nodeMap, selectedNodeId]);
 
   // Live factory-server /api/wiki/:appId query for selected app nodes
   const wikiQuery = useQuery({
-    queryKey: factoryQueryKeys.wiki(selectedNode?.code ?? ''),
-    queryFn: () => fetchWiki(selectedNode?.code ?? ''),
+    queryKey: [...factoryQueryKeys.wiki(selectedNode?.code ?? ''), snapshotId],
+    queryFn: async () => {
+      const wiki = await fetchWiki(selectedNode?.code ?? '');
+      if (wiki.snapshotId && wiki.snapshotId !== snapshotId) throw Error('Graph snapshot changed');
+      return wiki;
+    },
     enabled: Boolean(isLiveGraph && selectedNode && selectedNode.kind === 'app'),
     retry: false,
   });
 
   // Live factory-server /api/facts/evidence query for selected node
-  const evidenceQuery = useQuery({
-    queryKey: factoryQueryKeys.evidence(
-      selectedNode?.kind === 'sybase_table' ? '*' : (selectedNode?.code ?? ''),
-      selectedNode?.kind === 'sybase_table' ? selectedNode.code : '*',
-    ),
-    queryFn: () =>
-      selectedNode?.kind === 'sybase_table'
-        ? fetchFactEvidence({ to: selectedNode.code, limit: 20 })
-        : fetchFactEvidence({ from: selectedNode?.code ?? '', limit: 20 }),
+  const evidenceQuery = useInfiniteQuery({
+    queryKey: factoryQueryKeys.evidence(selectedNode?.code ?? '', snapshotId),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const page = await fetchFactEvidence({ node: selectedNode?.code, limit: 20, offset: pageParam });
+      if (page.snapshotId !== snapshotId) throw Error('Graph snapshot changed');
+      return page;
+    },
+    getNextPageParam: (last, _pages, offset) => {
+      const next = offset + last.items.length;
+      return last.items.length > 0 && next < last.total ? next : undefined;
+    },
+    enabled: Boolean(isLiveGraph && selectedNode),
+    retry: false,
+  });
+  const impactQuery = useQuery({
+    queryKey: ['factory', 'impact', snapshotId, selectedNode?.code],
+    queryFn: async () => {
+      const impact = await fetchGraphImpact(selectedNode?.code ?? '');
+      if (impact.snapshotId !== snapshotId) throw Error('Graph snapshot changed');
+      return impact;
+    },
     enabled: Boolean(isLiveGraph && selectedNode),
     retry: false,
   });
 
-  const activeClaims = useMemo<OpenWikiClaim[]>(() => {
+  const activeClaims = useMemo<Array<OpenWikiClaim & { status?: string }>>(() => {
     if (!selectedNode) return [];
     // When server responded, never backfill demo fixture claims on empty response
     if (isLiveGraph) {
@@ -541,7 +572,8 @@ export function CodeGraphPage() {
         filePath: c.filePath,
         line: c.line,
         sha256Short: c.sha256Short,
-        fresh: c.status === 'fresh',
+        fresh: c.verified === true,
+        status: c.status,
         mcpTool: 'knowledge_graph_impact',
         verifiedAt: c.verified
           ? 'live SHA-256'
@@ -613,12 +645,9 @@ export function CodeGraphPage() {
     pushToast('info', `${node.code} · ${node.name}`, 'Tracked in CodeGraph dependency index');
   };
 
-  const filterOptions = useMemo<SegmentOption<DependencyFilter>[]>(
-    () => [
-      { value: 'all', label: 'All Dependencies', icon: <FunnelSimple size={12} /> },
-      { value: 'sybase-only', label: 'Sybase Locks', icon: <Database size={12} /> },
-    ],
-    [],
+  const sybaseEdgeCount = useMemo(
+    () => allEdges.filter((edge) => edge.sybaseLock).length,
+    [allEdges],
   );
 
   const handleZoomIn = () => setZoom((prev) => Math.min(1.35, Number((prev + 0.15).toFixed(2))));
@@ -649,24 +678,17 @@ export function CodeGraphPage() {
 
   if (!selectedNode) {
     return (
-      <section
-        className="flex flex-1 min-h-0 items-center justify-center p-8"
-        style={{ background: 'var(--bg-canvas)' }}
-        aria-label="Empty CodeGraph Snapshot"
-      >
-        <div
-          className="max-w-md rounded-[8px] border p-5 text-center"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-hairline)' }}
-        >
-          <div className="mb-1.5 font-mono text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+      <section className="marlow-page" aria-label="Empty CodeGraph Snapshot">
+        <div className="marlow-card max-w-lg p-6">
+          <div className="mb-1.5 font-mono text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
             {snapshotSource === 'published_snapshot'
               ? `snapshot · ${snapshotId}`
               : 'factory-server · empty'}
           </div>
-          <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+          <h2 className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>
             Published snapshot has 0 nodes
           </h2>
-          <p className="mt-1.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+          <p className="mt-1.5 text-[13.5px]" style={{ color: 'var(--text-secondary)' }}>
             No entities or dependency edges are present in this snapshot. Run{' '}
             <code className="font-mono">factory scan --push</code> or ingest a fact bundle to
             populate the ledger.
@@ -676,110 +698,157 @@ export function CodeGraphPage() {
     );
   }
 
-  const staleClaimCount = activeClaims.filter((c) => !c.fresh).length;
-  const activeEvidence = isLiveGraph ? (evidenceQuery.data?.items ?? []) : [];
+  const unverifiedCount = activeClaims.filter((c) => !c.fresh).length;
+  const activeEvidence = isLiveGraph ? (evidenceQuery.data?.pages.flatMap((page) => page.items) ?? []) : [];
   const statusChipLabel = !isLiveGraph
-    ? 'Offline demo cache'
+    ? (graphQuery.isPending ? 'Loading · reference fixture' : 'Offline · reference fixture')
     : snapshotSource === 'published_snapshot'
-      ? `snapshot · ${snapshotId}`
-      : 'server · reference fixture';
-  const statusTooltip = !isLiveGraph
-    ? 'Offline demo cache · Start factory-server on :4310 for live API'
-    : snapshotSource === 'published_snapshot'
-      ? `Live published snapshot (${snapshotId}) from factory-server`
-      : 'factory-server is online serving reference fixture data (no published snapshot yet)';
+      ? `Snapshot · ${snapshotId}`
+      : 'Server · reference fixture';
 
   return (
-    <section
-      className="grid flex-1 min-h-0 overflow-hidden"
-      style={{ gridTemplateColumns: 'minmax(0, 1fr) 368px' }}
-      aria-label="CodeGraph and OpenWiki Inspector"
-    >
-      {/* Left Interactive SVG CodeGraph Canvas */}
-      <div
-        className="relative flex items-center justify-center overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-canvas)',
-          backgroundImage: 'radial-gradient(var(--graph-grid) 1px, transparent 1px)',
-          backgroundSize: '20px 20px',
-        }}
-      >
-        {/* Top-left overlay: status chip + SegmentedControl */}
-        <div className="absolute top-3.5 left-4 right-[188px] z-10 flex flex-wrap items-center gap-2">
-          <Tooltip content={statusTooltip} side="bottom" align="start">
-            <div
-              className="flex h-7 items-center gap-2 rounded-[7px] border px-2.5 text-[11.5px] cursor-default shrink-0"
+    <section className="marlow-page" aria-label="CodeGraph and OpenWiki Inspector">
+      {/* Marlow Breadcrumbs */}
+      <div className="marlow-crumbs">
+        <Link to="/">Workspace</Link>
+        <span className="marlow-crumbs-sep">›</span>
+        <span>CodeGraph</span>
+        <span className="marlow-crumbs-sep">›</span>
+        <span className="marlow-crumbs-cur">AST &amp; Sybase Audit</span>
+      </div>
+
+      {/* Marlow Title + Actions Row */}
+      <div className="marlow-title-row">
+        <h1 className="marlow-h1">
+          <span>CodeGraph Audit:</span>
+          <span className="marlow-h1-scope">
+            {selectedNode.kind === 'sybase_table' ? selectedNode.name : selectedNode.code}
+          </span>
+        </h1>
+
+        <div className="marlow-actions">
+          <select aria-label="Select graph node" value={selectedNode.id}
+            className="max-w-52 rounded border px-2 text-sm"
+            onChange={(event) => selectNode(event.currentTarget.value)}>
+            {graphNodes.map((node) => <option key={node.id} value={node.id}>{node.code}</option>)}
+          </select>
+          {/* Unified 34px Zoom & Reset Control Group */}
+          <div
+            className="inline-flex h-[34px] items-center rounded-[6px] border overflow-hidden"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-hairline)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              disabled={zoom <= 0.7}
+              aria-label="Zoom out"
+              className="inline-flex h-full w-8 items-center justify-center border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Minus size={14} />
+            </button>
+            <span
+              className="inline-flex h-full min-w-[46px] items-center justify-center border-x px-2 font-mono text-[12px] tabular-nums"
               style={{
-                background: 'var(--bg-surface)',
                 borderColor: 'var(--border-hairline)',
                 color: 'var(--text-secondary)',
               }}
             >
-              <span className={isLiveGraph ? 'dot-live' : 'dot-offline'} aria-hidden="true" />
-              <span className="font-medium text-[11.5px]" style={{ color: 'var(--text-primary)' }}>
-                {statusChipLabel}
-              </span>
-            </div>
-          </Tooltip>
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              disabled={zoom >= 1.35}
+              aria-label="Zoom in"
+              className="inline-flex h-full w-8 items-center justify-center border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              aria-label="Reset zoom and selection"
+              className="inline-flex h-full items-center gap-1.5 border-0 border-l bg-transparent px-2.5 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <ArrowsClockwise size={13} />
+              <span>Reset</span>
+            </button>
+          </div>
 
-          <SegmentedControl<DependencyFilter>
-            aria-label="Dependency filter"
-            variant="tray"
-            size="sm"
-            kind="radio"
-            value={filter}
-            onChange={handleFilterChange}
-            options={filterOptions}
-          />
+          {selectedNode.kind === 'app' && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => handleInspectSelectedApp(selectedNode)}
+            >
+              <span>Inspect {selectedNode.code}</span>
+              <ArrowUpRight size={15} weight="bold" />
+            </button>
+          )}
         </div>
+      </div>
 
-        {/* Top-right zoom & reset controls */}
+      {/* Marlow Metadata Strip */}
+      <div className="marlow-meta">
+        <span className="marlow-meta-strong">
+          <span className={isLiveGraph ? 'dot-live' : 'dot-offline'} aria-hidden="true" />
+          {statusChipLabel}
+        </span>
+        <button type="button" className="btn-ghost" disabled={graphQuery.isFetching}
+          onClick={async () => {
+            const refreshed = await graphQuery.refetch();
+            if (refreshed.data?.snapshotId !== snapshotId || !isLiveGraph) return;
+            void impactQuery.refetch();
+            void evidenceQuery.refetch();
+            if (selectedNode.kind === 'app') void wikiQuery.refetch();
+          }}>
+          Refresh snapshot
+        </button>
+        {graphQuery.isRefetchError && <span role="status">Refresh failed · showing previous snapshot</span>}
+        <span>Entities: {graphNodes.length}</span>
+        <span>Edges: {allEdges.length}</span>
+        <span>Sybase Lock Edges: {sybaseEdgeCount}</span>
+        <span>Runtime Audit: {selectedNode.runtimeAudit}</span>
+      </div>
+
+      {/* Marlow Underline Filter Tabs (gliding spring indicator) */}
+      <div className="mt-4">
+        <SegmentedControl<DependencyFilter>
+          variant="underline"
+          kind="tabs"
+          size="md"
+          value={filter}
+          onChange={handleFilterChange}
+          aria-label="Dependency filter"
+          options={[
+            { value: 'all', label: 'All Dependencies', count: allEdges.length },
+            { value: 'sybase-only', label: 'Sybase Shared Locks', count: sybaseEdgeCount },
+          ]}
+        />
+      </div>
+
+      {/* Crisp Marlow Card Hosting Interactive Graph + Node Inspector */}
+      <div className="marlow-card mt-4 grid min-h-[560px] flex-1 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_372px]">
+        {/* Left Interactive SVG CodeGraph Canvas */}
         <div
-          className="absolute top-3.5 right-4 z-10 flex items-center gap-1 rounded-[7px] border p-0.5"
+          className="relative flex min-h-[440px] items-center justify-center overflow-hidden"
           style={{
-            background: 'var(--bg-surface)',
-            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--bg-subtle)',
+            backgroundImage: 'radial-gradient(var(--graph-grid) 1px, transparent 1px)',
+            backgroundSize: '20px 20px',
           }}
         >
-          <button
-            type="button"
-            onClick={handleZoomOut}
-            disabled={zoom <= 0.7}
-            aria-label="Zoom out"
-            className="chip flex h-6 w-6 cursor-pointer items-center justify-center rounded-[5px] disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Minus size={13} />
-          </button>
-          <span
-            className="min-w-[40px] text-center font-mono text-[11px] tabular-nums"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            disabled={zoom >= 1.35}
-            aria-label="Zoom in"
-            className="chip flex h-6 w-6 cursor-pointer items-center justify-center rounded-[5px] disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Plus size={13} />
-          </button>
-          <div className="mx-0.5 h-3.5 w-px" style={{ background: 'var(--border-hairline)' }} />
-          <button
-            type="button"
-            onClick={handleReset}
-            aria-label="Reset view"
-            title="Reset zoom and selection"
-            className="chip flex h-6 cursor-pointer items-center gap-1 rounded-[5px] px-1.5 text-[11px] font-medium"
-          >
-            <ArrowsClockwise size={12} />
-            Reset
-          </button>
-        </div>
-
-        {/* Interactive SVG Graph — zoomed cleanly via viewBox without CSS transform clipping */}
-        <div className="flex h-full w-full items-center justify-center overflow-auto px-4 pt-14 pb-12">
+          {/* Interactive SVG Graph — zoomed cleanly via viewBox without CSS transform clipping */}
+          <div className="flex h-full w-full items-center justify-center overflow-auto px-5 py-10">
           <svg
             viewBox={`${effectiveVb.x.toFixed(1)} ${effectiveVb.y.toFixed(1)} ${effectiveVb.w.toFixed(1)} ${effectiveVb.h.toFixed(1)}`}
             className="h-full max-h-[520px] w-full"
@@ -875,18 +944,20 @@ export function CodeGraphPage() {
             {/* Nodes — opaque fills with contrast-safe muted tokens (never group opacity: 0.55) */}
             {graphNodes.map((node, idx) => {
               const isSelected = node.id === selectedNode.id;
+              const isHovered = hoveredNodeId === node.id;
               const isFocused = focusedNodeId === node.id;
               const isInBlast = connectedNodeIds.has(node.id);
               const isDimmedByFilter = filter === 'sybase-only' && !node.sybaseLock;
               const isDbNode = node.kind === 'sybase_table';
 
-              const strokeColor = isSelected
-                ? 'var(--accent)'
-                : isDbNode && isInBlast
-                  ? 'color-mix(in srgb, var(--amber) 58%, transparent)'
-                  : isInBlast
-                    ? 'var(--border-strong)'
-                    : 'var(--border-hairline)';
+              const strokeColor =
+                isSelected || isHovered
+                  ? 'var(--accent)'
+                  : isDbNode && isInBlast
+                    ? 'color-mix(in srgb, var(--amber) 58%, transparent)'
+                    : isInBlast
+                      ? 'var(--border-strong)'
+                      : 'var(--border-hairline)';
 
               const primaryFill = isInBlast ? 'var(--text-primary)' : 'var(--text-secondary)';
               const secondaryFill = isInBlast
@@ -1041,9 +1112,9 @@ export function CodeGraphPage() {
         </div>
       </div>
 
-      {/* Right 368px Inspector Pane */}
+      {/* Right 372px Inspector Pane */}
       <aside
-        className="flex flex-col min-h-0 overflow-y-auto border-l"
+        className="flex flex-col min-h-0 overflow-y-auto border-t xl:border-t-0 xl:border-l"
         style={{
           borderColor: 'var(--border-hairline)',
           background: 'var(--bg-surface)',
@@ -1117,6 +1188,13 @@ export function CodeGraphPage() {
             </p>
 
             <div className="mt-3.5 flex flex-col gap-2 text-[12px]">
+              {impactQuery.data && (
+                <div aria-label="Dependency impact">
+                  <p>Reachable tables · {impactQuery.data.sharedTables.join(', ') || 'None'}</p>
+                  <p>Affected apps · {impactQuery.data.blastRadiusApps.join(', ') || 'None in snapshot'}</p>
+                </div>
+              )}
+              {impactQuery.isError && <p role="status">Impact unavailable. Refresh the snapshot to retry.</p>}
               <div className="flex items-center justify-between gap-2">
                 <span style={{ color: 'var(--text-secondary)' }}>MCP Tool</span>
                 <span
@@ -1215,10 +1293,11 @@ export function CodeGraphPage() {
                   Source & Runtime Evidence
                 </span>
                 <span className="font-mono text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                  {activeEvidence.length} records
+                  {activeEvidence.length} / {evidenceQuery.data?.pages[0]?.total ?? '…'} records
                 </span>
               </div>
-              {activeEvidence.length === 0 ? (
+              {evidenceQuery.isError && <p role="status">Evidence unavailable. Refresh the snapshot to retry.</p>}
+              {evidenceQuery.isPending ? <p>Loading evidence…</p> : activeEvidence.length === 0 && !evidenceQuery.isError ? (
                 <div
                   className="rounded-[5px] border px-3 py-2 text-[11.5px]"
                   style={{
@@ -1264,6 +1343,8 @@ export function CodeGraphPage() {
             </div>
           )}
 
+          {evidenceQuery.hasNextPage && <button type="button" className="btn-ghost" disabled={evidenceQuery.isFetchingNextPage} onClick={() => void evidenceQuery.fetchNextPage()}>Load more evidence</button>}
+
           {/* OpenWiki Grounded Claims */}
           <div className="px-4.5 py-4">
             <div className="flex items-center justify-between gap-2">
@@ -1274,13 +1355,13 @@ export function CodeGraphPage() {
                 <span className="font-mono text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
                   0 claims
                 </span>
-              ) : staleClaimCount > 0 ? (
+              ) : unverifiedCount > 0 ? (
                 <span
                   className="inline-flex items-center gap-1 text-[11px] font-medium"
                   style={{ color: 'var(--amber-text)' }}
                 >
                   <Warning size={12} weight="fill" color="var(--amber-text)" />
-                  {staleClaimCount} stale · re-verify
+                  {unverifiedCount} awaiting verification
                 </span>
               ) : (
                 <span
@@ -1288,7 +1369,7 @@ export function CodeGraphPage() {
                   style={{ color: 'var(--emerald-text)' }}
                 >
                   <ShieldCheck size={12} weight="fill" color="var(--emerald-text)" />
-                  SHA-256 Verified
+                  {isLiveGraph ? 'SHA-256 Verified' : 'Reference fixture'}
                 </span>
               )}
             </div>
@@ -1301,7 +1382,9 @@ export function CodeGraphPage() {
                   color: 'var(--text-tertiary)',
                 }}
               >
-                No grounded claims recorded for this node in the active snapshot.
+                {wikiQuery.isError ? 'Wiki unavailable. Refresh the snapshot to retry.' :
+                  isLiveGraph && selectedNode.kind === 'app' && wikiQuery.isPending ? 'Loading claims…' :
+                  'No grounded claims recorded for this node in the active snapshot.'}
               </div>
             ) : (
               <div
@@ -1314,8 +1397,6 @@ export function CodeGraphPage() {
                     className="py-3 first:pt-1 last:pb-0"
                     style={{
                       borderColor: 'var(--border-hairline)',
-                      borderLeft: claim.fresh ? 'none' : '2px solid var(--amber)',
-                      paddingLeft: claim.fresh ? 0 : 10,
                       marginTop: idx === 0 ? 0 : 2,
                     }}
                   >
@@ -1359,7 +1440,7 @@ export function CodeGraphPage() {
                         <span>Fresh · {claim.verifiedAt}</span>
                       ) : (
                         <span className="font-medium" style={{ color: 'var(--amber-text)' }}>
-                          Stale · re-verify ({claim.verifiedAt})
+                          {claim.status ?? 'stale'} · {claim.verifiedAt}
                         </span>
                       )}
                     </div>
@@ -1370,6 +1451,7 @@ export function CodeGraphPage() {
           </div>
         </BlurCrossfade>
       </aside>
+      </div>
     </section>
   );
 }
