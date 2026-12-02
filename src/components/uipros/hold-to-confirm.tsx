@@ -27,7 +27,7 @@ export function HoldToConfirm({
 }: HoldToConfirmProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const progress = useMotionValue(0);
-  const scaleX = useTransform(progress, [0, 1], [0, 1]);
+  const clipPath = useTransform(progress, (v) => `inset(0 ${Math.max(0, (1 - v) * 100).toFixed(2)}% 0 0)`);
   const [holding, setHolding] = useState(false);
   const animRef = useRef<ReturnType<typeof animate> | null>(null);
   const confirmedRef = useRef(false);
@@ -95,21 +95,41 @@ export function HoldToConfirm({
         }
       }}
       whileTap={disabled || prefersReducedMotion ? undefined : { scale: 0.985 }}
-      className={cn('btn-primary relative h-7 overflow-hidden px-3 select-none', className)}
+      className={cn(
+        'btn-primary relative h-7 overflow-hidden px-3 select-none transition-[background-color,border-color,box-shadow]',
+        className,
+      )}
+      style={
+        holding
+          ? {
+              borderColor: 'var(--hold-fill)',
+              boxShadow: '0 0 0 2px var(--emerald-soft)',
+            }
+          : undefined
+      }
     >
-      <motion.span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 origin-left"
-        style={{
-          scaleX,
-          backgroundColor: 'var(--emerald)',
-          opacity: 0.36,
-        }}
-      />
-      <span className="relative z-[1] inline-flex items-center gap-1.5">
+      {/* Base layer (visible on unfilled right side) */}
+      <span
+        className="relative z-[1] inline-flex items-center gap-1.5"
+        style={{ color: 'var(--on-accent)' }}
+      >
         <Check size={12} weight="bold" />
         <span>{holding ? holdingLabel : label}</span>
       </span>
+
+      {/* Dual-layer clip-path sweep: vivid fill + inverted high-contrast text */}
+      <motion.span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[2] inline-flex items-center justify-center gap-1.5 px-3 font-semibold whitespace-nowrap"
+        style={{
+          clipPath,
+          backgroundColor: 'var(--hold-fill)',
+          color: 'var(--hold-fill-fg)',
+        }}
+      >
+        <Check size={12} weight="bold" />
+        <span>{holding ? holdingLabel : label}</span>
+      </motion.span>
     </motion.button>
   );
 }

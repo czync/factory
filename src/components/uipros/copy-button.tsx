@@ -7,6 +7,7 @@ export interface CopyButtonProps {
   label?: string;
   copiedLabel?: string;
   variant?: 'ghost' | 'secondary';
+  size?: 'sm' | 'md';
   accentOutline?: boolean;
   resetDelay?: number;
   onCopied?: (text: string) => void;
@@ -111,6 +112,7 @@ export function CopyButton({
   label = 'Copy',
   copiedLabel = 'Copied',
   variant = 'ghost',
+  size = 'sm',
   accentOutline = false,
   resetDelay = 1800,
   onCopied,
@@ -151,7 +153,9 @@ export function CopyButton({
       aria-label={ariaLabel ?? (copied ? copiedLabel : label)}
       className={cn(
         variant === 'secondary' ? 'btn-secondary' : 'btn-ghost',
-        'h-7 px-2.5 text-[12px] shrink-0 overflow-hidden',
+        size === 'md'
+          ? 'h-[34px] px-[13px] text-[13.5px] shrink-0 overflow-hidden'
+          : 'h-7 px-2.5 text-[12px] shrink-0 overflow-hidden',
         className,
       )}
       style={

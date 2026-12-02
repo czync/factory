@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle, MagnifyingGlass, SpinnerGap, WarningCircle, X } from '@phosphor-icons/react';
+import { CaretDown, CheckCircle, WarningCircle, X } from '@phosphor-icons/react';
 
 interface JiraProject {
   projectKey: string;
@@ -22,25 +22,204 @@ interface JiraIntakeMockFormProps {
   onSubmitted?: () => void;
 }
 
+interface AtlaskitOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+}
+
+function AtlaskitSingleSelect({
+  containerId,
+  label,
+  required,
+  disabled,
+  placeholder,
+  valueLabel,
+  options,
+  loading,
+  error,
+  onSearch,
+  onSelect,
+}: {
+  containerId: string;
+  label: string;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder: string;
+  valueLabel: string;
+  options: AtlaskitOption[];
+  loading?: boolean;
+  error?: string;
+  onSearch?: (q: string) => void;
+  onSelect: (opt: AtlaskitOption | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [inputVal, setInputVal] = useState('');
+  const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const listboxId = useId();
+
+  const openMenu = () => {
+    if (disabled) return;
+    if (boxRef.current) {
+      const r = boxRef.current.getBoundingClientRect();
+      setRect({ top: r.bottom + window.scrollY + 4, left: r.left + window.scrollX, width: r.width });
+    }
+    setOpen(true);
+    onSearch?.(inputVal);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (boxRef.current?.contains(target) || document.getElementById(listboxId)?.contains(target)) {
+        return;
+      }
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [open, listboxId]);
+
+  const filtered = onSearch
+    ? options
+    : options.filter((o) =>
+        `${o.label} ${o.sublabel ?? ''}`.toLowerCase().includes(inputVal.trim().toLowerCase()),
+      );
+
+  const menu =
+    open && rect
+      ? createPortal(
+          <div
+            id={listboxId}
+            role="listbox"
+            aria-label={label}
+            className="atlaskit-select__menu"
+            style={{
+              position: 'absolute',
+              top: rect.top,
+              left: rect.left,
+              width: rect.width,
+              zIndex: 9999,
+              background: '#FFFFFF',
+              borderRadius: '4px',
+              boxShadow: '0 4px 16px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31)',
+              padding: '4px 0',
+              maxHeight: '220px',
+              overflowY: 'auto',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+            }}
+          >
+            {loading ? (
+              <div style={{ padding: '8px 12px', fontSize: '13px', color: '#6B778C' }}>Loading…</div>
+            ) : filtered.length === 0 ? (
+              <div style={{ padding: '8px 12px', fontSize: '13px', color: '#6B778C' }}>No options</div>
+            ) : (
+              filtered.map((opt) => (
+                <div
+                  key={opt.value}
+                  role="option"
+                  aria-selected={valueLabel === opt.label}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onSelect(opt);
+                    setInputVal('');
+                    setOpen(false);
+                  }}
+                  style={{
+                    padding: '8px 12px',
+                    cursor: 'pointer',
+                    fontSize: '13.5px',
+                    color: '#172B4D',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = '#DEEBFF';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
+                  }}
+                >
+                  <div style={{ fontWeight: 500 }}>{opt.label}</div>
+                  {opt.sublabel && (
+                    <div style={{ fontSize: '11.5px', color: '#5E6C84' }}>{opt.sublabel}</div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>,
+          document.body,
+        )
+      : null;
+
+  return (
+    <div id={containerId} className="flex flex-col gap-1.5">
+      <label
+        htmlFor={`${containerId}-input`}
+        className="text-[12.5px] font-semibold"
+        style={{ color: '#42526E' }}
+      >
+        {label}
+        {required && <span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>}
+      </label>
+      <div
+        ref={boxRef}
+        onClick={openMenu}
+        className="atlaskit-select__control min-h-[38px] px-2.5 rounded-[3px] flex items-center justify-between gap-2"
+        style={{
+          background: disabled ? '#F4F5F7' : '#FAFBFC',
+          border: `2px solid ${error ? '#DE350B' : open ? '#4C9AFF' : '#DFE1E6'}`,
+          cursor: disabled ? 'not-allowed' : 'text',
+        }}
+      >
+        <input
+          id={`${containerId}-input`}
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-label={label}
+          disabled={disabled}
+          placeholder={valueLabel || placeholder}
+          value={open ? inputVal : valueLabel}
+          onFocus={openMenu}
+          onChange={(e) => {
+            setInputVal(e.target.value);
+            onSearch?.(e.target.value);
+            if (!open) openMenu();
+          }}
+          className="w-full text-[13.5px] outline-none"
+          style={{
+            background: 'transparent',
+            border: 'none',
+            color: '#172B4D',
+          }}
+        />
+        <span style={{ color: '#42526E', flexShrink: 0, display: 'inline-flex' }}>
+          <CaretDown size={14} />
+        </span>
+      </div>
+      {error && (
+        <span className="text-[12px]" style={{ color: '#DE350B' }}>
+          {error}
+        </span>
+      )}
+      {menu}
+    </div>
+  );
+}
+
 export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
   const opKeyRef = useRef<string | null>(null);
-  const projectListboxId = useId();
-  const projectInputRef = useRef<HTMLInputElement | null>(null);
   const descEditorRef = useRef<HTMLDivElement | null>(null);
+  const compBoxRef = useRef<HTMLDivElement | null>(null);
+  const compListboxId = useId();
 
-  // Portal-rendered project combobox
-  const [projectQuery, setProjectQuery] = useState('');
-  const [projectOpen, setProjectOpen] = useState(false);
-  const [projectLoading, setProjectLoading] = useState(false);
+  // Project & Cascading Meta
   const [projects, setProjects] = useState<JiraProject[]>([]);
+  const [projectLoading, setProjectLoading] = useState(false);
   const [selectedProject, setSelectedProject] = useState<JiraProject | null>(null);
-  const [dropdownRect, setDropdownRect] = useState<{
-    top: number;
-    left: number;
-    width: number;
-  } | null>(null);
 
-  // Cascading Jira metadata
   const [meta, setMeta] = useState<JiraMeta | null>(null);
   const [metaLoading, setMetaLoading] = useState(false);
   const [issueType, setIssueType] = useState<
@@ -48,24 +227,23 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
   >('Migration Wave Intake');
   const [requestType, setRequestType] = useState('');
 
-  // Multi-select components (20+ items)
-  const [compFilter, setCompFilter] = useState('');
+  // Multi-select Atlaskit Components
+  const [compOpen, setCompOpen] = useState(false);
+  const [compSearch, setCompSearch] = useState('');
+  const [compRect, setCompRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const [selectedComponentIds, setSelectedComponentIds] = useState<string[]>([]);
 
-  // Standard & dynamic fields
+  // Other Fields
   const [assigneeAccountId, setAssigneeAccountId] = useState('');
   const [summary, setSummary] = useState('');
   const [priority, setPriority] = useState<'P1' | 'P2' | 'P3'>('P2');
   const [dueDate, setDueDate] = useState('2026-12-15');
-  const [descriptionHtml, setDescriptionHtml] = useState('');
-  const [complianceAttested, setComplianceAttested] = useState(false);
-
-  // Dynamic fields for Migration Wave Intake
   const [targetCutoverDate, setTargetCutoverDate] = useState('2027-01-18');
   const [sybaseDependency, setSybaseDependency] = useState(true);
   const [runbookUrl, setRunbookUrl] = useState('');
+  const [descriptionHtml, setDescriptionHtml] = useState('');
+  const [complianceAttested, setComplianceAttested] = useState(false);
 
-  // Submission state
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -75,39 +253,17 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
     deduplicated: boolean;
   } | null>(null);
 
-  const syncDropdownRect = () => {
-    if (!projectInputRef.current) return;
-    const rect = projectInputRef.current.getBoundingClientRect();
-    setDropdownRect({
-      top: rect.bottom + window.scrollY + 4,
-      left: rect.left + window.scrollX,
-      width: rect.width,
-    });
+  const searchProjects = (q: string) => {
+    setProjectLoading(true);
+    void fetch(`/api/mock-portals/jira/projects?q=${encodeURIComponent(q.trim())}`)
+      .then((r) => r.json())
+      .then((data: { items?: JiraProject[] }) => {
+        setProjects(data.items ?? []);
+        setProjectLoading(false);
+      })
+      .catch(() => setProjectLoading(false));
   };
 
-  // Fetch Jira projects
-  useEffect(() => {
-    if (!projectOpen && projectQuery.trim() === '') return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setProjectLoading(true);
-      void fetch(`/api/mock-portals/jira/projects?q=${encodeURIComponent(projectQuery.trim())}`, {
-        signal: controller.signal,
-      })
-        .then((r) => r.json())
-        .then((data: { items?: JiraProject[] }) => {
-          setProjects(data.items ?? []);
-          setProjectLoading(false);
-        })
-        .catch(() => setProjectLoading(false));
-    }, 100);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [projectQuery, projectOpen]);
-
-  // Fetch cascading project metadata whenever project or issueType changes
   useEffect(() => {
     if (!selectedProject) return;
     const controller = new AbortController();
@@ -131,9 +287,27 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
     };
   }, [selectedProject, issueType]);
 
-  const filteredComponents = (meta?.components ?? []).filter((comp) =>
-    comp.name.toLowerCase().includes(compFilter.trim().toLowerCase()),
-  );
+  useEffect(() => {
+    if (!compOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (compBoxRef.current?.contains(t) || document.getElementById(compListboxId)?.contains(t)) {
+        return;
+      }
+      setCompOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [compOpen, compListboxId]);
+
+  const openCompMenu = () => {
+    if (!meta) return;
+    if (compBoxRef.current) {
+      const r = compBoxRef.current.getBoundingClientRect();
+      setCompRect({ top: r.bottom + window.scrollY + 4, left: r.left + window.scrollX, width: r.width });
+    }
+    setCompOpen(true);
+  };
 
   const toggleComponent = (id: string) => {
     setSelectedComponentIds((prev) =>
@@ -147,8 +321,8 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
     setFieldErrors({});
     setSubmitting(true);
 
-    const htmlContent = (descEditorRef.current?.innerText ?? descriptionHtml).trim();
-    setDescriptionHtml(htmlContent);
+    const textBody = (descEditorRef.current?.innerText ?? descriptionHtml).trim();
+    setDescriptionHtml(textBody);
 
     if (!opKeyRef.current) {
       opKeyRef.current = `jira-op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -171,14 +345,13 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
           assigneeAccountId,
           priority,
           dueDate,
-          descriptionHtml: htmlContent,
+          descriptionHtml: textBody,
           complianceAttested,
           targetCutoverDate: issueType === 'Migration Wave Intake' ? targetCutoverDate : undefined,
           sybaseDependency: issueType === 'Migration Wave Intake' ? sybaseDependency : undefined,
           runbookUrl: issueType === 'Migration Wave Intake' ? runbookUrl : undefined,
         }),
       });
-
       const data = (await res.json()) as {
         issueKey?: string;
         issueUrl?: string;
@@ -186,7 +359,6 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
         error?: string;
         fieldErrors?: Record<string, string>;
       };
-
       if (!res.ok) {
         setFormError(data.error ?? `HTTP ${res.status}`);
         setFieldErrors(data.fieldErrors ?? {});
@@ -196,7 +368,6 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
           issueUrl: data.issueUrl ?? '#',
           deduplicated: Boolean(data.deduplicated),
         });
-        // Rotate idempotency key for next distinct creation
         opKeyRef.current = `jira-op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         onSubmitted?.();
       }
@@ -207,642 +378,532 @@ export function JiraIntakeMockForm({ onSubmitted }: JiraIntakeMockFormProps) {
     }
   };
 
-  const portalDropdown =
-    projectOpen && dropdownRect
+  const filteredComponents = (meta?.components ?? []).filter((c) =>
+    c.name.toLowerCase().includes(compSearch.trim().toLowerCase()),
+  );
+
+  const compPortal =
+    compOpen && compRect && meta
       ? createPortal(
-          <ul
-            id={projectListboxId}
+          <div
+            id={compListboxId}
             role="listbox"
-            data-testid="jira-project-portal-listbox"
+            aria-label="Components"
+            aria-multiselectable="true"
             style={{
               position: 'absolute',
-              top: dropdownRect.top,
-              left: dropdownRect.left,
-              width: dropdownRect.width,
+              top: compRect.top,
+              left: compRect.left,
+              width: compRect.width,
               zIndex: 9999,
-              background: '#17191f',
-              border: '1px solid rgba(255,255,255,0.16)',
-              borderRadius: '6px',
+              background: '#FFFFFF',
+              borderRadius: '4px',
+              boxShadow: '0 4px 16px rgba(9, 30, 66, 0.25), 0 0 1px rgba(9, 30, 66, 0.31)',
               padding: '4px 0',
-              boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
-              maxHeight: '200px',
+              maxHeight: '220px',
               overflowY: 'auto',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
             }}
           >
-            {projectLoading ? (
-              <li style={{ padding: '8px 12px', fontSize: '12px', color: '#7e8596' }}>
-                Loading Jira projects…
-              </li>
-            ) : projects.length === 0 ? (
-              <li style={{ padding: '8px 12px', fontSize: '12px', color: '#7e8596' }}>
-                No projects found
-              </li>
-            ) : (
-              projects.map((p) => (
-                <li
-                  key={p.projectKey}
+            {filteredComponents.map((comp) => {
+              const selected = selectedComponentIds.includes(comp.id);
+              return (
+                <div
+                  key={comp.id}
                   role="option"
-                  aria-selected={selectedProject?.projectKey === p.projectKey}
-                  data-testid={`jira-proj-opt-${p.projectKey}`}
+                  aria-selected={selected}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setSelectedProject(p);
-                    setProjectQuery(`${p.projectKey} — ${p.name}`);
-                    setProjectOpen(false);
+                    toggleComponent(comp.id);
                   }}
                   style={{
-                    padding: '8px 12px',
+                    padding: '7px 12px',
                     cursor: 'pointer',
+                    fontSize: '13px',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: '12px',
-                    color: '#eceef2',
+                    background: selected ? '#E9F2FF' : 'transparent',
+                    color: '#172B4D',
                   }}
                 >
-                  <span>{p.name}</span>
-                  <span style={{ fontFamily: 'ui-monospace, monospace', color: '#8c98f8' }}>
-                    {p.projectKey} (#{p.projectId})
+                  <span style={{ fontFamily: 'ui-monospace, monospace' }}>{comp.name}</span>
+                  <span style={{ fontSize: '11px', color: '#5E6C84' }}>
+                    {selected ? 'Selected' : comp.id}
                   </span>
-                </li>
-              ))
-            )}
-          </ul>,
+                </div>
+              );
+            })}
+          </div>,
           document.body,
         )
       : null;
 
+  const selectedRequestTypeObj = meta?.requestTypes.find((r) => r.id === requestType);
+  const selectedAssigneeObj = meta?.assignees.find((a) => a.accountId === assigneeAccountId);
+
   return (
-    <>
-      <form
-        data-portal="jira-intake"
-        onSubmit={handleSubmit}
-        noValidate
-        className="rounded-[8px] p-5 flex flex-col gap-4 max-w-4xl"
-        style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-hairline)',
-        }}
-      >
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 pb-3"
-          style={{ borderBottom: '1px solid var(--border-hairline)' }}
+    <div
+      style={{
+        minHeight: '100vh',
+        background: '#F4F5F7',
+        color: '#172B4D',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif',
+      }}
+    >
+      {/* Authentic Atlassian JSM Portal Header */}
+      <header style={{ background: '#FFFFFF', borderBottom: '1px solid #DFE1E6' }}>
+        <div className="max-w-[1100px] mx-auto px-6 h-[56px] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span
+              className="w-7 h-7 rounded-[4px] inline-flex items-center justify-center font-bold text-[14px]"
+              style={{ background: '#0052CC', color: '#FFFFFF' }}
+            >
+              J
+            </span>
+            <span className="font-semibold text-[15px]" style={{ color: '#172B4D' }}>
+              Jira Service Management
+            </span>
+            <span className="text-[13px] pl-3" style={{ color: '#5E6C84', borderLeft: '1px solid #DFE1E6' }}>
+              Help Center
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-[13px]" style={{ color: '#42526E' }}>
+            <span className="px-2.5 py-1 rounded-[3px]" style={{ background: '#F4F5F7' }}>
+              Requests
+            </span>
+            <span
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[11.5px] font-semibold"
+              style={{ background: '#0052CC', color: '#FFFFFF' }}
+            >
+              EV
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Centered JSM Portal Card */}
+      <main className="max-w-[760px] mx-auto px-4 py-8">
+        <div className="text-[13px] mb-4" style={{ color: '#5E6C84' }}>
+          Help Center <span className="mx-1.5">/</span> Cloud Migration Factory{' '}
+          <span className="mx-1.5">/</span> <span style={{ color: '#172B4D' }}>Raise a request</span>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="rounded-[4px] p-7 flex flex-col gap-5"
+          style={{
+            background: '#FFFFFF',
+            border: '1px solid #DFE1E6',
+            boxShadow: '0 1px 3px rgba(9, 30, 66, 0.08)',
+          }}
         >
           <div>
-            <span
-              className="px-2 py-0.5 rounded-[4px] text-[10.5px] font-mono font-semibold"
-              style={{ background: '#172554', color: '#60a5fa' }}
-            >
-              Jira Service Management Intake
-            </span>
-            <h2 className="text-[15px] font-semibold mt-1" style={{ color: 'var(--text-primary)' }}>
-              Create Cloud Onboarding / Migration Intake Ticket
-            </h2>
+            <h1 className="text-[22px] font-semibold m-0" style={{ color: '#172B4D' }}>
+              Cloud Onboarding &amp; Migration Intake
+            </h1>
+            <p className="text-[13.5px] mt-1 mb-0" style={{ color: '#5E6C84' }}>
+              Submit an intake ticket for AWS Wave onboarding, IAM exceptions, or egress firewall rules.
+            </p>
           </div>
-          <span className="text-[11px] font-mono" style={{ color: 'var(--text-tertiary)' }}>
-            Portal Combobox + ContentEditable + Dynamic Fields
-          </span>
-        </div>
 
-        {createdIssue && (
-          <div
-            role="status"
-            className="request-confirmation-banner px-3.5 py-3 rounded-[6px] flex flex-wrap items-center justify-between gap-2"
-            style={{
-              background: 'var(--emerald-soft)',
-              border: '1px solid rgba(52, 211, 153, 0.35)',
-              color: 'var(--emerald-text)',
-            }}
-          >
-            <div className="flex items-center gap-2 text-[12.5px]">
-              <CheckCircle size={16} weight="fill" />
-              <span>
-                Jira Issue Created · Key:{' '}
-                <strong className="request-id font-mono" data-testid="jira-issue-key">
-                  {createdIssue.issueKey}
-                </strong>
-                {createdIssue.deduplicated ? ' (idempotent replay)' : ''}
-              </span>
+          {createdIssue && (
+            <div
+              role="status"
+              className="request-confirmation-banner px-4 py-3 rounded-[3px] flex flex-wrap items-center justify-between gap-2"
+              style={{ background: '#E3FCEF', border: '1px solid #57D9A3', color: '#006644' }}
+            >
+              <div className="flex items-center gap-2 text-[13.5px]">
+                <CheckCircle size={18} weight="fill" />
+                <span>
+                  Request created · Issue Key:{' '}
+                  <strong className="request-id font-mono">{createdIssue.issueKey}</strong>
+                </span>
+              </div>
+              <span className="text-[12px] font-mono">{createdIssue.issueUrl}</span>
             </div>
-            <a
-              href={createdIssue.issueUrl}
-              className="text-[11.5px] font-mono underline"
-              style={{ color: 'var(--emerald-text)' }}
-            >
-              {createdIssue.issueUrl}
-            </a>
-          </div>
-        )}
+          )}
 
-        {formError && (
-          <div
-            role="alert"
-            className="px-3.5 py-2.5 rounded-[6px] flex items-center gap-2 text-[12px]"
-            style={{
-              background: 'var(--rose-soft)',
-              border: '1px solid rgba(248, 113, 113, 0.35)',
-              color: 'var(--rose-text)',
-            }}
-          >
-            <WarningCircle size={15} weight="fill" />
-            <span>{formError}</span>
-          </div>
-        )}
-
-        {/* Row 1: Portal-rendered Project Combobox + Issue Type + Request Type */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="jira-project-input"
-              className="text-[11.5px] font-medium"
-              style={{ color: 'var(--text-secondary)' }}
+          {formError && (
+            <div
+              role="alert"
+              className="px-4 py-3 rounded-[3px] flex items-center gap-2 text-[13px]"
+              style={{ background: '#FFEBE6', border: '1px solid #FF8F73', color: '#BF2600' }}
             >
-              Project (Portal Combobox) *
-            </label>
-            <div className="relative">
-              <input
-                ref={projectInputRef}
-                id="jira-project-input"
-                name="project_key"
-                role="combobox"
-                aria-expanded={projectOpen}
-                aria-controls={projectListboxId}
-                data-testid="jira-project-input"
-                placeholder="Search MIG, SEC, INFRA..."
-                value={projectQuery}
-                onFocus={() => {
-                  syncDropdownRect();
-                  setProjectOpen(true);
-                }}
-                onBlur={() => window.setTimeout(() => setProjectOpen(false), 120)}
-                onChange={(e) => {
-                  setProjectQuery(e.target.value);
-                  setSelectedProject(null);
+              <WarningCircle size={17} weight="fill" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* Project / Issue Type / Request Type (Atlaskit react-select) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <AtlaskitSingleSelect
+              containerId="customfield_10401"
+              label="Project"
+              required
+              placeholder="Select a Jira project…"
+              valueLabel={
+                selectedProject ? `${selectedProject.projectKey} — ${selectedProject.name}` : ''
+              }
+              options={projects.map((p) => ({
+                value: p.projectKey,
+                label: `${p.projectKey} — ${p.name}`,
+                sublabel: `Lead: ${p.lead} (#${p.projectId})`,
+              }))}
+              loading={projectLoading}
+              error={fieldErrors.projectKey}
+              onSearch={searchProjects}
+              onSelect={(opt) => {
+                const found = opt ? (projects.find((p) => p.projectKey === opt.value) ?? null) : null;
+                setSelectedProject(found);
+                if (!found) {
                   setMeta(null);
                   setRequestType('');
-                  syncDropdownRect();
-                  setProjectOpen(true);
-                }}
-                className="w-full h-8 pl-3 pr-8 rounded-[6px] text-[12.5px]"
-                style={{
-                  background: 'var(--bg-canvas)',
-                  border: `1px solid ${fieldErrors.projectKey ? 'var(--rose)' : 'var(--border-strong)'}`,
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <span
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                style={{ color: 'var(--text-tertiary)' }}
-              >
-                {projectLoading ? (
-                  <span className="inline-flex animate-spin">
-                    <SpinnerGap size={14} />
-                  </span>
-                ) : (
-                  <MagnifyingGlass size={14} />
-                )}
-              </span>
-            </div>
-            {fieldErrors.projectKey && (
-              <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-                {fieldErrors.projectKey}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="jira-issue-type"
-              className="text-[11.5px] font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Issue Type (Triggers Dynamic Fields) *
-            </label>
-            <select
-              id="jira-issue-type"
-              name="issueType"
-              data-testid="jira-issue-type"
-              value={issueType}
-              onChange={(e) =>
-                setIssueType(
-                  e.target.value as
-                    | 'Migration Wave Intake'
-                    | 'IAM Access Exception'
-                    | 'Firewall Rule Request',
-                )
-              }
-              className="h-8 px-2.5 rounded-[6px] text-[12.5px]"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="Migration Wave Intake">Migration Wave Intake</option>
-              <option value="IAM Access Exception">IAM Access Exception</option>
-              <option value="Firewall Rule Request">Firewall Rule Request</option>
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="jira-request-type"
-              className="text-[11.5px] font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Request Type (Cascading API) *
-            </label>
-            <select
-              id="jira-request-type"
-              name="requestType"
-              data-testid="jira-request-type"
-              disabled={!meta || metaLoading}
-              value={requestType}
-              onChange={(e) => setRequestType(e.target.value)}
-              className="h-8 px-2.5 rounded-[6px] text-[12.5px]"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: `1px solid ${fieldErrors.requestType ? 'var(--rose)' : 'var(--border-strong)'}`,
-                color: 'var(--text-primary)',
-                opacity: !meta || metaLoading ? 0.6 : 1,
-              }}
-            >
-              <option value="">
-                {metaLoading ? 'Loading request types…' : '-- Select request type --'}
-              </option>
-              {(meta?.requestTypes ?? []).map((rt) => (
-                <option key={rt.id} value={rt.id}>
-                  {rt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Row 2: Summary */}
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="jira-summary"
-            className="text-[11.5px] font-medium"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Summary *
-          </label>
-          <input
-            id="jira-summary"
-            name="summary"
-            type="text"
-            data-testid="jira-summary"
-            placeholder="[Wave W0] APP-012 AWS EKS + Vault + IAM Onboarding Intake"
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            className="h-8 px-3 rounded-[6px] text-[12.5px]"
-            style={{
-              background: 'var(--bg-canvas)',
-              border: `1px solid ${fieldErrors.summary ? 'var(--rose)' : 'var(--border-strong)'}`,
-              color: 'var(--text-primary)',
-            }}
-          />
-          {fieldErrors.summary && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.summary}
-            </span>
-          )}
-        </div>
-
-        {/* Row 3: Scrollable Multi-Select Components (20 items) + Assignee + Due Date */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="jira-comp-filter"
-              className="text-[11.5px] font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Components (20-item Scrollable Multi-Select) *
-            </label>
-            <input
-              id="jira-comp-filter"
-              type="text"
-              data-testid="jira-comp-filter"
-              placeholder="Filter components (e.g. finops, zero-trust, eks)…"
-              value={compFilter}
-              onChange={(e) => setCompFilter(e.target.value)}
-              className="h-7 px-2.5 rounded-[5px] text-[12px]"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--text-primary)',
+                }
               }}
             />
-            {selectedComponentIds.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {selectedComponentIds.map((id) => {
-                  const comp = meta?.components.find((c) => c.id === id);
-                  return (
-                    <span
-                      key={id}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[10.5px] font-mono"
-                      style={{
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent-text)',
-                      }}
-                    >
-                      <span>{comp?.name ?? id}</span>
-                      <button
-                        type="button"
-                        onClick={() => toggleComponent(id)}
-                        className="cursor-pointer"
-                      >
-                        <X size={10} />
-                      </button>
-                    </span>
+
+            <AtlaskitSingleSelect
+              containerId="customfield_10402"
+              label="Issue Type"
+              required
+              placeholder="Select issue type…"
+              valueLabel={issueType}
+              options={[
+                { value: 'Migration Wave Intake', label: 'Migration Wave Intake' },
+                { value: 'IAM Access Exception', label: 'IAM Access Exception' },
+                { value: 'Firewall Rule Request', label: 'Firewall Rule Request' },
+              ]}
+              onSelect={(opt) => {
+                if (opt) {
+                  setIssueType(
+                    opt.value as
+                      | 'Migration Wave Intake'
+                      | 'IAM Access Exception'
+                      | 'Firewall Rule Request',
                   );
-                })}
-              </div>
-            )}
-            <div
-              data-testid="jira-components-list"
-              className="rounded-[6px] p-1.5 max-h-36 overflow-y-auto flex flex-col gap-0.5"
+                }
+              }}
+            />
+          </div>
+
+          <AtlaskitSingleSelect
+            containerId="customfield_10403"
+            label="Request Type"
+            required
+            disabled={!meta || metaLoading}
+            placeholder={metaLoading ? 'Loading request types…' : 'Select request type…'}
+            valueLabel={selectedRequestTypeObj?.label ?? ''}
+            options={(meta?.requestTypes ?? []).map((rt) => ({ value: rt.id, label: rt.label }))}
+            loading={metaLoading}
+            error={fieldErrors.requestType}
+            onSelect={(opt) => setRequestType(opt?.value ?? '')}
+          />
+
+          {/* Summary */}
+          <div id="summary-container" className="flex flex-col gap-1.5">
+            <label htmlFor="summary" className="text-[12.5px] font-semibold" style={{ color: '#42526E' }}>
+              Summary<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
+            </label>
+            <input
+              id="summary"
+              name="summary"
+              type="text"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="[Wave W0] APP-012 AWS EKS + IAM Onboarding"
+              className="h-[38px] px-3 rounded-[3px] text-[13.5px]"
               style={{
-                background: 'var(--bg-canvas)',
-                border: `1px solid ${fieldErrors.componentIds ? 'var(--rose)' : 'var(--border-strong)'}`,
+                background: '#FAFBFC',
+                border: `2px solid ${fieldErrors.summary ? '#DE350B' : '#DFE1E6'}`,
+                color: '#172B4D',
+              }}
+            />
+            {fieldErrors.summary && (
+              <span className="text-[12px]" style={{ color: '#DE350B' }}>
+                {fieldErrors.summary}
+              </span>
+            )}
+          </div>
+
+          {/* Multi-Select Atlaskit Components (20 items) */}
+          <div id="customfield_10404" className="flex flex-col gap-1.5">
+            <label
+              htmlFor="customfield_10404-input"
+              className="text-[12.5px] font-semibold"
+              style={{ color: '#42526E' }}
+            >
+              Components<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
+            </label>
+            <div
+              ref={compBoxRef}
+              onClick={openCompMenu}
+              className="min-h-[38px] px-2 py-1 rounded-[3px] flex flex-wrap items-center gap-1.5"
+              style={{
+                background: !meta ? '#F4F5F7' : '#FAFBFC',
+                border: `2px solid ${fieldErrors.componentIds ? '#DE350B' : compOpen ? '#4C9AFF' : '#DFE1E6'}`,
+                cursor: !meta ? 'not-allowed' : 'text',
               }}
             >
-              {!meta ? (
-                <div className="p-2 text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
-                  Select a Jira Project first to load components.
-                </div>
-              ) : (
-                filteredComponents.map((comp) => (
-                  <label
-                    key={comp.id}
-                    data-testid={`jira-comp-${comp.id}`}
-                    className="flex items-center justify-between px-2 py-1 rounded-[4px] text-[12px] cursor-pointer hover:bg-white/5"
+              {selectedComponentIds.map((id) => {
+                const c = meta?.components.find((item) => item.id === id);
+                return (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[12px] font-mono"
+                    style={{ background: '#DFE1E6', color: '#172B4D' }}
                   >
-                    <span className="inline-flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        name="component_ids"
-                        value={comp.id}
-                        checked={selectedComponentIds.includes(comp.id)}
-                        onChange={() => toggleComponent(comp.id)}
-                      />
-                      <span className="font-mono">{comp.name}</span>
-                    </span>
-                    <span
-                      className="text-[10px] font-mono"
-                      style={{ color: 'var(--text-tertiary)' }}
+                    <span>{c?.name ?? id}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${c?.name ?? id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleComponent(id);
+                      }}
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
                     >
-                      {comp.id}
-                    </span>
-                  </label>
-                ))
-              )}
+                      <X size={11} />
+                    </button>
+                  </span>
+                );
+              })}
+              <input
+                id="customfield_10404-input"
+                type="text"
+                role="combobox"
+                aria-expanded={compOpen}
+                aria-controls={compListboxId}
+                aria-label="Components"
+                disabled={!meta}
+                placeholder={!meta ? 'Select a Project first…' : 'Search 20 components…'}
+                value={compSearch}
+                onFocus={openCompMenu}
+                onChange={(e) => {
+                  setCompSearch(e.target.value);
+                  if (!compOpen) openCompMenu();
+                }}
+                className="flex-1 min-w-[140px] h-[26px] text-[13px] outline-none"
+                style={{ background: 'transparent', border: 'none', color: '#172B4D' }}
+              />
             </div>
             {fieldErrors.componentIds && (
-              <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
+              <span className="text-[12px]" style={{ color: '#DE350B' }}>
                 {fieldErrors.componentIds}
               </span>
             )}
           </div>
 
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor="jira-assignee"
-                className="text-[11.5px] font-medium"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Assignee (API Lookup) *
+          {/* Assignee + Due Date + Priority */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+            <AtlaskitSingleSelect
+              containerId="customfield_10405"
+              label="Assignee"
+              required
+              disabled={!meta}
+              placeholder="Select assignee…"
+              valueLabel={selectedAssigneeObj?.displayName ?? ''}
+              options={(meta?.assignees ?? []).map((a) => ({
+                value: a.accountId,
+                label: a.displayName,
+                sublabel: a.team,
+              }))}
+              error={fieldErrors.assigneeAccountId}
+              onSelect={(opt) => setAssigneeAccountId(opt?.value ?? '')}
+            />
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="duedate" className="text-[12.5px] font-semibold" style={{ color: '#42526E' }}>
+                Due Date<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
               </label>
-              <select
-                id="jira-assignee"
-                name="assigneeAccountId"
-                data-testid="jira-assignee"
-                disabled={!meta}
-                value={assigneeAccountId}
-                onChange={(e) => setAssigneeAccountId(e.target.value)}
-                className="h-8 px-2.5 rounded-[6px] text-[12.5px]"
-                style={{
-                  background: 'var(--bg-canvas)',
-                  border: `1px solid ${fieldErrors.assigneeAccountId ? 'var(--rose)' : 'var(--border-strong)'}`,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <option value="">-- Select assignee --</option>
-                {(meta?.assignees ?? []).map((a) => (
-                  <option key={a.accountId} value={a.accountId}>
-                    {a.displayName} ({a.team})
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.assigneeAccountId && (
-                <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-                  {fieldErrors.assigneeAccountId}
-                </span>
-              )}
+              <input
+                id="duedate"
+                name="dueDate"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="h-[38px] px-2.5 rounded-[3px] text-[13px]"
+                style={{ background: '#FAFBFC', border: '2px solid #DFE1E6', color: '#172B4D' }}
+              />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1">
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="text-[12.5px] font-semibold mb-1" style={{ color: '#42526E' }}>
+                Priority<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
+              </legend>
+              <div className="flex items-center gap-3 h-[38px]">
+                {(['P1', 'P2', 'P3'] as const).map((p) => (
+                  <label key={p} className="inline-flex items-center gap-1 text-[13px] cursor-pointer">
+                    <input
+                      type="radio"
+                      name="priority"
+                      value={p}
+                      checked={priority === p}
+                      onChange={() => setPriority(p)}
+                    />
+                    <span>{p}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+
+          {/* Dynamic Migration Wave Fields */}
+          {issueType === 'Migration Wave Intake' && (
+            <div
+              className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-[3px]"
+              style={{ background: '#F4F5F7', border: '1px solid #DFE1E6' }}
+            >
+              <div className="flex flex-col gap-1.5">
                 <label
-                  htmlFor="jira-due-date"
-                  className="text-[11.5px] font-medium"
-                  style={{ color: 'var(--text-secondary)' }}
+                  htmlFor="customfield_10450"
+                  className="text-[12.5px] font-semibold"
+                  style={{ color: '#42526E' }}
                 >
-                  Due Date *
+                  Target Cutover Date<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
                 </label>
                 <input
-                  id="jira-due-date"
-                  name="dueDate"
+                  id="customfield_10450"
+                  name="customfield_10450"
                   type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="h-8 px-2.5 rounded-[6px] text-[12px] font-mono"
+                  value={targetCutoverDate}
+                  onChange={(e) => setTargetCutoverDate(e.target.value)}
+                  className="h-[36px] px-2.5 rounded-[3px] text-[13px]"
                   style={{
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-strong)',
-                    color: 'var(--text-primary)',
+                    background: '#FFFFFF',
+                    border: `2px solid ${fieldErrors.targetCutoverDate ? '#DE350B' : '#DFE1E6'}`,
                   }}
                 />
+                {fieldErrors.targetCutoverDate && (
+                  <span className="text-[12px]" style={{ color: '#DE350B' }}>
+                    {fieldErrors.targetCutoverDate}
+                  </span>
+                )}
               </div>
 
-              <fieldset className="flex flex-col gap-1">
-                <legend
-                  className="text-[11.5px] font-medium mb-1"
-                  style={{ color: 'var(--text-secondary)' }}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="customfield_10451"
+                  className="text-[12.5px] font-semibold"
+                  style={{ color: '#42526E' }}
                 >
-                  Priority *
-                </legend>
-                <div className="flex items-center gap-3 h-8">
-                  {(['P1', 'P2', 'P3'] as const).map((p) => (
-                    <label
-                      key={p}
-                      className="inline-flex items-center gap-1 text-[12px] cursor-pointer"
-                    >
-                      <input
-                        type="radio"
-                        name="priority"
-                        value={p}
-                        checked={priority === p}
-                        onChange={() => setPriority(p)}
-                      />
-                      <span>{p}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-          </div>
-        </div>
+                  Runbook URL<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
+                </label>
+                <input
+                  id="customfield_10451"
+                  name="customfield_10451"
+                  type="url"
+                  placeholder="https://wiki.corp.internal/runbooks/app-012"
+                  value={runbookUrl}
+                  onChange={(e) => setRunbookUrl(e.target.value)}
+                  className="h-[36px] px-2.5 rounded-[3px] text-[13px]"
+                  style={{
+                    background: '#FFFFFF',
+                    border: `2px solid ${fieldErrors.runbookUrl ? '#DE350B' : '#DFE1E6'}`,
+                  }}
+                />
+                {fieldErrors.runbookUrl && (
+                  <span className="text-[12px]" style={{ color: '#DE350B' }}>
+                    {fieldErrors.runbookUrl}
+                  </span>
+                )}
+              </div>
 
-        {/* Dynamic Required Fields Section for Migration Wave Intake */}
-        {issueType === 'Migration Wave Intake' && (
-          <div
-            className="rounded-[6px] p-3.5 grid grid-cols-1 md:grid-cols-3 gap-4 items-start"
-            style={{
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-hairline)',
-            }}
-          >
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor="jira-cutover-date"
-                className="text-[11.5px] font-medium"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Target Cutover Date (Dynamic) *
+              <label className="md:col-span-2 inline-flex items-center gap-2 text-[13px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="customfield_10452"
+                  checked={sybaseDependency}
+                  onChange={(e) => setSybaseDependency(e.target.checked)}
+                />
+                <span>Application has Sybase ASE database wave dependency</span>
               </label>
-              <input
-                id="jira-cutover-date"
-                name="targetCutoverDate"
-                type="date"
-                value={targetCutoverDate}
-                onChange={(e) => setTargetCutoverDate(e.target.value)}
-                className="h-8 px-2.5 rounded-[6px] text-[12px] font-mono"
-                style={{
-                  background: 'var(--bg-canvas)',
-                  border: `1px solid ${fieldErrors.targetCutoverDate ? 'var(--rose)' : 'var(--border-strong)'}`,
-                  color: 'var(--text-primary)',
-                }}
-              />
-              {fieldErrors.targetCutoverDate && (
-                <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-                  {fieldErrors.targetCutoverDate}
-                </span>
-              )}
             </div>
+          )}
 
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor="jira-runbook-url"
-                className="text-[11.5px] font-medium"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Runbook URL (Dynamic) *
-              </label>
-              <input
-                id="jira-runbook-url"
-                name="runbookUrl"
-                type="url"
-                data-testid="jira-runbook-url"
-                placeholder="https://wiki.corp.internal/runbooks/app-012"
-                value={runbookUrl}
-                onChange={(e) => setRunbookUrl(e.target.value)}
-                className="h-8 px-3 rounded-[6px] text-[12px]"
-                style={{
-                  background: 'var(--bg-canvas)',
-                  border: `1px solid ${fieldErrors.runbookUrl ? 'var(--rose)' : 'var(--border-strong)'}`,
-                  color: 'var(--text-primary)',
-                }}
-              />
-              {fieldErrors.runbookUrl && (
-                <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-                  {fieldErrors.runbookUrl}
-                </span>
-              )}
-            </div>
-
-            <label
-              className="inline-flex items-center gap-2 text-[12px] cursor-pointer pt-5"
-              style={{ color: 'var(--text-primary)' }}
+          {/* Authentic ProseMirror Rich Text Editor */}
+          <div id="description-field" className="flex flex-col gap-1.5">
+            <span className="text-[12.5px] font-semibold" style={{ color: '#42526E' }}>
+              Description<span style={{ color: '#DE350B', marginLeft: '2px' }}>*</span>
+            </span>
+            <div
+              className="rounded-[3px] overflow-hidden"
+              style={{
+                border: `2px solid ${fieldErrors.descriptionHtml ? '#DE350B' : '#DFE1E6'}`,
+                background: '#FFFFFF',
+              }}
             >
+              <div
+                className="px-2.5 py-1.5 flex items-center gap-2 text-[12px] font-mono"
+                style={{ background: '#F4F5F7', borderBottom: '1px solid #DFE1E6', color: '#42526E' }}
+              >
+                <span className="px-1.5 py-0.5 rounded-[2px] font-bold">B</span>
+                <span className="px-1.5 py-0.5 rounded-[2px] italic">I</span>
+                <span className="px-1.5 py-0.5 rounded-[2px]">{'</>'}</span>
+                <span className="text-[11px] ml-auto" style={{ color: '#6B778C' }}>
+                  ProseMirror ADF Editor
+                </span>
+              </div>
+              <div
+                ref={descEditorRef}
+                contentEditable
+                suppressContentEditableWarning
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Description"
+                onInput={(e) => setDescriptionHtml(e.currentTarget.innerText)}
+                className="ProseMirror min-h-[104px] p-3 text-[13.5px] outline-none whitespace-pre-wrap"
+                style={{ color: '#172B4D' }}
+              />
+            </div>
+            {fieldErrors.descriptionHtml && (
+              <span className="text-[12px]" style={{ color: '#DE350B' }}>
+                {fieldErrors.descriptionHtml}
+              </span>
+            )}
+          </div>
+
+          {/* Compliance Attestation */}
+          <div className="flex flex-col gap-1">
+            <label className="inline-flex items-center gap-2 text-[13px] cursor-pointer">
               <input
                 type="checkbox"
-                name="sybaseDependency"
-                checked={sybaseDependency}
-                onChange={(e) => setSybaseDependency(e.target.checked)}
+                name="customfield_10499"
+                checked={complianceAttested}
+                onChange={(e) => setComplianceAttested(e.target.checked)}
               />
-              <span>Has Sybase ASE DB Dependency</span>
+              <span>
+                I attest that CMDB ID, IAM least-privilege scope, and Wave cutover dates are verified
+              </span>
             </label>
+            {fieldErrors.complianceAttested && (
+              <span className="text-[12px]" style={{ color: '#DE350B' }}>
+                {fieldErrors.complianceAttested}
+              </span>
+            )}
           </div>
-        )}
 
-        {/* ContentEditable Rich Text Description */}
-        <div className="flex flex-col gap-1">
-          <span className="text-[11.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Description (contenteditable Rich Text, min 15 chars) *
-          </span>
-          <div
-            ref={descEditorRef}
-            contentEditable
-            suppressContentEditableWarning
-            role="textbox"
-            aria-multiline="true"
-            aria-label="Jira Description"
-            data-testid="jira-description-editor"
-            onInput={(e) => setDescriptionHtml(e.currentTarget.innerText)}
-            className="min-h-[84px] p-2.5 rounded-[6px] text-[12.5px] whitespace-pre-wrap focus:outline-2"
-            style={{
-              background: 'var(--bg-canvas)',
-              border: `1px solid ${fieldErrors.descriptionHtml ? 'var(--rose)' : 'var(--border-strong)'}`,
-              color: 'var(--text-primary)',
-            }}
-          />
-          {fieldErrors.descriptionHtml && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.descriptionHtml}
-            </span>
-          )}
-        </div>
-
-        {/* Compliance Attestation */}
-        <div className="flex flex-col gap-1">
-          <label
-            className="inline-flex items-center gap-2 text-[12px] cursor-pointer"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            <input
-              type="checkbox"
-              name="complianceAttested"
-              data-testid="jira-compliance-checkbox"
-              checked={complianceAttested}
-              onChange={(e) => setComplianceAttested(e.target.checked)}
-            />
-            <span>
-              I attest that CMDB ID, IAM least-privilege scope, and Wave cutover dates are verified
-              *
-            </span>
-          </label>
-          {fieldErrors.complianceAttested && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.complianceAttested}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <button
-            type="submit"
-            disabled={submitting}
-            data-testid="jira-submit-btn"
-            className="btn-primary h-8 px-4 text-[12.5px]"
-          >
-            {submitting ? 'Creating Jira Issue…' : 'Create Jira Intake Issue'}
-          </button>
-        </div>
-      </form>
-      {portalDropdown}
-    </>
+          <div className="flex items-center gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="h-[36px] px-5 rounded-[3px] text-[13.5px] font-semibold cursor-pointer"
+              style={{ background: '#0052CC', color: '#FFFFFF', border: 'none' }}
+            >
+              {submitting ? 'Sending…' : 'Send'}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.history.back()}
+              className="h-[36px] px-3 rounded-[3px] text-[13.5px] cursor-pointer"
+              style={{ background: 'transparent', color: '#42526E', border: 'none' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </main>
+      {compPortal}
+    </div>
   );
 }

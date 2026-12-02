@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Stack,
   Sun,
+  X,
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
 import {
@@ -265,10 +266,12 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
         id: 'toggle-theme',
         group: 'Appearance',
         title:
-          theme === 'dark' ? 'Switch to Porcelain Light Theme' : 'Switch to Obsidian Dark Theme',
-        subtitle: 'Toggle Dark / Light appearance',
+          theme === 'dark'
+            ? 'Switch to Marlow Daylight Theme'
+            : 'Switch to Deep Ocean Dark Theme',
+        subtitle: 'Toggle Light / Dark appearance',
         shortcut: 'shift+mod+L',
-        keywords: 'theme dark light obsidian porcelain appearance color mode',
+        keywords: 'theme dark light marlow ocean slate appearance color mode',
         icon: theme === 'dark' ? Sun : Moon,
         featured: true,
         action: { kind: 'theme' },
@@ -436,24 +439,6 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
           gChordPendingRef.current = false;
           gChordTimerRef.current = null;
         }, 900);
-        return;
-      }
-
-      if (e.key >= '1' && e.key <= '5') {
-        const match = allCommands.find((c) => c.digitKey === e.key);
-        if (match) {
-          e.preventDefault();
-          executeItem(match);
-        }
-        return;
-      }
-
-      if (lower === 't') {
-        const themeCmd = allCommands.find((c) => c.id === 'toggle-theme');
-        if (themeCmd) {
-          e.preventDefault();
-          executeItem(themeCmd);
-        }
       }
     };
 
@@ -617,7 +602,17 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
                 }}
                 onKeyDown={handleInputKeyDown}
               />
-              <Kbd shortcut="esc" />
+              <button
+                type="button"
+                onClick={() => closePalette(true)}
+                aria-label="Close command palette"
+                title="Close (Esc)"
+                className="inline-flex items-center gap-1.5 rounded-[5px] px-1.5 py-1 border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <Kbd shortcut="esc" />
+                <X size={14} weight="bold" />
+              </button>
             </div>
 
             <div id={listboxId} role="listbox" aria-label="Commands" className="cmd-list">

@@ -1,9 +1,10 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
-  Cube,
+  Browser,
+  CaretDoubleLeft,
   GitPullRequest,
   Graph,
   Lightning,
@@ -17,21 +18,28 @@ import {
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
 import {
-  CODEGRAPH_EDGES,
-  PORTFOLIO_TOTALS,
-  ROADMAP_TIMELINE_MONTHS,
-  TARGET_CUTOVER_MONTH,
+  CODEGRAPH_NODES,
+  MIGRATION_WAVES,
 } from '@/data/factoryWorkspaceData';
+import {
+  useLiveBatchRecipes,
+  useLiveDecisions,
+  useLiveOnboardingApps,
+  useLiveSmeGroups,
+  useLiveUnits,
+} from '@/data/factoryDb';
 import { useFactory } from '@/data/store';
-import type { ThemeMode } from '@/data/types';
+import { useFactoryUi } from '@/data/uiStore';
+import { CURRENT_ENGINEER, type ThemeMode } from '@/data/types';
 import { factoryQueryKeys, fetchHealth } from '@/lib/factoryApi';
 import { SPRING_INDICATOR, TRANSITION_FAST, TRANSITION_OVERLAY } from '@/lib/motion';
 import { CommandPalette } from './CommandPalette';
+import { FactoryLogo } from './FactoryLogo';
 import { Kbd, TooltipProvider } from './ui/Primitives';
 import { SlideDrawer } from './ui/SlideDrawer';
-import { MultiStateBadge, type BadgeExecutionState } from './uipros/multi-state-badge';
+import { MultiStateBadge } from './uipros/multi-state-badge';
 import { NumberTicker } from './uipros/number-ticker';
-import { SegmentedControl, type SegmentOption } from './uipros/segmented-control-clean';
+import { RunningNow, type RunningTask } from './uipros/running-now-clean';
 
 const LazyAppInspectorDrawer = lazy(() =>
   import('./AppInspectorDrawer').then((m) => ({ default: m.AppInspectorDrawer })),
@@ -43,37 +51,131 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-type WorkspaceRoutePath = '/' | '/codegraph' | '/onboarding' | '/batch-prs' | '/signoff';
+type ProductRailId = 'roadmap' | 'codegraph' | 'onboarding' | 'batch-prs' | 'signoff' | 'portals';
 
-interface WorkspaceNavItem {
-  to: WorkspaceRoutePath;
+interface ProductRailItem {
+  id: ProductRailId;
+  to: string;
   label: string;
-  subtitle: string;
-  countNode: React.ReactNode;
+  sectionTitle: string;
   icon: PhosphorIcon;
   match: (pathname: string) => boolean;
 }
 
-const TIMELINE_START_MONTH = ROADMAP_TIMELINE_MONTHS[0]?.month ?? 2;
-const SYBASE_LOCK_EDGE_COUNT = CODEGRAPH_EDGES.filter((e) => e.sybaseLock).length;
+interface SidebarActionLink {
+  key: string;
+  label: string;
+  count?: React.ReactNode;
+  active?: boolean;
+  to?: string;
+  onClick?: () => void;
+}
+
+interface SidebarGroup {
+  heading?: string;
+  items: SidebarActionLink[];
+}
+
+const SYBASE_TABLES = CODEGRAPH_NODES.filter((n) => n.kind === 'sybase_table');
+
+const PRODUCT_RAIL_ITEMS: readonly ProductRailItem[] = [
+  {
+    id: 'roadmap',
+    to: '/',
+    label: 'Roadmap',
+    sectionTitle: 'Roadmap',
+    icon: MapTrifold,
+    match: (p) => p === '/',
+  },
+  {
+    id: 'codegraph',
+    to: '/codegraph',
+    label: 'CodeGraph',
+    sectionTitle: 'CodeGraph',
+    icon: Graph,
+    match: (p) => p.startsWith('/codegraph'),
+  },
+  {
+    id: 'onboarding',
+    to: '/onboarding',
+    label: 'Onboard',
+    sectionTitle: 'Onboarding',
+    icon: Lightning,
+    match: (p) => p.startsWith('/onboarding'),
+  },
+  {
+    id: 'batch-prs',
+    to: '/batch-prs',
+    label: 'Batch PRs',
+    sectionTitle: 'Batch PRs',
+    icon: GitPullRequest,
+    match: (p) => p.startsWith('/batch-prs'),
+  },
+  {
+    id: 'signoff',
+    to: '/signoff',
+    label: 'Sign-Off',
+    sectionTitle: 'Governance',
+    icon: ShieldCheck,
+    match: (p) => p.startsWith('/signoff'),
+  },
+  {
+    id: 'portals',
+    to: '/mock-portals/servicenow',
+    label: 'Portals',
+    sectionTitle: 'Portals',
+    icon: Browser,
+    match: (p) => p.startsWith('/mock-portals'),
+  },
+];
 
 export function AppShell({ children }: AppShellProps) {
   const {
     theme,
-    setTheme,
     toggleTheme,
-    onboardingApps,
-    batchRecipes,
-    decisionQueue,
-    smeGroups,
-    inspectorUnitId,
+    units: fallbackUnits,
+    setFocusedRoadmapWaveId,
+    setActiveSignoffTab,
+    setSelectedCodeGraphNodeId,
+    onboardingApps: fallbackOnboardingApps,
+    batchRecipes: fallbackBatchRecipes,
+    decisionQueue: fallbackDecisionQueue,
+    smeGroups: fallbackSmeGroups,
+    verificationRules,
+    openInspector,
     setCmdPaletteOpen,
-    toasts,
     dismissToast,
   } = useFactory();
 
+  // Fine-grained UI subscriptions via @tanstack/react-store
+  const focusedRoadmapWaveId = useFactoryUi((s) => s.focusedRoadmapWaveId);
+  const activeSignoffTab = useFactoryUi((s) => s.activeSignoffTab);
+  const selectedCodeGraphNodeId = useFactoryUi((s) => s.selectedCodeGraphNodeId);
+  const inspectorUnitId = useFactoryUi((s) => s.inspectorUnitId);
+  const toasts = useFactoryUi((s) => s.toasts);
+
+  // Live incremental relational queries via @tanstack/react-db
+  const { data: liveUnits } = useLiveUnits();
+  const { data: liveDecisions } = useLiveDecisions();
+  const { data: liveSmeGroups } = useLiveSmeGroups();
+  const { data: liveOnboardingApps } = useLiveOnboardingApps();
+  const { data: liveBatchRecipes } = useLiveBatchRecipes();
+
+  const units = liveUnits.length > 0 ? liveUnits : fallbackUnits;
+  const decisionQueue = liveDecisions.length > 0 ? liveDecisions : fallbackDecisionQueue;
+  const smeGroups = liveSmeGroups.length > 0 ? liveSmeGroups : fallbackSmeGroups;
+  const onboardingApps = liveOnboardingApps.length > 0 ? liveOnboardingApps : fallbackOnboardingApps;
+  const batchRecipes = liveBatchRecipes.length > 0 ? liveBatchRecipes : fallbackBatchRecipes;
+
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [inspectorMounted, setInspectorMounted] = useState(false);
+
+  if (inspectorUnitId !== null && !inspectorMounted) {
+    setInspectorMounted(true);
+  }
 
   const healthQuery = useQuery({
     queryKey: factoryQueryKeys.health,
@@ -83,14 +185,6 @@ export function AppShell({ children }: AppShellProps) {
   });
 
   const isServerLive = healthQuery.isSuccess && healthQuery.data.status === 'ok';
-  const serverBadgeState: BadgeExecutionState = healthQuery.isLoading
-    ? 'processing'
-    : isServerLive
-      ? 'success'
-      : 'idle';
-
-  const agentKitVersion = healthQuery.data?.agentKitVersion ?? '2.4.1';
-  const mcpToolCount = healthQuery.data?.mcpTools ?? 5;
 
   const activeOnboardingCount = useMemo(
     () =>
@@ -115,293 +209,623 @@ export function AppShell({ children }: AppShellProps) {
     return pendingDecisions + pendingRules;
   }, [decisionQueue, smeGroups]);
 
-  const themeOptions = useMemo<SegmentOption<FactoryTheme>[]>(
-    () => [
-      {
-        value: 'dark',
-        label: 'Dark',
-        icon: <Moon size={12} weight={theme === 'dark' ? 'duotone' : 'regular'} />,
-      },
-      {
-        value: 'light',
-        label: 'Light',
-        icon: <Sun size={12} weight={theme === 'light' ? 'duotone' : 'regular'} />,
-      },
-    ],
-    [theme],
-  );
+  const [pausedTaskIds, setPausedTaskIds] = useState<Record<string, boolean>>({});
 
-  const navItems: readonly WorkspaceNavItem[] = useMemo(
-    () => [
-      {
-        to: '/',
-        label: 'Roadmap',
-        subtitle: `M${TIMELINE_START_MONTH}–M${TARGET_CUTOVER_MONTH} Wave Schedule · Derived from GHE & Harness evidence`,
-        countNode: `${PORTFOLIO_TOTALS.total}`,
-        icon: MapTrifold,
-        match: (p) => p === '/',
-      },
-      {
-        to: '/codegraph',
-        label: 'CodeGraph',
-        subtitle: 'Cross-repo AST + Sybase MDA Audit · OpenWiki v0.2',
-        countNode: `${SYBASE_LOCK_EDGE_COUNT} locks`,
-        icon: Graph,
-        match: (p) => p.startsWith('/codegraph'),
-      },
-      {
-        to: '/onboarding',
-        label: 'Onboarding',
-        subtitle: 'Local Playwright CDP Portal Autofill + GHE / Harness API',
-        countNode: (
-          <span>
-            <NumberTicker value={activeOnboardingCount} duration={240} /> active
-          </span>
-        ),
-        icon: Lightning,
-        match: (p) => p.startsWith('/onboarding'),
-      },
-      {
-        to: '/batch-prs',
-        label: 'Batch PRs',
-        subtitle: 'Deterministic mechanical recipes · Never pushes directly to main',
-        countNode: (
-          <span>
-            <NumberTicker value={openBatchPrsCount} duration={240} /> open
-          </span>
-        ),
-        icon: GitPullRequest,
-        match: (p) => p.startsWith('/batch-prs'),
-      },
-      {
-        to: '/signoff',
-        label: 'Sign-Off',
-        subtitle: 'Standards & Human SME Approval Gates · Audit Ledger',
-        countNode: (
-          <span>
-            <NumberTicker value={pendingReviewCount} duration={240} /> pending
-          </span>
-        ),
-        icon: ShieldCheck,
-        match: (p) => p.startsWith('/signoff'),
-      },
-    ],
-    [activeOnboardingCount, openBatchPrsCount, pendingReviewCount],
-  );
+  const runningTasks = useMemo<RunningTask[]>(() => {
+    const tasks: RunningTask[] = [];
+    for (const app of onboardingApps.slice(0, 2)) {
+      const done = app.steps.filter((s) => s.status === 'completed').length;
+      const total = app.steps.length;
+      const nextStep = app.steps.find((s) => s.status !== 'completed');
+      const id = `onboard:${app.id}`;
+      const isPaused = Boolean(pausedTaskIds[id]);
+      tasks.push({
+        id,
+        title: `${app.id} · ${app.name}`,
+        step: nextStep ? nextStep.title : 'All onboarding steps simulated',
+        done,
+        total,
+        state: done >= total ? 'done' : isPaused ? 'paused' : 'running',
+      });
+    }
+    const openRecipe = batchRecipes.find((r) => r.repos.some((repo) => repo.status === 'ready'));
+    if (openRecipe) {
+      const done = openRecipe.repos.filter((r) => r.status !== 'ready').length;
+      const total = openRecipe.repos.length;
+      const id = `batch:${openRecipe.id}`;
+      const isPaused = Boolean(pausedTaskIds[id]);
+      tasks.push({
+        id,
+        title: `Batch PR · ${openRecipe.name}`,
+        step: `${total - done} repos ready for deterministic PRs`,
+        done,
+        total,
+        state: done >= total ? 'done' : isPaused ? 'paused' : 'running',
+      });
+    }
+    if (pendingReviewCount > 0) {
+      tasks.push({
+        id: 'signoff:gates',
+        title: 'Governance Sign-Off Gates',
+        step: `${pendingReviewCount} pending SME rules & approval gates`,
+        done: Math.max(0, decisionQueue.length - pendingReviewCount),
+        total: Math.max(decisionQueue.length, pendingReviewCount),
+        state: 'needs-you',
+      });
+    }
+    return tasks;
+  }, [batchRecipes, decisionQueue.length, onboardingApps, pausedTaskIds, pendingReviewCount]);
 
-  const activeRoute = navItems.find((item) => item.match(pathname)) ?? navItems[0]!;
+  const handleOpenRunningTask = (taskId: string) => {
+    if (taskId.startsWith('onboard:')) {
+      void navigate({ to: '/onboarding' });
+    } else if (taskId.startsWith('batch:')) {
+      void navigate({ to: '/batch-prs' });
+    } else if (taskId.startsWith('signoff:')) {
+      setActiveSignoffTab('signoff');
+      void navigate({ to: '/signoff' });
+    }
+  };
 
-  const renderSidebarContent = (scope: 'desktop' | 'mobile', onNavigate?: () => void) => (
-    <div className="sidebar">
-      {/* Brand Header */}
-      <div className="brand-row">
-        <Link to="/" onClick={onNavigate} className="brand-mark">
-          <span className="brand-cube" aria-hidden="true">
-            <Cube size={12} weight="bold" />
-          </span>
-          <span>factory</span>
-        </Link>
-        <span className="env-pill">v0.4 · dev</span>
+  const activeProduct =
+    PRODUCT_RAIL_ITEMS.find((item) => item.match(pathname)) ?? PRODUCT_RAIL_ITEMS[0]!;
+
+  const sidebarGroups = useMemo<SidebarGroup[]>(() => {
+    switch (activeProduct.id) {
+      case 'roadmap':
+        return [
+          {
+            items: [
+              {
+                key: 'rm-overview',
+                label: 'Portfolio Schedule',
+                active: focusedRoadmapWaveId === null,
+                onClick: () => setFocusedRoadmapWaveId(null),
+              },
+            ],
+          },
+          {
+            heading: 'Migration Waves',
+            items: MIGRATION_WAVES.map((w) => ({
+              key: `rm-wave-${w.id}`,
+              label: `${w.id} · ${w.title}`,
+              count: `${w.progress}%`,
+              active: focusedRoadmapWaveId === w.id,
+              onClick: () => setFocusedRoadmapWaveId(w.id),
+            })),
+          },
+          {
+            heading: 'Priority Units',
+            items: units.slice(0, 4).map((u) => ({
+              key: `rm-unit-${u.id}`,
+              label: `${u.code} · ${u.name}`,
+              count: u.wave,
+              active: inspectorUnitId === u.id,
+              onClick: () => openInspector(u.id, 'trace'),
+            })),
+          },
+        ];
+
+      case 'codegraph':
+        return [
+          {
+            items: [
+              {
+                key: 'cg-main',
+                label: 'AST & Sybase Graph',
+                active: !SYBASE_TABLES.some(
+                  (tbl) =>
+                    selectedCodeGraphNodeId.toUpperCase() === tbl.id.toUpperCase() ||
+                    selectedCodeGraphNodeId.toUpperCase() === tbl.name.toUpperCase(),
+                ),
+                onClick: () => {
+                  setSelectedCodeGraphNodeId('app-012');
+                  if (!pathname.startsWith('/codegraph')) {
+                    void navigate({ to: '/codegraph' });
+                  }
+                },
+              },
+            ],
+          },
+          {
+            heading: 'Shared Sybase Locks',
+            items: SYBASE_TABLES.map((tbl) => ({
+              key: `cg-tbl-${tbl.id}`,
+              label: tbl.name,
+              count: tbl.wave,
+              active:
+                selectedCodeGraphNodeId.toUpperCase() === tbl.id.toUpperCase() ||
+                selectedCodeGraphNodeId.toUpperCase() === tbl.name.toUpperCase(),
+              onClick: () => {
+                setSelectedCodeGraphNodeId(tbl.name);
+                if (!pathname.startsWith('/codegraph')) {
+                  void navigate({ to: '/codegraph' });
+                }
+              },
+            })),
+          },
+          {
+            heading: 'App Inspectors',
+            items: units.slice(0, 4).map((u) => ({
+              key: `cg-unit-${u.id}`,
+              label: `${u.code}`,
+              count: `${u.knowledge.graphNodes}n`,
+              active: inspectorUnitId === u.id,
+              onClick: () => openInspector(u.id, 'deps'),
+            })),
+          },
+        ];
+
+      case 'onboarding':
+        return [
+          {
+            heading: 'Workbench',
+            items: [
+              {
+                key: 'ob-workbench',
+                label: 'Execution Queue',
+                count: <NumberTicker value={activeOnboardingCount} duration={220} />,
+                active: true,
+                to: '/onboarding',
+              },
+            ],
+          },
+          {
+            heading: 'Portal Testbeds',
+            items: [
+              { key: 'ob-sn', label: 'ServiceNow Portal', to: '/mock-portals/servicenow' },
+              { key: 'ob-sp', label: 'SailPoint IdentityIQ', to: '/mock-portals/sailpoint' },
+              { key: 'ob-jira', label: 'Jira Cloud Intake', to: '/mock-portals/jira-intake' },
+            ],
+          },
+        ];
+
+      case 'batch-prs':
+        return [
+          {
+            heading: 'Campaigns',
+            items: [
+              {
+                key: 'bp-workbench',
+                label: 'Recipe Workbench',
+                count: batchRecipes.length,
+                active: true,
+                to: '/batch-prs',
+              },
+              {
+                key: 'bp-open-count',
+                label: 'Open Pull Requests',
+                count: <NumberTicker value={openBatchPrsCount} duration={220} />,
+                active: false,
+                to: '/batch-prs',
+              },
+            ],
+          },
+        ];
+
+      case 'signoff':
+        return [
+          {
+            heading: 'Governance Views',
+            items: [
+              {
+                key: 'so-human',
+                label: 'Human Sign-Off',
+                count: pendingReviewCount,
+                active: activeSignoffTab === 'signoff',
+                onClick: () => setActiveSignoffTab('signoff'),
+              },
+              {
+                key: 'so-rules',
+                label: 'Rules & Releases',
+                count: verificationRules.length,
+                active: activeSignoffTab === 'standards',
+                onClick: () => setActiveSignoffTab('standards'),
+              },
+            ],
+          },
+        ];
+
+      case 'portals':
+        return [
+          {
+            heading: 'Request Portals',
+            items: [
+              {
+                key: 'mp-sn',
+                label: 'ServiceNow Request',
+                active: pathname === '/mock-portals/servicenow',
+                to: '/mock-portals/servicenow',
+              },
+              {
+                key: 'mp-sp',
+                label: 'SailPoint Request',
+                active: pathname === '/mock-portals/sailpoint',
+                to: '/mock-portals/sailpoint',
+              },
+              {
+                key: 'mp-jira',
+                label: 'Jira Intake',
+                active: pathname === '/mock-portals/jira-intake',
+                to: '/mock-portals/jira-intake',
+              },
+            ],
+          },
+          {
+            heading: 'Approval Portals',
+            items: [
+              {
+                key: 'mp-sn-app',
+                label: 'ServiceNow Approve',
+                active: pathname === '/mock-portals/servicenow-approve',
+                to: '/mock-portals/servicenow-approve',
+              },
+              {
+                key: 'mp-sp-app',
+                label: 'SailPoint Approve',
+                active: pathname === '/mock-portals/sailpoint-approve',
+                to: '/mock-portals/sailpoint-approve',
+              },
+            ],
+          },
+        ];
+    }
+  }, [
+    activeOnboardingCount,
+    activeProduct.id,
+    activeSignoffTab,
+    batchRecipes.length,
+    focusedRoadmapWaveId,
+    inspectorUnitId,
+    navigate,
+    openBatchPrsCount,
+    openInspector,
+    pathname,
+    pendingReviewCount,
+    selectedCodeGraphNodeId,
+    setActiveSignoffTab,
+    setFocusedRoadmapWaveId,
+    setSelectedCodeGraphNodeId,
+    units,
+    verificationRules.length,
+  ]);
+
+  const renderSectionSidebar = (onNavigate?: () => void, fluid = false) => {
+    const layoutGroupId = fluid ? 'mobile-side-active' : 'desktop-side-active';
+    return (
+      <div className={fluid ? 'marlow-side !w-auto flex-1 border-r-0' : 'marlow-side'}>
+        <h2 className="marlow-side-title">{activeProduct.sectionTitle}</h2>
+        <nav aria-label={`${activeProduct.sectionTitle} navigation`}>
+          {sidebarGroups.map((group, idx) => (
+            <div key={group.heading ?? `grp-${idx}`}>
+              {group.heading && <div className="marlow-side-group">{group.heading}</div>}
+              {group.items.map((item) => {
+                const inner = (
+                  <>
+                    {item.active && (
+                      <motion.span
+                        layoutId={layoutGroupId}
+                        transition={SPRING_INDICATOR}
+                        className="pointer-events-none absolute inset-0 rounded-[7px]"
+                        style={{
+                          backgroundColor: 'var(--accent-soft)',
+                          boxShadow: 'inset 0 0 0 1px var(--accent-border)',
+                        }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-[1] truncate">{item.label}</span>
+                    {item.count !== undefined && (
+                      <span className="marlow-side-count relative z-[1]">{item.count}</span>
+                    )}
+                  </>
+                );
+                if (item.to) {
+                  return (
+                    <Link
+                      key={item.key}
+                      to={item.to}
+                      onClick={onNavigate}
+                      aria-current={item.active ? 'page' : undefined}
+                      className={`marlow-side-link relative${item.active ? ' is-active !bg-transparent' : ''}`}
+                    >
+                      {inner}
+                    </Link>
+                  );
+                }
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      item.onClick?.();
+                      onNavigate?.();
+                    }}
+                    className={`marlow-side-link relative${item.active ? ' is-active !bg-transparent' : ''}`}
+                  >
+                    {inner}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
       </div>
+    );
+  };
 
-      {/* Command Trigger */}
-      <button
-        type="button"
-        className="cmd-trigger"
-        onClick={() => {
-          onNavigate?.();
-          setCmdPaletteOpen(true);
-        }}
-        aria-label="Open command palette (Command+K)"
-      >
-        <span className="cmd-trigger-left">
-          <MagnifyingGlass size={13} weight="regular" />
-          <span>Run command...</span>
-        </span>
-        <Kbd shortcut="mod+K" />
-      </button>
-
-      {/* Workspace Navigation with gliding layoutId indicator */}
-      <div className="nav-group-label">Workspace</div>
-      <nav aria-label="Workspace navigation">
-        {navItems.map((item) => {
-          const active = item.match(pathname);
-          const IconComponent = item.icon;
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              onClick={onNavigate}
-              aria-current={active ? 'page' : undefined}
-              className={`nav-item${active ? ' active' : ''}`}
-            >
-              {active && (
-                <motion.span
-                  layoutId={`nav-active-${scope}`}
-                  transition={SPRING_INDICATOR}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[7px]"
-                  style={{ background: 'var(--bg-active)' }}
-                />
-              )}
-              <span className="nav-item-left">
-                <IconComponent
-                  size={15}
-                  weight={active ? 'duotone' : 'regular'}
-                  color={active ? 'var(--text-primary)' : 'var(--text-secondary)'}
-                />
-                <span>{item.label}</span>
-              </span>
-              <span className="nav-count">{item.countNode}</span>
-            </Link>
-          );
-        })}
-      </nav>
-
-      {/* Shared Server Compact Status */}
-      <div className="nav-group-label">Shared Server</div>
-      <div
-        className="flex flex-col gap-[6px] px-2 py-1 text-[12px]"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        <div className="flex items-center justify-between">
-          <span>agent-kit</span>
-          <span className="mono" style={{ color: 'var(--text-primary)' }}>
-            {agentKitVersion}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>OpenWiki claims</span>
-          <span className="mono" style={{ color: 'var(--emerald-text)' }}>
-            1,284 fresh
-          </span>
-        </div>
-      </div>
-
-      {/* Footer: Live MCP Status + Segmented Theme Switch */}
-      <div className="sidebar-footer">
-        <div
-          className="mcp-status"
-          title={
-            isServerLive ? 'Connected to factory-server /health' : 'Using local workspace cache'
-          }
-        >
-          <span className="mcp-left min-w-0">
-            <span className={isServerLive ? 'dot-live' : 'dot-offline'} aria-hidden="true" />
-            <span className="truncate">
-              {isServerLive ? 'MCP Server · live' : 'Offline · local cache'}
-            </span>
-          </span>
-          <span className="mono text-[11px] shrink-0" style={{ color: 'var(--text-tertiary)' }}>
-            {mcpToolCount} tools
-          </span>
-        </div>
-
-        <SegmentedControl<FactoryTheme>
-          aria-label="Color theme"
-          variant="tray"
-          size="sm"
-          kind="radio"
-          fullWidth
-          value={theme}
-          onChange={setTheme}
-          options={themeOptions}
-        />
-      </div>
-    </div>
-  );
+  const engineerInitial = CURRENT_ENGINEER.name.charAt(0).toUpperCase();
 
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider delay={240}>
-        <div className="app-shell">
-          {/* Desktop 232px Sidebar */}
-          <aside aria-label="Sidebar" className="hidden lg:block h-full min-h-0">
-            {renderSidebarContent('desktop')}
-          </aside>
+        <div className="marlow-shell">
+          {/* Top Full-Width Marlow Masthead */}
+          <header className="marlow-masthead">
+            <div className="marlow-logo-wrap">
+              <button
+                type="button"
+                className="btn-ghost lg:hidden h-8 w-8 p-0"
+                aria-label="Open navigation"
+                aria-expanded={mobileNavOpen}
+                onClick={() => setMobileNavOpen(true)}
+              >
+                <List size={17} />
+              </button>
 
-          {/* Mobile Drawer */}
-          <SlideDrawer
-            open={mobileNavOpen}
-            onClose={() => setMobileNavOpen(false)}
-            side="left"
-            width="xs"
-            title="factory"
-            hideDefaultHeader
-            backdropClassName="lg:hidden"
-            popupClassName="lg:hidden"
-          >
-            {renderSidebarContent('mobile', () => setMobileNavOpen(false))}
-          </SlideDrawer>
+              <Link to="/" className="marlow-logo" aria-label="FACTORY Migration Suite Home">
+                <FactoryLogo size={24} />
+                <span>FACTORY</span>
+              </Link>
+            </div>
 
-          {/* Main Inset Workspace Sheet */}
-          <div className="main-wrap">
-            <main className="workspace-sheet">
-              <header className="topbar">
-                <div className="topbar-left">
-                  <button
-                    type="button"
-                    className="btn-ghost lg:hidden px-2"
-                    aria-label="Open navigation"
-                    aria-expanded={mobileNavOpen}
-                    onClick={() => setMobileNavOpen(true)}
-                  >
-                    <List size={15} />
-                  </button>
-                  <h1 className="topbar-title">{activeRoute.label}</h1>
-                  <span className="topbar-sep hidden sm:inline" aria-hidden="true">
-                    /
-                  </span>
-                  <span className="topbar-sub hidden sm:inline">{activeRoute.subtitle}</span>
-                </div>
+            {/* Center Split Search Trigger (button avoids focus-restore reopen loop) */}
+            <button
+              type="button"
+              className="marlow-search p-0 text-left cursor-pointer"
+              onClick={() => setCmdPaletteOpen(true)}
+              aria-label="Search workspace or run command (Command+K)"
+            >
+              <span
+                className="flex flex-1 min-w-0 items-center justify-between gap-2 px-3 h-[34px] text-[13.5px]"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                <span className="truncate">Search apps, waves, Sybase locks, or recipes…</span>
+                <span className="hidden lg:inline-flex shrink-0">
+                  <Kbd shortcut="mod+K" />
+                </span>
+              </span>
+              <span className="marlow-search-btn" aria-hidden="true">
+                <MagnifyingGlass size={16} weight="bold" />
+              </span>
+            </button>
 
-                <div className="topbar-actions">
-                  <MultiStateBadge
-                    state={serverBadgeState}
-                    labels={{
-                      processing: 'Connecting…',
-                      success: 'MCP Server · live',
-                      idle: 'Offline · local cache',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn-ghost lg:hidden px-2"
-                    onClick={() => setCmdPaletteOpen(true)}
-                    aria-label="Open command palette (Command+K)"
-                    title="Open command palette"
-                  >
-                    <Kbd shortcut="mod+K" />
-                  </button>
-                </div>
-              </header>
-
-              <div className="workspace-body overflow-hidden">
-                <motion.div
-                  key={pathname}
-                  initial={{ opacity: 0, y: 2 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={TRANSITION_FAST}
-                  className="flex flex-1 min-h-0 min-w-0 flex-col overflow-auto"
-                >
-                  {children}
-                </motion.div>
+            {/* Right Clean Utility Nav */}
+            <nav className="marlow-mast-right" aria-label="Workspace utilities">
+              <div className="hidden lg:inline-flex shrink-0">
+                <RunningNow
+                  tasks={runningTasks}
+                  align="end"
+                  onPause={(id) => setPausedTaskIds((prev) => ({ ...prev, [id]: true }))}
+                  onResume={(id) =>
+                    setPausedTaskIds((prev) => {
+                      const next = { ...prev };
+                      delete next[id];
+                      return next;
+                    })
+                  }
+                  onOpen={handleOpenRunningTask}
+                  labels={{
+                    title: 'Active Agent Tasks',
+                  }}
+                />
               </div>
+
+              <div
+                className="hidden md:inline-flex shrink-0"
+                title={
+                  isServerLive
+                    ? 'Connected to factory-server /health'
+                    : 'Running on local workspace snapshot'
+                }
+              >
+                <MultiStateBadge
+                  state={isServerLive ? 'success' : 'idle'}
+                  labels={{
+                    idle: 'Local Cache',
+                    processing: 'Syncing',
+                    success: 'MCP Live',
+                    error: 'Offline',
+                  }}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="marlow-mast-link"
+                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={theme}
+                    initial={{ opacity: 0, rotate: -25, scale: 0.85 }}
+                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                    exit={{ opacity: 0, rotate: 25, scale: 0.85 }}
+                    transition={TRANSITION_FAST}
+                    className="inline-flex items-center justify-center"
+                  >
+                    {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                  </motion.span>
+                </AnimatePresence>
+                <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+              </button>
+
+              <span
+                className="marlow-avatar"
+                title={`${CURRENT_ENGINEER.name} · ${CURRENT_ENGINEER.role}`}
+                aria-label={`Signed in as ${CURRENT_ENGINEER.name}`}
+              >
+                {engineerInitial}
+              </span>
+            </nav>
+          </header>
+
+          {/* Marlow 3-Column Body: Product Rail + Collapsible Section Sidebar + Main Canvas */}
+          <div className="marlow-app">
+            {/* 72px Product Rail */}
+            <nav className="marlow-rail" aria-label="Primary modules">
+              {PRODUCT_RAIL_ITEMS.map((item) => {
+                const active = item.match(pathname);
+                const IconComponent = item.icon;
+                return (
+                  <Link
+                    key={item.id}
+                    to={item.to}
+                    aria-current={active ? 'page' : undefined}
+                    className="marlow-rail-item relative"
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="rail-active-indicator"
+                        transition={SPRING_INDICATOR}
+                        className="pointer-events-none absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="marlow-rail-icon inline-flex">
+                      <IconComponent size={21} weight={active ? 'duotone' : 'regular'} />
+                    </span>
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+
+            {/* Collapsible Aligned Section Sidebar (smooth spring slide + parallax fade) */}
+            <aside className="marlow-side-shell" aria-label="Section sidebar">
+              <motion.div
+                initial={false}
+                animate={{
+                  width: sidebarCollapsed ? 0 : 224,
+                  opacity: sidebarCollapsed ? 0 : 1,
+                }}
+                transition={{
+                  duration: 0.24,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                style={{ overflow: 'hidden' }}
+                className="flex h-full min-h-0 shrink-0"
+                aria-hidden={sidebarCollapsed || undefined}
+                inert={sidebarCollapsed || undefined}
+              >
+                <motion.div
+                  initial={false}
+                  animate={{ x: sidebarCollapsed ? -14 : 0 }}
+                  transition={{
+                    duration: 0.24,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  className="flex h-full min-h-0 w-[224px] shrink-0"
+                >
+                  {renderSectionSidebar()}
+                </motion.div>
+              </motion.div>
+
+              <button
+                type="button"
+                className="marlow-collapse-btn"
+                aria-label={
+                  sidebarCollapsed ? 'Expand section sidebar' : 'Collapse section sidebar'
+                }
+                aria-expanded={!sidebarCollapsed}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+              >
+                <motion.span
+                  initial={false}
+                  animate={{ rotate: sidebarCollapsed ? 180 : 0 }}
+                  transition={SPRING_INDICATOR}
+                  className="inline-flex items-center justify-center"
+                >
+                  <CaretDoubleLeft size={12} weight="bold" />
+                </motion.span>
+              </button>
+            </aside>
+
+            {/* Mobile Navigation Drawer */}
+            <SlideDrawer
+              open={mobileNavOpen}
+              onClose={() => setMobileNavOpen(false)}
+              side="left"
+              width="sm"
+              title="FACTORY"
+              hideDefaultHeader
+              backdropClassName="lg:hidden"
+              popupClassName="lg:hidden"
+            >
+              <div className="flex h-full min-h-0">
+                <nav
+                  className="flex w-[68px] shrink-0 flex-col gap-1 border-r p-1.5"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-hairline)',
+                  }}
+                  aria-label="Mobile modules"
+                >
+                  {PRODUCT_RAIL_ITEMS.map((item) => {
+                    const active = item.match(pathname);
+                    const IconComponent = item.icon;
+                    return (
+                      <Link
+                        key={item.id}
+                        to={item.to}
+                        onClick={() => setMobileNavOpen(false)}
+                        aria-current={active ? 'page' : undefined}
+                        className="marlow-rail-item"
+                      >
+                        <span className="marlow-rail-icon inline-flex">
+                          <IconComponent size={20} weight={active ? 'duotone' : 'regular'} />
+                        </span>
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </nav>
+                <div className="flex flex-1 min-w-0 overflow-y-auto">
+                  {renderSectionSidebar(() => setMobileNavOpen(false), true)}
+                </div>
+              </div>
+            </SlideDrawer>
+
+            {/* Main Content Canvas */}
+            <main className="marlow-main">
+              <motion.div
+                key={pathname}
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={TRANSITION_FAST}
+                className="flex flex-1 min-h-0 min-w-0 flex-col"
+              >
+                {children}
+              </motion.div>
             </main>
           </div>
 
-          {/* Global Overlays */}
-          {inspectorUnitId !== null && (
+          {/* Global Overlays (keep Inspector mounted once opened so SlideDrawer plays exit spring) */}
+          {inspectorMounted && (
             <Suspense fallback={null}>
               <LazyAppInspectorDrawer />
             </Suspense>
           )}
           <CommandPalette theme={theme} onToggleTheme={toggleTheme} />
 
-          {/* Top-Right Lightweight Toast Stack */}
+          {/* Bottom-Right Non-Intrusive Toast Stack */}
           <div
             aria-live="polite"
-            className="pointer-events-none fixed top-14 right-5 z-50 flex w-[min(350px,calc(100vw-24px))] flex-col gap-2"
+            className="pointer-events-none fixed bottom-5 right-5 z-50 flex w-[min(360px,calc(100vw-24px))] flex-col gap-2"
           >
             <AnimatePresence initial={false}>
               {toasts.map((toast) => {
@@ -417,23 +841,18 @@ export function AppShell({ children }: AppShellProps) {
                   <motion.div
                     key={toast.id}
                     layout
-                    initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
                     transition={TRANSITION_OVERLAY}
-                    className="pointer-events-auto relative flex items-start justify-between gap-3 overflow-hidden rounded-[7px] px-3 py-2.5"
+                    className="pointer-events-auto relative flex items-start justify-between gap-3 overflow-hidden rounded-[8px] px-3.5 py-2.5"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-strong)',
                       boxShadow: 'var(--shadow-popover)',
                     }}
                   >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-0 w-[2px]"
-                      style={{ backgroundColor: dotColor }}
-                    />
-                    <div className="flex items-start gap-2.5 min-w-0 pl-1">
+                    <div className="flex items-start gap-2.5 min-w-0">
                       <span
                         className="mt-1.5 h-[7px] w-[7px] rounded-full shrink-0"
                         style={{ backgroundColor: dotColor }}
@@ -441,14 +860,14 @@ export function AppShell({ children }: AppShellProps) {
                       />
                       <div className="min-w-0">
                         <div
-                          className="truncate text-[12.5px] font-medium"
+                          className="truncate text-[13px] font-semibold"
                           style={{ color: 'var(--text-primary)' }}
                         >
                           {toast.title}
                         </div>
                         {toast.detail && (
                           <div
-                            className="mt-0.5 truncate text-[11.5px]"
+                            className="mt-0.5 truncate text-[12px]"
                             style={{ color: 'var(--text-secondary)' }}
                           >
                             {toast.detail}

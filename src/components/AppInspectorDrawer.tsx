@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { fetchWiki, factoryQueryKeys } from '@/lib/factoryApi';
 import { useId, useState } from 'react';
 import {
   ArrowUpRight,
@@ -34,6 +36,7 @@ import {
   type SignalTone,
 } from './ui/Primitives';
 import { SlideDrawer } from './ui/SlideDrawer';
+import { AgentTrail, type TrailStep } from './uipros/agent-trail-clean';
 import { BlurCrossfade } from './uipros/blur-crossfade';
 import { ProgressTracker, type ProgressStep } from './uipros/progress-tracker-clean';
 import { ShimmerText } from './uipros/shimmer-loader';
@@ -157,6 +160,64 @@ function buildAutoReviewTrace(
   return { root, now: isRerunning ? liveMs : totalMs };
 }
 
+function buildUnitAgentTrail(unit: MigrationUnit): TrailStep[] {
+  const stageIdx = STAGE_ORDER.indexOf(unit.observedStage);
+  const freshClaims = Math.max(
+    0,
+    unit.knowledge.totalClaimsCount - unit.knowledge.staleClaimsCount,
+  );
+  return [
+    {
+      id: `${unit.id}-ast`,
+      title: 'AST & Sybase Dependency Scan',
+      state: 'done',
+      duration: '14s',
+      substeps: [
+        {
+          id: `${unit.id}-ast-1`,
+          title: 'Indexed CodeGraph nodes & edges',
+          state: 'done',
+          detail: `${unit.knowledge.graphNodes} nodes`,
+        },
+        {
+          id: `${unit.id}-ast-2`,
+          title: 'Verified OpenWiki evidence freshness',
+          state: 'done',
+          detail: `${freshClaims}/${unit.knowledge.totalClaimsCount} fresh`,
+        },
+      ],
+    },
+    {
+      id: `${unit.id}-parity`,
+      title: 'WP-00 Golden Baseline & Dual-Run Parity',
+      state: stageIdx >= 3 ? 'done' : stageIdx === 2 ? 'running' : 'pending',
+      duration: stageIdx >= 3 ? '1m 18s' : undefined,
+      status: stageIdx === 2 ? 'Diffing shadow outputs' : undefined,
+      substeps: [
+        {
+          id: `${unit.id}-par-1`,
+          title: 'Captured COBOL / Sybase golden fixtures',
+          state: stageIdx >= 2 ? 'done' : 'pending',
+          detail: `${unit.wave}`,
+        },
+        {
+          id: `${unit.id}-par-2`,
+          title: 'Replayed target cloud container batch',
+          state: stageIdx >= 3 ? 'done' : stageIdx === 2 ? 'running' : 'pending',
+          detail: unit.activePrs[0]?.prNumber ?? 'pending PR',
+        },
+      ],
+    },
+    {
+      id: `${unit.id}-gate`,
+      title: 'Governance & SME Sign-Off Gate',
+      state: stageIdx >= 4 ? 'done' : unit.blockerSummary ? 'waiting' : 'pending',
+      gate: true,
+      ask: unit.blockerSummary ?? 'Confirm dual-run parity & Sybase lock isolation before cutover.',
+    },
+  ];
+}
+
 export function AppInspectorDrawer() {
   const {
     units,
@@ -166,14 +227,12 @@ export function AppInspectorDrawer() {
     openInspector,
     closeInspector,
     confirmDependencyFact,
-    markKnowledgeSynced,
     triggerAgentCorePrReview,
     evaluateCutoverDbLock,
     notifyCopied,
   } = useFactory();
 
   const tabPrefix = useId();
-  const [syncingWiki, setSyncingWiki] = useState(false);
   const [reviewingPr, setReviewingPr] = useState<string | null>(null);
   const [confirmingDepId, setConfirmingDepId] = useState<string | null>(null);
   const [lastUnitId, setLastUnitId] = useState<string | null>(inspectorUnitId);
@@ -199,15 +258,13 @@ export function AppInspectorDrawer() {
   const observedLag = observedIdx < plannedIdx;
   const controlledLag = controlledIdx < plannedIdx;
 
-  const handleMarkSynced = async () => {
-    if (!unit || syncingWiki) return;
-    setSyncingWiki(true);
-    try {
-      await markKnowledgeSynced(unit.id, 'agentcore');
-    } finally {
-      setSyncingWiki(false);
-    }
-  };
+  const wikiQuery = useQuery({
+    queryKey: factoryQueryKeys.wiki(unit?.code ?? ''),
+    queryFn: () => fetchWiki(unit?.code ?? ''),
+    enabled: isDrawerOpen && inspectorTab === 'knowledge',
+    retry: false,
+  });
+  const wiki = wikiQuery.data;
 
   const handleRerunAutoReview = async (prNumber: string) => {
     if (!unit || reviewingPr) return;
@@ -371,6 +428,14 @@ export function AppInspectorDrawer() {
           <BlurCrossfade id={`${unit.id}:${inspectorTab}`} duration={160} blur={2} morph="none">
             {inspectorTab === 'trace' && (
               <div className="space-y-4">
+                <section className="space-y-2.5">
+                  <AgentTrail
+                    title={`${unit.code} Execution Trail`}
+                    agent={{ name: `agent-kit ${unit.agentKitVersion}` }}
+                    steps={buildUnitAgentTrail(unit)}
+                  />
+                </section>
+
                 <section className="space-y-2.5">
                   <h3
                     className="text-[12.5px] font-semibold tracking-[-0.015em]"
@@ -551,60 +616,34 @@ export function AppInspectorDrawer() {
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={syncingWiki}
-                    onClick={() => void handleMarkSynced()}
+                    disabled={wikiQuery.isFetching}
+                    onClick={() => void wikiQuery.refetch()}
                   >
                     <AppIcon icon={ArrowsClockwise} />
-                    <span>{syncingWiki ? 'Syncing…' : 'Sync via AgentCore'}</span>
+                    <span>{wikiQuery.isFetching ? 'Loading…' : 'Refresh index'}</span>
                   </Button>
                 </div>
-
-                <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-[12px]">
-                  <div>
-                    <dt className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                      Claims
-                    </dt>
-                    <dd
-                      className="mt-0.5 font-mono-tabular font-semibold"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {Math.max(
-                        0,
-                        unit.knowledge.totalClaimsCount - unit.knowledge.staleClaimsCount,
+                {wikiQuery.isError && <p role="status">OpenWiki is unavailable. Check the Factory server and refresh the index.</p>}
+                {wiki && (
+                  <>
+                    <p className="text-[12px]">
+                      {wiki.source === 'published_snapshot' ? 'Published snapshot' : 'Reference fixture'}
+                      {' · '}{wiki.claimCount} claims · {wiki.claims.filter((c) => c.verified).length} verified
+                    </p>
+                    {wiki.publishedWiki && (
+                      <pre className="mcp-well whitespace-pre-wrap p-3.5 text-[11.5px]">
+                        {wiki.publishedWiki.markdown}
+                      </pre>
+                    )}
+                    {wiki.claimCount === 0 && <p>No grounded claims recorded for {unit.code}.</p>}
+                    <ul className="space-y-1 text-[12px]">
+                      {wiki.claims.slice(0, 5).map((claim) =>
+                        <li key={claim.id}>{claim.summary} · <code>{claim.filePath}:L{claim.line}</code></li>
                       )}
-                      /{unit.knowledge.totalClaimsCount}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                      Graph Nodes
-                    </dt>
-                    <dd
-                      className="mt-0.5 font-mono-tabular font-semibold"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {unit.knowledge.graphNodes}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                      Last Sync
-                    </dt>
-                    <dd
-                      className="mt-0.5 font-mono-tabular"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {unit.knowledge.lastPrSynced}
-                    </dd>
-                  </div>
-                </dl>
-
-                <pre
-                  className="mcp-well p-3.5 font-mono-tabular text-[11.5px] leading-[1.6] overflow-x-auto whitespace-pre-wrap"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {unit.knowledge.indexPreviewMd}
-                </pre>
+                    </ul>
+                    {wiki.claimCount > 5 && <p>Showing the first 5 of {wiki.claimCount} claims.</p>}
+                  </>
+                )}
               </div>
             )}
 
@@ -705,11 +744,11 @@ export function AppInspectorDrawer() {
                   onCopy={() => notifyCopied('verify command')}
                 />
                 <CopyCommandBar
-                  command={unit.localCommands.wikiSync}
+                  command={`factory kit wiki . --app ${unit.code}`}
                   onCopy={() => notifyCopied('wiki sync command')}
                 />
                 <CopyCommandBar
-                  command={unit.localCommands.graphExtract}
+                  command={`factory scan . --app-id ${unit.code} && factory graph-export > .factory/graph.json`}
                   onCopy={() => notifyCopied('graph extract command')}
                 />
                 {unit.localCommands.kitUpgrade && (

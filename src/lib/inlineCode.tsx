@@ -37,21 +37,32 @@ export function renderSpecWithIdentifiers(text: string): React.ReactNode {
   const parts = text.split(UPPER_IDENT_PATTERN);
   if (parts.length === 1) return renderInlineCode(text);
 
-  return parts.map((part, idx) =>
-    idx % 2 === 1 ? (
-      <code
-        key={idx}
-        className="mono inline-block rounded-[4px] px-1 py-px text-[11.5px] whitespace-nowrap align-baseline"
-        style={{
-          background: 'var(--bg-subtle)',
-          border: '1px solid var(--border-hairline)',
-          color: 'var(--text-primary)',
-        }}
-      >
-        {part}
-      </code>
-    ) : (
-      <React.Fragment key={idx}>{renderInlineCode(part)}</React.Fragment>
-    ),
-  );
+  return parts.map((part, idx) => {
+    if (idx % 2 === 1) {
+      const segments = part.split('.');
+      return (
+        <code
+          key={idx}
+          className="mono inline rounded-[4px] px-1 py-px text-[11.5px] [overflow-wrap:anywhere]"
+          style={{
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border-hairline)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          {segments.map((seg, sIdx) => (
+            <React.Fragment key={sIdx}>
+              {sIdx > 0 && (
+                <>
+                  .<wbr />
+                </>
+              )}
+              {seg}
+            </React.Fragment>
+          ))}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{renderInlineCode(part)}</React.Fragment>;
+  });
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle, MagnifyingGlass, SpinnerGap, WarningCircle } from '@phosphor-icons/react';
+import { CheckCircle, MagnifyingGlass, WarningCircle, X } from '@phosphor-icons/react';
+import { ServiceNowNavbar } from './ServiceNowMockForm';
 
 interface ApprovalItem {
   approvalId: string;
@@ -34,10 +35,13 @@ export function ServiceNowApproveForm({ onSubmitted }: ServiceNowApproveFormProp
   const [searchQuery, setSearchQuery] = useState('');
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedReceipt, setSelectedReceipt] = useState<string>('');
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
+  // Modal state triggered by clicking Approve / Reject on a .sp-approval card
+  const [modalTarget, setModalTarget] = useState<{
+    item: ApprovalItem;
+    decision: 'approve' | 'reject';
+  } | null>(null);
   const [approverId, setApproverId] = useState('cab.lead@corp.internal');
   const [cabChecklist, setCabChecklist] = useState<string[]>([]);
   const [comment, setComment] = useState('');
@@ -62,11 +66,7 @@ export function ServiceNowApproveForm({ onSubmitted }: ServiceNowApproveFormProp
       )
         .then((r) => r.json())
         .then((data: { items?: ApprovalItem[] }) => {
-          const list = data.items ?? [];
-          setItems(list);
-          setSelectedReceipt((curr) =>
-            curr && list.some((i) => i.receipt === curr) ? curr : (list[0]?.receipt ?? ''),
-          );
+          setItems(data.items ?? []);
           setLoading(false);
         })
         .catch(() => setLoading(false));
@@ -78,33 +78,36 @@ export function ServiceNowApproveForm({ onSubmitted }: ServiceNowApproveFormProp
     };
   }, [statusFilter, searchQuery, refreshTick]);
 
-  const selectedItem = items.find((i) => i.receipt === selectedReceipt) ?? null;
+  const openModal = (item: ApprovalItem, decision: 'approve' | 'reject') => {
+    setModalTarget({ item, decision });
+    setFieldErrors({});
+    setFormError(null);
+    setCabChecklist([]);
+    setComment('');
+    setMfaAck(false);
+  };
 
   const toggleChecklist = (id: string) => {
     setCabChecklist((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleConfirmDecision = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItem) {
-      setFormError('Select a pending RITM from the approval queue first');
-      return;
-    }
+    if (!modalTarget) return;
     setFormError(null);
     setFieldErrors({});
-    setConfirmation(null);
     setSubmitting(true);
 
     try {
       const res = await fetch(
-        `/api/mock-portals/servicenow/approvals/${encodeURIComponent(selectedItem.receipt)}/decide`,
+        `/api/mock-portals/servicenow/approvals/${encodeURIComponent(modalTarget.item.receipt)}/decide`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            decision,
+            decision: modalTarget.decision,
             approverId,
             cabChecklist,
             comment,
@@ -119,16 +122,16 @@ export function ServiceNowApproveForm({ onSubmitted }: ServiceNowApproveFormProp
         error?: string;
         fieldErrors?: Record<string, string>;
       };
-
       if (!res.ok) {
         setFormError(data.error ?? `HTTP ${res.status}`);
         setFieldErrors(data.fieldErrors ?? {});
       } else if (data.decisionReceipt) {
         setConfirmation({
           decisionReceipt: data.decisionReceipt,
-          targetReceipt: data.targetReceipt ?? selectedItem.receipt,
-          status: data.status ?? decision,
+          targetReceipt: data.targetReceipt ?? modalTarget.item.receipt,
+          status: data.status ?? modalTarget.decision,
         });
+        setModalTarget(null);
         setRefreshTick((t) => t + 1);
         onSubmitted?.();
       }
@@ -141,428 +144,367 @@ export function ServiceNowApproveForm({ onSubmitted }: ServiceNowApproveFormProp
 
   return (
     <div
-      data-portal="servicenow-approve"
-      className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5"
+      style={{
+        minHeight: '100vh',
+        background: '#f5f7fa',
+        color: '#1f2933',
+        fontFamily: 'Lato, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      }}
     >
-      {/* Left Queue: Pending ServiceNow CAB Approvals */}
-      <aside
-        className="rounded-[8px] p-4 flex flex-col gap-3 self-start"
-        style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-hairline)',
-        }}
-      >
-        <div className="flex items-center justify-between">
-          <span
-            className="px-2 py-0.5 rounded-[4px] text-[10.5px] font-mono font-semibold"
-            style={{ background: '#1e3a2f', color: '#6ee7b7' }}
-          >
-            ServiceNow My Approvals
-          </span>
-          <span className="text-[11px] font-mono" style={{ color: 'var(--text-tertiary)' }}>
-            {items.length} items
-          </span>
-        </div>
+      <ServiceNowNavbar active="approvals" />
 
-        <div className="flex flex-col gap-2">
-          <div className="relative">
-            <input
-              type="text"
-              name="approval_search"
-              aria-label="Filter ServiceNow approvals"
-              data-testid="sn-appr-search"
-              placeholder="Search RITM, APP-012..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-8 pl-3 pr-8 rounded-[6px] text-[12px]"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            />
-            <span
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              {loading ? (
-                <span className="inline-flex animate-spin">
-                  <SpinnerGap size={13} />
-                </span>
-              ) : (
-                <MagnifyingGlass size={13} />
-              )}
-            </span>
-          </div>
-
-          <select
-            name="approval_status_filter"
-            aria-label="Approval status filter"
-            data-testid="sn-appr-status-filter"
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as 'requested' | 'all' | 'approved' | 'rejected')
-            }
-            className="h-7 px-2 rounded-[5px] text-[11.5px]"
-            style={{
-              background: 'var(--bg-canvas)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <option value="requested">Pending (Requested)</option>
-            <option value="all">All Approvals</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </div>
-
+      <div style={{ background: '#ffffff', borderBottom: '1px solid #e2e8f0' }}>
         <div
-          role="listbox"
-          aria-label="ServiceNow approval queue"
-          data-testid="sn-appr-queue"
-          className="flex flex-col gap-1.5 max-h-96 overflow-y-auto"
+          className="max-w-[1040px] mx-auto px-5 py-2.5 text-[12.5px]"
+          style={{ color: '#52606d' }}
         >
-          {items.length === 0 ? (
-            <div className="text-[12px] py-4 text-center" style={{ color: 'var(--text-tertiary)' }}>
-              No approval items match filter.
-            </div>
-          ) : (
-            items.map((item) => {
-              const active = item.receipt === selectedReceipt;
-              return (
-                <button
-                  key={item.receipt}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  data-testid={`sn-appr-item-${item.receipt}`}
-                  onClick={() => setSelectedReceipt(item.receipt)}
-                  className="text-left p-2.5 rounded-[6px] cursor-pointer flex flex-col gap-1"
-                  style={{
-                    background: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
-                    border: active
-                      ? '1px solid var(--accent-border)'
-                      : '1px solid var(--border-hairline)',
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span
-                      className="font-mono font-semibold"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {item.receipt}
-                    </span>
-                    <span
-                      className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px]"
-                      style={{
-                        background:
-                          item.status === 'approved'
-                            ? 'var(--emerald-soft)'
-                            : item.status === 'rejected'
-                              ? 'var(--rose-soft)'
-                              : 'var(--amber-soft)',
-                        color:
-                          item.status === 'approved'
-                            ? 'var(--emerald-text)'
-                            : item.status === 'rejected'
-                              ? 'var(--rose-text)'
-                              : 'var(--amber-text)',
-                      }}
-                    >
-                      {item.status}
-                    </span>
-                  </div>
-                  <div
-                    className="text-[11.5px] truncate"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    {item.appId} · {item.shortDescription}
-                  </div>
-                  <div
-                    className="text-[10.5px] font-mono"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {item.environmentId} · risk:{item.riskLevel}
-                  </div>
-                </button>
-              );
-            })
-          )}
+          Home <span className="mx-1.5">/</span> <strong style={{ color: '#1f2933' }}>My Approvals</strong>
         </div>
-      </aside>
+      </div>
 
-      {/* Right Pane: Approval Decision Form */}
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        className="rounded-[8px] p-5 flex flex-col gap-4"
-        style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-hairline)',
-        }}
-      >
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 pb-3"
-          style={{ borderBottom: '1px solid var(--border-hairline)' }}
-        >
+      <main className="max-w-[1040px] mx-auto px-5 py-6 flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              ServiceNow CAB / Change Approval Workbench
-            </h2>
-            <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              Review requested RITM change window, verify CAB governance checklist, and submit
-              approval decision.
+            <h1 className="text-[22px] font-bold m-0" style={{ color: '#102a43' }}>
+              My Approvals
+            </h1>
+            <p className="text-[13px] mt-0.5 mb-0" style={{ color: '#52606d' }}>
+              Pending ServiceNow Requested Items and CAB Change Approvals
             </p>
           </div>
-          {selectedItem && (
-            <span
-              data-testid="sn-appr-selected-receipt"
-              className="px-2.5 py-1 rounded-[5px] text-[12px] font-mono font-semibold"
-              style={{
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--accent-text)',
-              }}
-            >
-              {selectedItem.receipt}
-            </span>
-          )}
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <input
+                type="text"
+                aria-label="Filter approvals"
+                placeholder="Search RITM or App ID…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-[34px] pl-3 pr-8 rounded-[4px] text-[13px]"
+                style={{ background: '#ffffff', border: '1px solid #cbd2d9', color: '#1f2933' }}
+              />
+              <span
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: '#616e7c' }}
+              >
+                <MagnifyingGlass size={14} />
+              </span>
+            </div>
+
+            <div className="inline-flex rounded-[4px] overflow-hidden" style={{ border: '1px solid #cbd2d9' }}>
+              {(['requested', 'approved', 'rejected', 'all'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className="px-3 h-[34px] text-[12.5px] capitalize cursor-pointer"
+                  style={{
+                    background: statusFilter === st ? '#293e40' : '#ffffff',
+                    color: statusFilter === st ? '#ffffff' : '#334e68',
+                    border: 'none',
+                  }}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {confirmation && (
           <div
             role="status"
-            className="request-confirmation-banner px-3.5 py-3 rounded-[6px] flex flex-wrap items-center justify-between gap-2"
-            style={{
-              background: 'var(--emerald-soft)',
-              border: '1px solid rgba(52, 211, 153, 0.35)',
-              color: 'var(--emerald-text)',
-            }}
+            className="request-confirmation-banner px-4 py-3 rounded-[4px] flex flex-wrap items-center justify-between gap-2"
+            style={{ background: '#edf7ed', border: '1px solid #81c784', color: '#1b5e20' }}
           >
-            <div className="flex items-center gap-2 text-[12.5px]">
-              <CheckCircle size={16} weight="fill" />
+            <div className="flex items-center gap-2 text-[13px]">
+              <CheckCircle size={18} weight="fill" />
               <span>
-                Decision recorded for{' '}
-                <strong className="font-mono">{confirmation.targetReceipt}</strong> · Receipt:{' '}
-                <strong className="request-id font-mono" data-testid="sn-appr-receipt-id">
-                  {confirmation.decisionReceipt}
-                </strong>
+                Approval decision recorded for <strong className="font-mono">{confirmation.targetReceipt}</strong> ·
+                Receipt: <strong className="request-id font-mono">{confirmation.decisionReceipt}</strong>
               </span>
             </div>
-            <span className="text-[11px] font-mono uppercase">{confirmation.status}</span>
+            <span className="text-[12px] font-mono uppercase">{confirmation.status}</span>
           </div>
         )}
 
-        {formError && (
+        {loading ? (
+          <div className="text-[13px] py-8 text-center" style={{ color: '#616e7c' }}>
+            Loading approval records…
+          </div>
+        ) : items.length === 0 ? (
           <div
-            role="alert"
-            className="px-3.5 py-2.5 rounded-[6px] flex items-center gap-2 text-[12px]"
-            style={{
-              background: 'var(--rose-soft)',
-              border: '1px solid rgba(248, 113, 113, 0.35)',
-              color: 'var(--rose-text)',
-            }}
+            className="rounded-[6px] p-8 text-center text-[13px]"
+            style={{ background: '#ffffff', border: '1px solid #d9e2ec', color: '#616e7c' }}
           >
-            <WarningCircle size={15} weight="fill" />
-            <span>{formError}</span>
+            No approval records found in this state.
           </div>
-        )}
-
-        {selectedItem ? (
-          <dl
-            className="grid grid-cols-2 md:grid-cols-3 gap-3 p-3.5 rounded-[6px] text-[12px]"
-            style={{
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-hairline)',
-            }}
-          >
-            <div>
-              <dt className="text-[10.5px]" style={{ color: 'var(--text-tertiary)' }}>
-                Application / CI
-              </dt>
-              <dd className="font-mono mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {selectedItem.appId} ({selectedItem.ciName})
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[10.5px]" style={{ color: 'var(--text-tertiary)' }}>
-                Environment / Change Type
-              </dt>
-              <dd className="font-mono mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {selectedItem.environmentId} · {selectedItem.changeType}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[10.5px]" style={{ color: 'var(--text-tertiary)' }}>
-                Window
-              </dt>
-              <dd className="font-mono mt-0.5 text-[11px]" style={{ color: 'var(--text-primary)' }}>
-                {selectedItem.changeWindowStart} → {selectedItem.changeWindowEnd}
-              </dd>
-            </div>
-          </dl>
         ) : (
-          <div className="text-[12px] py-3" style={{ color: 'var(--text-tertiary)' }}>
-            Select a pending approval item from the left queue.
-          </div>
-        )}
-
-        {/* Decision Radio + Approver ID */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          <fieldset className="flex flex-col gap-1.5">
-            <legend
-              className="text-[11.5px] font-medium mb-1"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Approval Decision *
-            </legend>
-            <div className="flex items-center gap-4">
-              {(['approve', 'reject'] as const).map((dec) => (
-                <label
-                  key={dec}
-                  className="inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer capitalize"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  <input
-                    type="radio"
-                    name="sn_decision"
-                    value={dec}
-                    checked={decision === dec}
-                    onChange={() => setDecision(dec)}
-                  />
-                  <span>{dec}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="sn-approver-id"
-              className="text-[11.5px] font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              CAB Approver Corporate ID *
-            </label>
-            <input
-              id="sn-approver-id"
-              name="approver_id"
-              type="text"
-              data-testid="sn-approver-id"
-              value={approverId}
-              onChange={(e) => setApproverId(e.target.value)}
-              className="h-8 px-3 rounded-[6px] text-[12.5px] font-mono"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: `1px solid ${fieldErrors.approverId ? 'var(--rose)' : 'var(--border-strong)'}`,
-                color: 'var(--text-primary)',
-              }}
-            />
-          </div>
-        </div>
-
-        {/* CAB Governance Checklist */}
-        <fieldset className="flex flex-col gap-1.5">
-          <legend
-            className="text-[11.5px] font-medium mb-1"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            CAB Governance Verification Checklist (Select at least 2 to approve) *
-          </legend>
-          <div className="flex flex-col gap-1.5">
-            {CAB_CHECKLIST_ITEMS.map((item) => (
-              <label
-                key={item.id}
-                className="inline-flex items-center gap-2 text-[12px] cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
+          <div className="flex flex-col gap-4">
+            {items.map((item) => (
+              <div
+                key={item.receipt}
+                id={`approval_task_${item.approvalId}`}
+                className="sp-approval panel panel-default rounded-[6px] overflow-hidden"
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #d9e2ec',
+                  boxShadow: '0 1px 3px rgba(16,42,67,0.05)',
+                }}
               >
-                <input
-                  type="checkbox"
-                  name="cab_checklist"
-                  value={item.id}
-                  checked={cabChecklist.includes(item.id)}
-                  onChange={() => toggleChecklist(item.id)}
-                />
-                <span>{item.label}</span>
-              </label>
+                <div
+                  className="panel-heading px-5 py-3 flex flex-wrap items-center justify-between gap-2"
+                  style={{ background: '#fbfcfd', borderBottom: '1px solid #e2e8f0' }}
+                >
+                  <div className="flex items-center gap-3">
+                    <h3 className="panel-title text-[15px] font-bold m-0 font-mono" style={{ color: '#1b7ae0' }}>
+                      {item.receipt}
+                    </h3>
+                    <span className="text-[13px] font-medium" style={{ color: '#1f2933' }}>
+                      {item.shortDescription}
+                    </span>
+                  </div>
+                  <span
+                    className={`state-badge ${item.status} px-2.5 py-0.5 rounded-[12px] text-[11.5px] font-semibold capitalize`}
+                    style={{
+                      background:
+                        item.status === 'approved'
+                          ? '#e6f4ea'
+                          : item.status === 'rejected'
+                            ? '#fdecea'
+                            : '#fff8e1',
+                      color:
+                        item.status === 'approved'
+                          ? '#1e4620'
+                          : item.status === 'rejected'
+                            ? '#9b1c1c'
+                            : '#92400e',
+                    }}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+
+                <div className="panel-body px-5 py-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-[12.5px]">
+                  <div>
+                    <div style={{ color: '#616e7c' }}>Configuration Item</div>
+                    <div className="font-semibold mt-0.5">
+                      {item.appId} · {item.ciName}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#616e7c' }}>Environment / Type</div>
+                    <div className="font-mono mt-0.5">
+                      {item.environmentId} ({item.changeType})
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#616e7c' }}>Planned Window</div>
+                    <div className="font-mono text-[11.5px] mt-0.5">
+                      {item.changeWindowStart} → {item.changeWindowEnd}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#616e7c' }}>Risk / Requested By</div>
+                    <div className="mt-0.5 capitalize">
+                      {item.riskLevel} · {item.requestedBy}
+                    </div>
+                  </div>
+                </div>
+
+                {item.status === 'requested' && (
+                  <div
+                    className="panel-footer px-5 py-3 flex items-center justify-end gap-2.5"
+                    style={{ background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}
+                  >
+                    <button
+                      type="button"
+                      name="reject"
+                      id={`reject_button_${item.approvalId}`}
+                      onClick={() => openModal(item, 'reject')}
+                      className="btn btn-default h-[34px] px-4 rounded-[4px] text-[13px] font-medium cursor-pointer"
+                      style={{ background: '#ffffff', border: '1px solid #cbd2d9', color: '#9b1c1c' }}
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      name="approve"
+                      id={`approve_button_${item.approvalId}`}
+                      onClick={() => openModal(item, 'approve')}
+                      className="btn btn-primary h-[34px] px-4 rounded-[4px] text-[13px] font-semibold cursor-pointer"
+                      style={{ background: '#278efc', border: '1px solid #1b7ae0', color: '#ffffff' }}
+                    >
+                      Approve
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
-          {fieldErrors.cabChecklist && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.cabChecklist}
-            </span>
-          )}
-        </fieldset>
+        )}
+      </main>
 
-        {/* Approval Comment */}
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="sn-appr-comment"
-            className="text-[11.5px] font-medium"
-            style={{ color: 'var(--text-secondary)' }}
+      {/* Authentic ServiceNow spModal Approval Confirmation Dialog */}
+      {modalTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(16, 42, 67, 0.45)' }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sn-spmodal-title"
+            onSubmit={handleConfirmDecision}
+            noValidate
+            className="modal-dialog w-full max-w-[540px] rounded-[6px] overflow-hidden"
+            style={{ background: '#ffffff', boxShadow: '0 20px 50px rgba(0,0,0,0.25)' }}
           >
-            Approval Rationale / Audit Notes (min 10 chars) *
-          </label>
-          <textarea
-            id="sn-appr-comment"
-            name="approval_comment"
-            rows={3}
-            data-testid="sn-appr-comment"
-            placeholder="CAB reviewed blast radius, rollback plan, and approved for Wave W0 maintenance window…"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            className="p-2.5 rounded-[6px] text-[12.5px]"
-            style={{
-              background: 'var(--bg-canvas)',
-              border: `1px solid ${fieldErrors.comment ? 'var(--rose)' : 'var(--border-strong)'}`,
-              color: 'var(--text-primary)',
-            }}
-          />
-          {fieldErrors.comment && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.comment}
-            </span>
-          )}
-        </div>
+            <div
+              className="px-5 py-3.5 flex items-center justify-between"
+              style={{ borderBottom: '1px solid #e2e8f0' }}
+            >
+              <h2 id="sn-spmodal-title" className="text-[16px] font-bold m-0" style={{ color: '#102a43' }}>
+                {modalTarget.decision === 'approve' ? 'Approve' : 'Reject'} {modalTarget.item.receipt}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setModalTarget(null)}
+                className="cursor-pointer p-1"
+                style={{ color: '#616e7c', background: 'transparent', border: 'none' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-        {/* MFA / Governance Attestation */}
-        <div className="flex flex-col gap-1">
-          <label
-            className="inline-flex items-center gap-2 text-[12px] cursor-pointer"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            <input
-              type="checkbox"
-              name="mfa_ack"
-              data-testid="sn-appr-mfa-ack"
-              checked={mfaAck}
-              onChange={(e) => setMfaAck(e.target.checked)}
-            />
-            <span>I confirm SSO/MFA identity and CAB change approval authority *</span>
-          </label>
-          {fieldErrors.mfaAck && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.mfaAck}
-            </span>
-          )}
-        </div>
+            <div className="px-5 py-4 flex flex-col gap-3.5 text-[13px]">
+              {formError && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-[4px] flex items-center gap-2 text-[12.5px]"
+                  style={{ background: '#fdecea', border: '1px solid #f5c6cb', color: '#9b1c1c' }}
+                >
+                  <WarningCircle size={15} weight="fill" />
+                  <span>{formError}</span>
+                </div>
+              )}
 
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <button
-            type="submit"
-            disabled={submitting || !selectedItem || selectedItem.status !== 'requested'}
-            data-testid="sn-appr-submit-btn"
-            className="btn-primary h-8 px-4 text-[12.5px]"
-          >
-            {submitting
-              ? 'Recording CAB Decision…'
-              : decision === 'approve'
-                ? 'Approve Change Request'
-                : 'Reject Change Request'}
-          </button>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="sp_modal_approver" className="font-semibold" style={{ color: '#293e40' }}>
+                  Approver Corporate ID
+                </label>
+                <input
+                  id="sp_modal_approver"
+                  name="approver_id"
+                  type="text"
+                  value={approverId}
+                  onChange={(e) => setApproverId(e.target.value)}
+                  className="h-[34px] px-2.5 rounded-[4px] font-mono text-[12.5px]"
+                  style={{ border: '1px solid #cbd2d9', background: '#fff' }}
+                />
+              </div>
+
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="font-semibold mb-1" style={{ color: '#293e40' }}>
+                  CAB Governance Checklist (select at least 2 to approve)
+                </legend>
+                {CAB_CHECKLIST_ITEMS.map((c) => (
+                  <label key={c.id} className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="cab_checklist"
+                      value={c.id}
+                      checked={cabChecklist.includes(c.id)}
+                      onChange={() => toggleChecklist(c.id)}
+                    />
+                    <span>{c.label}</span>
+                  </label>
+                ))}
+                {fieldErrors.cabChecklist && (
+                  <span className="text-[12px]" style={{ color: '#c83c36' }}>
+                    {fieldErrors.cabChecklist}
+                  </span>
+                )}
+              </fieldset>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor={`comments_${modalTarget.item.approvalId}`}
+                  className="font-semibold"
+                  style={{ color: '#293e40' }}
+                >
+                  <span style={{ color: '#c83c36' }}>* </span>Approval Comments
+                </label>
+                <textarea
+                  id={`comments_${modalTarget.item.approvalId}`}
+                  name="approval_comments"
+                  rows={3}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="Enter CAB review notes (min 10 characters)…"
+                  className="p-2.5 rounded-[4px] text-[13px]"
+                  style={{
+                    border: `1px solid ${fieldErrors.comment ? '#c83c36' : '#cbd2d9'}`,
+                    background: '#fff',
+                  }}
+                />
+                {fieldErrors.comment && (
+                  <span className="text-[12px]" style={{ color: '#c83c36' }}>
+                    {fieldErrors.comment}
+                  </span>
+                )}
+              </div>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="mfa_ack"
+                  checked={mfaAck}
+                  onChange={(e) => setMfaAck(e.target.checked)}
+                />
+                <span>Confirm SSO/MFA identity and CAB approval authority</span>
+              </label>
+              {fieldErrors.mfaAck && (
+                <span className="text-[12px]" style={{ color: '#c83c36' }}>
+                  {fieldErrors.mfaAck}
+                </span>
+              )}
+            </div>
+
+            <div
+              className="px-5 py-3 flex items-center justify-end gap-2"
+              style={{ borderTop: '1px solid #e2e8f0', background: '#f8fafc' }}
+            >
+              <button
+                type="button"
+                onClick={() => setModalTarget(null)}
+                className="h-[34px] px-3.5 rounded-[4px] text-[13px] cursor-pointer"
+                style={{ background: '#ffffff', border: '1px solid #cbd2d9', color: '#334e68' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="h-[34px] px-4 rounded-[4px] text-[13px] font-semibold cursor-pointer"
+                style={{
+                  background: modalTarget.decision === 'approve' ? '#278efc' : '#c83c36',
+                  border: 'none',
+                  color: '#ffffff',
+                }}
+              >
+                {submitting
+                  ? 'Saving…'
+                  : modalTarget.decision === 'approve'
+                    ? 'Confirm Approval'
+                    : 'Confirm Rejection'}
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
+      )}
     </div>
   );
 }

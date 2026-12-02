@@ -1,51 +1,40 @@
-# factory — Linear / Raycast Design System
+# FACTORY — Marlow Daylight Ocean Design System
 
 ## 1. Visual Direction
 
-- **Aesthetic**: Linear / Raycast precision developer workbench — zero card clutter, 1px hairline borders, subtle inner highlights, dense tabular data, and calm motion.
-- **Language**: 100% English UI across navigation, labels, status indicators, and command palette.
-- **Themes**: Dual-theme token system controlled via `<html data-theme="dark | light">` and persisted in `localStorage` under `factory-theme` (default: `dark`).
+- **Aesthetic**: Marlow enterprise audit & analytics precision — crisp white masthead and dual-rail navigation over a cool daylight slate canvas (`#f1f3f4`), deep ocean blue (`#175d8c`) primary emphasis, strict alignment axes, zero decorative badge noise, and calm tabular clarity.
+- **Language**: 100% English UI across navigation, breadcrumbs, audit statistics, and command palette.
+- **Themes**: Dual-theme token system controlled via `<html data-theme="light | dark">` and persisted in `localStorage` under `factory-theme-marlow` (default: `light`).
 
 ## 2. Color Tokens (`src/index.css`)
 
-### Obsidian Dark (`[data-theme="dark"]`, Default)
+### Marlow Daylight Ocean (`[data-theme="light"]`, Default)
 
-- **Surfaces**: `--bg-canvas: #090a0c`, `--bg-sidebar: #0d0e11`, `--bg-surface: #121418`, `--bg-elevated: #17191f`
-- **Interactive**: `--bg-hover: rgba(255,255,255,0.045)`, `--bg-active: rgba(255,255,255,0.075)`, `--bg-subtle: rgba(255,255,255,0.025)`
-- **Borders & Highlights**: `--border-hairline: rgba(255,255,255,0.075)`, `--border-strong: rgba(255,255,255,0.13)`, `--inner-highlight: inset 0 1px 0 rgba(255,255,255,0.04)`
-- **Text**: `--text-primary: #eceef2`, `--text-secondary: #8c92a0`, `--text-tertiary: #5a606e`
-- **Accent**: `--accent: #5e6ad2`, `--accent-soft: rgba(94,106,210,0.14)`, `--accent-border: rgba(94,106,210,0.36)`, `--accent-text: #8c98f8`
-- **Semantics**: `--emerald: #34d399`, `--amber: #f59e0b`, `--rose: #f87171`
+- **Surfaces**: `--bg-canvas: #f1f3f4`, `--bg-sidebar: #ffffff`, `--bg-surface: #ffffff`, `--bg-subtle: #f5f6f7`
+- **Interactive**: `--bg-hover: #f5f6f7`, `--bg-active: #e8ebed`
+- **Borders**: `--border-hairline: #dfe2e4`, `--line-subtle: #eaecee`, `--border-strong: #c9ced2`
+- **Text**: `--text-primary: #191c1f`, `--text-secondary: #555b61`, `--text-tertiary: #63696e` (WCAG AA ≥ 4.5:1 across all surfaces)
+- **Accent**: `--accent: #175d8c`, `--accent-hover: #12496e`, `--accent-soft: #e6eef4`, `--accent-border: rgba(23,93,140,0.28)`
+- **Semantics**: `--emerald: #2f7d55`, `--amber: #a86a1f`, `--rose: #b83b3b`
 
-### Porcelain Light (`[data-theme="light"]`)
+### Marlow Deep Ocean Slate (`[data-theme="dark"]`)
 
-- **Surfaces**: `--bg-canvas: #f5f6f8`, `--bg-sidebar: #f8f9fb`, `--bg-surface: #ffffff`, `--bg-elevated: #ffffff`
-- **Interactive**: `--bg-hover: rgba(15,23,42,0.04)`, `--bg-active: rgba(15,23,42,0.068)`, `--bg-subtle: rgba(15,23,42,0.022)`
-- **Borders & Highlights**: `--border-hairline: rgba(15,23,42,0.085)`, `--border-strong: rgba(15,23,42,0.15)`, `--inner-highlight: inset 0 1px 0 rgba(255,255,255,0.9)`
-- **Text**: `--text-primary: #111318`, `--text-secondary: #5c6370`, `--text-tertiary: #8c94a3`
-- **Accent**: `--accent: #4f5bd5`, `--accent-soft: rgba(79,91,213,0.09)`, `--accent-border: rgba(79,91,213,0.28)`, `--accent-text: #434ec6`
-- **Semantics**: `--emerald: #059669`, `--amber: #d97706`, `--rose: #dc2626`
-
-### Specialized Surfaces
-
-- **Diff gutters**: `--diff-add-bg`, `--diff-add-gutter`, `--diff-add-text`, `--diff-del-bg`, `--diff-del-gutter`, `--diff-del-text`
-- **Keyboard caps**: `--kbd-bg`, `--kbd-border`, `--kbd-shadow`
-- **CodeGraph canvas**: `--graph-grid`, `--graph-edge`, `--graph-node-bg`
-- **Legacy aliases**: `--ink`, `--ink-secondary`, `--line`, `--line-strong`, `--signal-ok`, `--signal-warn`, `--signal-danger` remain mapped so `StandardsReviewPage` and shared primitives stay crisp in both themes.
+- **Surfaces**: `--bg-canvas: #0e1318`, `--bg-sidebar: #141a21`, `--bg-surface: #141a21`, `--bg-elevated: #1a222b`
+- **Interactive**: `--bg-hover: #1c242e`, `--bg-active: #232e3b`, `--bg-subtle: #182028`
+- **Borders**: `--border-hairline: #26313d`, `--border-strong: #354353`
+- **Text**: `--text-primary: #ecf0f4`, `--text-secondary: #a2aeb9`, `--text-tertiary: #8794a1`
+- **Accent**: `--accent: #2c84be`, `--accent-hover: #3893cf`, `--accent-soft: rgba(44,132,190,0.16)`, `--accent-text: #6bb8eb`
+- **Semantics**: `--emerald: #38a873`, `--amber: #d99438`, `--rose: #e06363`
 
 ## 3. Typography & Icons
 
-- **Sans**: `Geist Variable` / `Inter`, `13px` base, `line-height: 1.45`, `-0.011em` tracking, OpenType `cv02/cv03/cv04/cv11`.
+- **Sans**: `Geist Variable` / `Inter`, `14px` base, `line-height: 1.45`, `-0.008em` tracking, `26px` bold page headings (`-0.028em`), `28px` tabular stat metrics.
 - **Mono**: `Geist Mono Variable` / `JetBrains Mono` with `font-variant-numeric: tabular-nums` for metrics, hashes, PR numbers, and terminal output.
-- **Icons**: `@phosphor-icons/react` (`regular` default, `duotone` for active navigation & selected states).
+- **Icons**: `@phosphor-icons/react` (`regular` default, `duotone` for active product rail & selected items).
 
-## 4. Application Shell & Navigation
+## 4. Application Shell & Page Anatomy
 
-- **Layout**: Full-bleed `232px` left sidebar + inset `workspace-sheet` (`10px` radius, `1px` hairline border) with a `46px` route topbar.
-- **Routes**:
-  - `/` — **Roadmap** (`RoadmapPage`)
-  - `/codegraph` — **CodeGraph** (`CodeGraphPage`)
-  - `/onboarding` — **Onboarding** (`OnboardingPage`)
-  - `/batch-prs` — **Batch PRs** (`BatchPRsPage`)
-  - `/signoff` — **Sign-Off** (`StandardsReviewPage`)
-- **Command Palette (`⌘K`)**: Raycast-style centered overlay supporting keyboard navigation (`↑`/`↓`/`↵`/`Esc`), jumping across all 5 workspaces, and toggling Dark/Light theme.
+- **Masthead (`49px`)**: Full-width white top bar with geometric `FACTORY` logo on the left, `448px` split search bar (`⌘K`) in the center, and single live MCP status, Portals link, theme toggle, and engineer avatar on the right.
+- **Product Rail (`72px`)**: Flush left icon-and-label rail (`Roadmap`, `CodeGraph`, `Onboard`, `Batch PRs`, `Sign-Off`, `Portals`) with `#e8ebed` active pill and `#175d8c` icon highlight.
+- **Collapsible Section Sidebar (`216px`)**: Context-aware secondary navigation with a strict `8px` inner alignment axis across section heading, group titles, and links, plus a circular `26px` collapse/expand button on the border.
+- **Page Header Anatomy**: Breadcrumbs (`Workspace › Module › View`), `26px` bold page title with accent scope + right-aligned action buttons, horizontal metadata strip, `2.5px` ocean-blue underline tabs, view toggle (`Tile` / `Timeline` / `Graph`), and `12px`-radius bordered white panels on `#f1f3f4` canvas.

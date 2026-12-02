@@ -16,6 +16,7 @@ import { SPRING_CHECK, SPRING_INDICATOR } from '@/lib/motion';
 import {
   PORTAL_SELECTORS,
   buildAutofillBookmarkletHref,
+  buildAutofillConsoleScript,
   buildRecorderBookmarkletHref,
   deriveBookmarkletParams,
   type PortalKey,
@@ -104,6 +105,11 @@ export function ZeroCdpFallbackPanel({ app }: ZeroCdpFallbackPanelProps) {
     [app, portal, sysId, targetReady],
   );
 
+  const consoleScript = useMemo(
+    () => (targetReady ? buildAutofillConsoleScript(app, portal, sysId) : null),
+    [app, portal, sysId, targetReady],
+  );
+
   const recorderBookmarklet = useMemo(
     () => (targetReady ? buildRecorderBookmarkletHref(app, portal, sysId) : null),
     [app, portal, sysId, targetReady],
@@ -174,15 +180,30 @@ export function ZeroCdpFallbackPanel({ app }: ZeroCdpFallbackPanelProps) {
       </div>
 
       {(tab === 'servicenow' || (tab === 'bookmarklet' && portal === 'servicenow')) && (
-        <label className="flex flex-col gap-1 text-[12px]">
-          Catalog item sys_id (32 hexadecimal characters)
+        <label
+          className="mb-3 flex flex-col gap-1.5 text-[12px] font-medium"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <span>Catalog item sys_id (32 hexadecimal characters)</span>
           <input
-            className="font-mono"
+            type="text"
+            className="h-8 rounded-[6px] border px-2.5 font-mono text-[12.5px] outline-none transition-colors"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: sysId && !serviceNowUrl ? 'var(--rose)' : 'var(--border-strong)',
+              color: 'var(--text-primary)',
+            }}
+            placeholder="e.g. 9f8e7d6c5b4a32109f8e7d6c5b4a3210"
             value={sysId}
             onChange={(event) => setSysId(event.target.value)}
             aria-invalid={Boolean(sysId && !serviceNowUrl)}
             spellCheck={false}
           />
+          {sysId && !serviceNowUrl && (
+            <span className="text-[11.5px]" style={{ color: 'var(--rose-text)' }}>
+              Must be exactly 32 hexadecimal characters (0–9, a–f).
+            </span>
+          )}
         </label>
       )}
 
@@ -278,7 +299,19 @@ export function ZeroCdpFallbackPanel({ app }: ZeroCdpFallbackPanelProps) {
               </div>
             </div>
 
-            {copyError && <p role="alert">{copyError}</p>}
+            {copyError && (
+              <p
+                role="alert"
+                className="rounded-[6px] border px-3 py-2 text-[12px]"
+                style={{
+                  background: 'var(--rose-soft)',
+                  borderColor: 'var(--signal-danger-line)',
+                  color: 'var(--rose-text)',
+                }}
+              >
+                {copyError}
+              </p>
+            )}
 
             {/* Single hairline-divided grid (eliminates 6 nested bordered cards) */}
             <div
@@ -379,7 +412,7 @@ export function ZeroCdpFallbackPanel({ app }: ZeroCdpFallbackPanelProps) {
                 options={PORTAL_OPTIONS}
               />
 
-              {recorderBookmarklet && autofillBookmarklet && (
+              {recorderBookmarklet && autofillBookmarklet && consoleScript && (
                 <div className="flex items-center gap-2">
                   <CopyButton
                     text={recorderBookmarklet}
@@ -401,13 +434,22 @@ export function ZeroCdpFallbackPanel({ app }: ZeroCdpFallbackPanelProps) {
                       notifyCopied(`${PORTAL_SELECTORS[portal].label} autofill bookmarklet`)
                     }
                   />
+                  <CopyButton
+                    text={consoleScript}
+                    label="Copy Console"
+                    copiedLabel="Copied Console"
+                    variant="secondary"
+                    onCopied={() =>
+                      notifyCopied(`${PORTAL_SELECTORS[portal].label} console script`)
+                    }
+                  />
                 </div>
               )}
             </div>
 
             <div className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
               {targetReady
-                ? `Save the autofill bookmark, open ${PORTAL_SELECTORS[portal].label} in your SSO session, and run the bookmark to prefill ${PORTAL_SELECTORS[portal].fields.length} fields for review.`
+                ? `Open ${PORTAL_SELECTORS[portal].label} in your SSO session, then run the bookmark or paste the console script in DevTools to prefill ${PORTAL_SELECTORS[portal].fields.length} fields for review.`
                 : 'Enter the catalog item sys_id to create bookmarks for that item.'}
             </div>
           </div>

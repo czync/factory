@@ -372,7 +372,7 @@ export function SelectField<T extends string>({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          'inline-flex items-center justify-between gap-2 rounded-[5px] cursor-pointer outline-none transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap',
+          'inline-flex items-center justify-between gap-2 rounded-[5px] cursor-pointer outline-none transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap',
           size === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[12.5px]',
           mono && 'font-mono-tabular',
           className,

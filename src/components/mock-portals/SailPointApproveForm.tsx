@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle, MagnifyingGlass, SpinnerGap, WarningCircle } from '@phosphor-icons/react';
+import { Check, CheckCircle, MagnifyingGlass, WarningCircle, X } from '@phosphor-icons/react';
+import { SailPointNavbar } from './SailPointMockForm';
 
 interface SailPointApprovalWorkItem {
   workItemId: string;
@@ -38,20 +39,19 @@ function ensureESignWebComponent() {
       style.textContent = `
         :host { display: block; }
         .wrap { display: flex; flex-direction: column; gap: 4px; }
-        label { font-size: 11.5px; font-weight: 500; color: #a0a6b5; font-family: inherit; }
+        label { font-size: 12.5px; font-weight: 600; color: #003366; font-family: inherit; }
         input {
-          height: 32px;
-          padding: 0 12px;
-          border-radius: 6px;
-          font-size: 12.5px;
-          background: #090a0c;
-          border: 1px solid rgba(255,255,255,0.16);
-          color: #eceef2;
+          height: 34px;
+          padding: 0 10px;
+          border-radius: 4px;
+          font-size: 13px;
+          background: #ffffff;
+          border: 1px solid #cbd2d9;
+          color: #1f2933;
           box-sizing: border-box;
           width: 100%;
         }
-        input:focus { outline: 2px solid #5e6ad2; outline-offset: -1px; }
-        .hint { font-size: 10.5px; color: #7e8596; font-family: ui-monospace, monospace; }
+        input:focus { outline: 2px solid #0071a5; outline-offset: -1px; }
       `;
       const wrap = document.createElement('div');
       wrap.className = 'wrap';
@@ -64,8 +64,7 @@ function ensureESignWebComponent() {
       input.id = 'sp-shadow-esign';
       input.name = 'e_signature';
       input.type = 'text';
-      input.placeholder = 'e.g. Elena Vance / EV-8821';
-      input.setAttribute('data-testid', 'sp-shadow-esign-input');
+      input.placeholder = 'Elena Vance';
       input.value = this.getAttribute('value') ?? '';
       input.addEventListener('input', () => {
         this.dispatchEvent(
@@ -77,11 +76,7 @@ function ensureESignWebComponent() {
         );
       });
 
-      const hint = document.createElement('span');
-      hint.className = 'hint';
-      hint.textContent = 'Rendered inside <sp-esign-field> open shadowRoot';
-
-      wrap.append(label, input, hint);
+      wrap.append(label, input);
       shadow.append(style, wrap);
       this.inputEl = input;
     }
@@ -101,23 +96,25 @@ function ensureESignWebComponent() {
 }
 
 export function SailPointApproveForm({ onSubmitted }: SailPointApproveFormProps) {
-  const [statusFilter, setStatusFilter] = useState<
-    'pending_approval' | 'all' | 'approved' | 'rejected'
-  >('pending_approval');
+  const [statusFilter, setStatusFilter] = useState<'pending_approval' | 'all' | 'approved' | 'rejected'>(
+    'pending_approval',
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [items, setItems] = useState<SailPointApprovalWorkItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedRequestId, setSelectedRequestId] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const [itemDecisions, setItemDecisions] = useState<Record<string, 'approve' | 'reject'>>({});
-  const [reviewerRole, setReviewerRole] = useState<'manager' | 'app-owner' | 'iam-admin'>(
-    'app-owner',
-  );
+  // Per-work-item line decisions
+  const [decisionsByReq, setDecisionsByReq] = useState<
+    Record<string, Record<string, 'approve' | 'reject'>>
+  >({});
+
+  // Complete Approval Modal
+  const [modalWorkItem, setModalWorkItem] = useState<SailPointApprovalWorkItem | null>(null);
+  const [reviewerRole, setReviewerRole] = useState<'manager' | 'app-owner' | 'iam-admin'>('app-owner');
   const [sodVerified, setSodVerified] = useState(false);
   const [comment, setComment] = useState('');
   const [eSignature, setESignature] = useState('');
-
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -130,6 +127,28 @@ export function SailPointApproveForm({ onSubmitted }: SailPointApproveFormProps)
   const shadowHostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      void fetch(
+        `/api/mock-portals/sailpoint/approvals?status=${encodeURIComponent(statusFilter)}&q=${encodeURIComponent(searchQuery.trim())}`,
+        { signal: controller.signal },
+      )
+        .then((r) => r.json())
+        .then((data: { items?: SailPointApprovalWorkItem[] }) => {
+          setItems(data.items ?? []);
+          setLoading(false);
+        })
+        .catch(() => setLoading(false));
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [statusFilter, searchQuery, refreshTick]);
+
+  useEffect(() => {
+    if (!modalWorkItem) return;
     ensureESignWebComponent();
     const host = shadowHostRef.current;
     if (!host) return;
@@ -145,68 +164,49 @@ export function SailPointApproveForm({ onSubmitted }: SailPointApproveFormProps)
     return () => {
       el.removeEventListener('esign-change', handler);
     };
-    // Mount once
+    // Mount when modal opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [modalWorkItem]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      void fetch(
-        `/api/mock-portals/sailpoint/approvals?status=${encodeURIComponent(statusFilter)}&q=${encodeURIComponent(searchQuery.trim())}`,
-        { signal: controller.signal },
-      )
-        .then((r) => r.json())
-        .then((data: { items?: SailPointApprovalWorkItem[] }) => {
-          const list = data.items ?? [];
-          setItems(list);
-          setSelectedRequestId((curr) =>
-            curr && list.some((i) => i.requestId === curr) ? curr : (list[0]?.requestId ?? ''),
-          );
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
-    }, 80);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [statusFilter, searchQuery, refreshTick]);
-
-  const selectedItem = items.find((i) => i.requestId === selectedRequestId) ?? null;
-
-  const handleSelectWorkItem = (item: SailPointApprovalWorkItem) => {
-    setSelectedRequestId(item.requestId);
-    setItemDecisions({});
-    setFieldErrors({});
-    setFormError(null);
+  const setLineDecision = (reqId: string, entId: string, dec: 'approve' | 'reject') => {
+    setDecisionsByReq((prev) => ({
+      ...prev,
+      [reqId]: { ...(prev[reqId] ?? {}), [entId]: dec },
+    }));
   };
 
-  const handleSetLineDecision = (entitlementId: string, dec: 'approve' | 'reject') => {
-    setItemDecisions((prev) => ({ ...prev, [entitlementId]: dec }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedItem) {
-      setFormError('Select a pending SailPoint work item first');
-      return;
+  const setAllForItem = (item: SailPointApprovalWorkItem, dec: 'approve' | 'reject') => {
+    const all: Record<string, 'approve' | 'reject'> = {};
+    for (const ent of item.entitlements) {
+      all[ent.entitlementId] = dec;
     }
+    setDecisionsByReq((prev) => ({ ...prev, [item.requestId]: all }));
+  };
+
+  const openCompleteModal = (item: SailPointApprovalWorkItem) => {
+    setModalWorkItem(item);
+    setFieldErrors({});
+    setFormError(null);
+    setSodVerified(false);
+    setComment('');
+    setESignature('');
+  };
+
+  const handleCompleteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalWorkItem) return;
     setFormError(null);
     setFieldErrors({});
-    setConfirmation(null);
     setSubmitting(true);
 
     try {
       const res = await fetch(
-        `/api/mock-portals/sailpoint/approvals/${encodeURIComponent(selectedItem.requestId)}/decide`,
+        `/api/mock-portals/sailpoint/approvals/${encodeURIComponent(modalWorkItem.requestId)}/decide`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            itemDecisions,
+            itemDecisions: decisionsByReq[modalWorkItem.requestId] ?? {},
             reviewerRole,
             sodVerified,
             comment,
@@ -221,16 +221,16 @@ export function SailPointApproveForm({ onSubmitted }: SailPointApproveFormProps)
         error?: string;
         fieldErrors?: Record<string, string>;
       };
-
       if (!res.ok) {
         setFormError(data.error ?? `HTTP ${res.status}`);
         setFieldErrors(data.fieldErrors ?? {});
       } else if (data.decisionReceipt) {
         setConfirmation({
           decisionReceipt: data.decisionReceipt,
-          targetRequestId: data.targetRequestId ?? selectedItem.requestId,
+          targetRequestId: data.targetRequestId ?? modalWorkItem.requestId,
           status: data.status ?? 'approved',
         });
+        setModalWorkItem(null);
         setRefreshTick((t) => t + 1);
         onSubmitted?.();
       }
@@ -243,408 +243,376 @@ export function SailPointApproveForm({ onSubmitted }: SailPointApproveFormProps)
 
   return (
     <div
-      data-portal="sailpoint-approve"
-      className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5"
+      style={{
+        minHeight: '100vh',
+        background: '#f2f4f7',
+        color: '#1f2933',
+        fontFamily: '"Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      }}
     >
-      {/* Left Queue: Pending SailPoint Work Items */}
-      <aside
-        className="rounded-[8px] p-4 flex flex-col gap-3 self-start"
-        style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-hairline)',
-        }}
-      >
-        <div className="flex items-center justify-between">
-          <span
-            className="px-2 py-0.5 rounded-[4px] text-[10.5px] font-mono font-semibold"
-            style={{ background: '#1e293b', color: '#38bdf8' }}
-          >
-            SailPoint Approvals Inbox
-          </span>
-          <span className="text-[11px] font-mono" style={{ color: 'var(--text-tertiary)' }}>
-            {items.length} items
-          </span>
-        </div>
+      <SailPointNavbar active="approvals" />
 
-        <div className="flex flex-col gap-2">
-          <div className="relative">
-            <input
-              type="text"
-              name="sp_approval_search"
-              aria-label="Filter SailPoint approvals"
-              data-testid="sp-appr-search"
-              placeholder="Search SP-REQ, APP-012..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-8 pl-3 pr-8 rounded-[6px] text-[12px]"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            />
-            <span
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              {loading ? (
-                <span className="inline-flex animate-spin">
-                  <SpinnerGap size={13} />
-                </span>
-              ) : (
-                <MagnifyingGlass size={13} />
-              )}
-            </span>
-          </div>
-
-          <select
-            name="sp_approval_status_filter"
-            aria-label="SailPoint approval status filter"
-            data-testid="sp-appr-status-filter"
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(
-                e.target.value as 'pending_approval' | 'all' | 'approved' | 'rejected',
-              )
-            }
-            className="h-7 px-2 rounded-[5px] text-[11.5px]"
-            style={{
-              background: 'var(--bg-canvas)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <option value="pending_approval">Pending Approval</option>
-            <option value="all">All Work Items</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </div>
-
-        <div
-          role="listbox"
-          aria-label="SailPoint approval work items"
-          data-testid="sp-appr-queue"
-          className="flex flex-col gap-1.5 max-h-96 overflow-y-auto"
-        >
-          {items.length === 0 ? (
-            <div className="text-[12px] py-4 text-center" style={{ color: 'var(--text-tertiary)' }}>
-              No SailPoint work items match filter.
-            </div>
-          ) : (
-            items.map((item) => {
-              const active = item.requestId === selectedRequestId;
-              return (
-                <button
-                  key={item.requestId}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  data-testid={`sp-appr-item-${item.requestId}`}
-                  onClick={() => handleSelectWorkItem(item)}
-                  className="text-left p-2.5 rounded-[6px] cursor-pointer flex flex-col gap-1"
-                  style={{
-                    background: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
-                    border: active
-                      ? '1px solid var(--accent-border)'
-                      : '1px solid var(--border-hairline)',
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2 text-[12px]">
-                    <span
-                      className="font-mono font-semibold"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {item.requestId}
-                    </span>
-                    <span
-                      className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px]"
-                      style={{
-                        background:
-                          item.status === 'approved'
-                            ? 'var(--emerald-soft)'
-                            : item.status === 'rejected'
-                              ? 'var(--rose-soft)'
-                              : 'var(--amber-soft)',
-                        color:
-                          item.status === 'approved'
-                            ? 'var(--emerald-text)'
-                            : item.status === 'rejected'
-                              ? 'var(--rose-text)'
-                              : 'var(--amber-text)',
-                      }}
-                    >
-                      {item.status}
-                    </span>
-                  </div>
-                  <div
-                    className="text-[11.5px] truncate"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    {item.appId} ({item.environment}) · {item.accessLevel}
-                  </div>
-                  <div
-                    className="text-[10.5px] font-mono"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {item.entitlements.length} entitlement(s) · {item.approverEmail}
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </aside>
-
-      {/* Right Pane: Line-Item Entitlement Approval + Shadow DOM E-Signature */}
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        className="rounded-[8px] p-5 flex flex-col gap-4"
-        style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-hairline)',
-        }}
-      >
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 pb-3"
-          style={{ borderBottom: '1px solid var(--border-hairline)' }}
-        >
+      <main className="max-w-[1080px] mx-auto px-5 py-6 flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              SailPoint IdentityIQ — Access Request Approval
-            </h2>
-            <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              Approve or reject each requested AWS entitlement line item, verify SoD, and complete
-              electronic signature.
+            <h1 className="text-[20px] font-bold m-0" style={{ color: '#003366' }}>
+              My Work · Approvals
+            </h1>
+            <p className="text-[13px] mt-0.5 mb-0" style={{ color: '#52606d' }}>
+              Review per-item AWS entitlement requests and complete electronic approval sign-off.
             </p>
           </div>
-          {selectedItem && (
-            <span
-              data-testid="sp-appr-selected-id"
-              className="px-2.5 py-1 rounded-[5px] text-[12px] font-mono font-semibold"
-              style={{
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--accent-text)',
-              }}
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <input
+                type="text"
+                aria-label="Search SailPoint work items"
+                placeholder="Search SP-REQ or APP-012…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-[34px] pl-3 pr-8 rounded-[4px] text-[13px]"
+                style={{ background: '#fff', border: '1px solid #cbd2d9' }}
+              />
+              <span className="absolute right-2.5 top-1/2 -translate-y-1/2" style={{ color: '#616e7c' }}>
+                <MagnifyingGlass size={14} />
+              </span>
+            </div>
+
+            <select
+              aria-label="Work item status filter"
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'pending_approval' | 'all' | 'approved' | 'rejected')
+              }
+              className="h-[34px] px-2.5 rounded-[4px] text-[13px]"
+              style={{ background: '#fff', border: '1px solid #cbd2d9' }}
             >
-              {selectedItem.requestId}
-            </span>
-          )}
+              <option value="pending_approval">Pending Approval</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="all">All Work Items</option>
+            </select>
+          </div>
         </div>
 
         {confirmation && (
           <div
             role="status"
-            className="request-confirmation-banner px-3.5 py-3 rounded-[6px] flex flex-wrap items-center justify-between gap-2"
-            style={{
-              background: 'var(--emerald-soft)',
-              border: '1px solid rgba(52, 211, 153, 0.35)',
-              color: 'var(--emerald-text)',
-            }}
+            className="request-confirmation-banner px-4 py-3 rounded-[4px] flex flex-wrap items-center justify-between gap-2"
+            style={{ background: '#edf7ed', border: '1px solid #66bb6a', color: '#1b5e20' }}
           >
-            <div className="flex items-center gap-2 text-[12.5px]">
-              <CheckCircle size={16} weight="fill" />
+            <div className="flex items-center gap-2 text-[13px]">
+              <CheckCircle size={18} weight="fill" />
               <span>
-                Work Item <strong className="font-mono">{confirmation.targetRequestId}</strong>{' '}
-                completed · Receipt:{' '}
-                <strong className="request-id font-mono" data-testid="sp-appr-receipt-id">
-                  {confirmation.decisionReceipt}
-                </strong>
+                Work Item <strong className="font-mono">{confirmation.targetRequestId}</strong> completed ·
+                Receipt: <strong className="request-id font-mono">{confirmation.decisionReceipt}</strong>
               </span>
             </div>
-            <span className="text-[11px] font-mono uppercase">{confirmation.status}</span>
+            <span className="text-[12px] font-mono uppercase">{confirmation.status}</span>
           </div>
         )}
 
-        {formError && (
+        {loading ? (
+          <div className="text-[13px] py-8 text-center" style={{ color: '#616e7c' }}>
+            Loading SailPoint approval work items…
+          </div>
+        ) : items.length === 0 ? (
           <div
-            role="alert"
-            className="px-3.5 py-2.5 rounded-[6px] flex items-center gap-2 text-[12px]"
-            style={{
-              background: 'var(--rose-soft)',
-              border: '1px solid rgba(248, 113, 113, 0.35)',
-              color: 'var(--rose-text)',
-            }}
+            className="rounded-[6px] p-8 text-center text-[13px]"
+            style={{ background: '#ffffff', border: '1px solid #d9e2ec', color: '#616e7c' }}
           >
-            <WarningCircle size={15} weight="fill" />
-            <span>{formError}</span>
+            No approval work items match the current filter.
           </div>
-        )}
-
-        {/* Line-item entitlement decisions */}
-        <div className="flex flex-col gap-2">
-          <span className="text-[11.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Requested Entitlements (Per-Item Decision Required) *
-          </span>
-          {selectedItem ? (
-            <div className="flex flex-col gap-2">
-              {selectedItem.entitlements.map((ent) => (
+        ) : (
+          <div className="flex flex-col gap-4">
+            {items.map((item) => {
+              const reqDecisions = decisionsByReq[item.requestId] ?? {};
+              return (
                 <div
-                  key={ent.entitlementId}
-                  data-testid={`sp-appr-line-${ent.entitlementId}`}
-                  className="rounded-[6px] p-3 flex flex-wrap items-center justify-between gap-3"
+                  key={item.requestId}
+                  className="rounded-[6px] overflow-hidden"
                   style={{
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-strong)',
+                    background: '#ffffff',
+                    border: '1px solid #d9e2ec',
+                    boxShadow: '0 1px 3px rgba(0,51,102,0.06)',
                   }}
                 >
-                  <div>
-                    <div
-                      className="text-[12.5px] font-medium"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {ent.displayName}
+                  <div
+                    className="px-5 py-3 flex flex-wrap items-center justify-between gap-2"
+                    style={{ background: '#f8fafc', borderBottom: '1px solid #d9e2ec' }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono font-bold text-[15px]" style={{ color: '#0071a5' }}>
+                        {item.requestId}
+                      </span>
+                      <span className="text-[13px] font-semibold" style={{ color: '#003366' }}>
+                        {item.appId} ({item.environment}) · {item.accessLevel}
+                      </span>
                     </div>
-                    <div
-                      className="text-[11px] font-mono"
-                      style={{ color: 'var(--text-tertiary)' }}
-                    >
-                      {ent.entitlementId} · {ent.region} · risk:{ent.riskTag}
+                    <div className="flex items-center gap-2">
+                      {item.status === 'pending_approval' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setAllForItem(item, 'approve')}
+                            className="h-[28px] px-2.5 rounded-[4px] text-[12px] font-semibold cursor-pointer"
+                            style={{ background: '#e6f4ea', color: '#1e4620', border: '1px solid #81c784' }}
+                          >
+                            Approve All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAllForItem(item, 'reject')}
+                            className="h-[28px] px-2.5 rounded-[4px] text-[12px] font-semibold cursor-pointer"
+                            style={{ background: '#fdecea', color: '#9b1c1c', border: '1px solid #f5c6cb' }}
+                          >
+                            Deny All
+                          </button>
+                        </>
+                      )}
+                      <span
+                        className="px-2.5 py-0.5 rounded-[12px] text-[11.5px] font-mono"
+                        style={{
+                          background: item.status === 'approved' ? '#e6f4ea' : '#fff8e1',
+                          color: item.status === 'approved' ? '#1e4620' : '#92400e',
+                        }}
+                      >
+                        {item.status}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    {(['approve', 'reject'] as const).map((dec) => (
-                      <label
-                        key={dec}
-                        className="inline-flex items-center gap-1.5 text-[12px] cursor-pointer capitalize"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        <input
-                          type="radio"
-                          name={`decision_${ent.entitlementId}`}
-                          value={dec}
-                          checked={itemDecisions[ent.entitlementId] === dec}
-                          onChange={() => handleSetLineDecision(ent.entitlementId, dec)}
-                        />
-                        <span>{dec}</span>
-                      </label>
-                    ))}
+
+                  {/* Per-item ApprovalSet Table */}
+                  <div className="p-4 flex flex-col gap-3">
+                    <div className="text-[12.5px]" style={{ color: '#52606d' }}>
+                      Justification: <span style={{ color: '#1f2933' }}>{item.justification}</span>
+                    </div>
+
+                    <table className="w-full border-collapse text-[13px]">
+                      <thead>
+                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #d9e2ec', textAlign: 'left' }}>
+                          <th className="p-2">Entitlement</th>
+                          <th className="p-2">Region / Risk</th>
+                          <th className="p-2 text-right">Line Decision</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {item.entitlements.map((ent) => {
+                          const dec = reqDecisions[ent.entitlementId];
+                          return (
+                            <tr key={ent.entitlementId} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                              <td className="p-2">
+                                <div className="font-semibold" style={{ color: '#003366' }}>
+                                  {ent.displayName}
+                                </div>
+                                <div className="font-mono text-[11.5px]" style={{ color: '#616e7c' }}>
+                                  {ent.entitlementId}
+                                </div>
+                              </td>
+                              <td className="p-2 font-mono text-[12px]">
+                                {ent.region} · {ent.riskTag}
+                              </td>
+                              <td className="p-2 text-right">
+                                {item.status === 'pending_approval' ? (
+                                  <div className="inline-flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setLineDecision(item.requestId, ent.entitlementId, 'approve')}
+                                      className="h-[28px] px-3 rounded-[4px] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      style={{
+                                        background: dec === 'approve' ? '#2e7d32' : '#ffffff',
+                                        color: dec === 'approve' ? '#ffffff' : '#2e7d32',
+                                        border: '1px solid #2e7d32',
+                                      }}
+                                    >
+                                      <Check size={12} weight="bold" />
+                                      <span>Approve</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setLineDecision(item.requestId, ent.entitlementId, 'reject')}
+                                      className="h-[28px] px-3 rounded-[4px] text-[12px] font-semibold cursor-pointer"
+                                      style={{
+                                        background: dec === 'reject' ? '#c83c36' : '#ffffff',
+                                        color: dec === 'reject' ? '#ffffff' : '#c83c36',
+                                        border: '1px solid #c83c36',
+                                      }}
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono text-[12px] capitalize">{ent.decision}</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+
+                    {item.status === 'pending_approval' && (
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openCompleteModal(item)}
+                          className="h-[34px] px-4 rounded-[4px] text-[13px] font-semibold cursor-pointer"
+                          style={{ background: '#0071a5', color: '#ffffff', border: 'none' }}
+                        >
+                          Complete Approval
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-              Select a pending SailPoint work item on the left.
-            </div>
-          )}
-          {fieldErrors.itemDecisions && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.itemDecisions}
-            </span>
-          )}
-        </div>
-
-        {/* Reviewer Role + Shadow DOM E-Signature */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="sp-reviewer-role"
-              className="text-[11.5px] font-medium"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Reviewer Authority Role *
-            </label>
-            <select
-              id="sp-reviewer-role"
-              name="reviewer_role"
-              data-testid="sp-reviewer-role"
-              value={reviewerRole}
-              onChange={(e) =>
-                setReviewerRole(e.target.value as 'manager' | 'app-owner' | 'iam-admin')
-              }
-              className="h-8 px-2.5 rounded-[6px] text-[12.5px]"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="app-owner">Application Owner</option>
-              <option value="manager">Line Manager</option>
-              <option value="iam-admin">IAM Governance Admin</option>
-            </select>
+              );
+            })}
           </div>
+        )}
+      </main>
 
-          <div className="flex flex-col gap-1">
-            <div ref={shadowHostRef} data-testid="sp-shadow-esign-host" />
-            {fieldErrors.eSignature && (
-              <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-                {fieldErrors.eSignature}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* SoD Verification Checkbox */}
-        <div className="flex flex-col gap-1">
-          <label
-            className="inline-flex items-center gap-2 text-[12px] cursor-pointer"
-            style={{ color: 'var(--text-primary)' }}
+      {/* Authentic SailPoint Complete Approval Modal */}
+      {modalWorkItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(0, 51, 102, 0.45)' }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sp-complete-modal-title"
+            onSubmit={handleCompleteSubmit}
+            noValidate
+            className="modal-dialog w-full max-w-[520px] rounded-[6px] overflow-hidden"
+            style={{ background: '#ffffff', boxShadow: '0 20px 50px rgba(0,0,0,0.25)' }}
           >
-            <input
-              type="checkbox"
-              name="sod_verified"
-              data-testid="sp-appr-sod-verified"
-              checked={sodVerified}
-              onChange={(e) => setSodVerified(e.target.checked)}
-            />
-            <span>
-              I verified Segregation of Duties (SoD) policy compliance for elevated AWS entitlements
-              *
-            </span>
-          </label>
-          {fieldErrors.sodVerified && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.sodVerified}
-            </span>
-          )}
-        </div>
+            <div
+              className="px-5 py-3.5 flex items-center justify-between"
+              style={{ borderBottom: '1px solid #d9e2ec' }}
+            >
+              <h2 id="sp-complete-modal-title" className="text-[16px] font-bold m-0" style={{ color: '#003366' }}>
+                Complete Approval · {modalWorkItem.requestId}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setModalWorkItem(null)}
+                className="cursor-pointer p-1"
+                style={{ background: 'transparent', border: 'none', color: '#616e7c' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-        {/* Reviewer Comment */}
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="sp-appr-comment"
-            className="text-[11.5px] font-medium"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Reviewer Decision Comment (min 10 chars) *
-          </label>
-          <textarea
-            id="sp-appr-comment"
-            name="reviewer_comment"
-            rows={3}
-            data-testid="sp-appr-comment"
-            placeholder="Verified Wave W0 AWS migration scope and least-privilege entitlement boundary…"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            className="p-2.5 rounded-[6px] text-[12.5px]"
-            style={{
-              background: 'var(--bg-canvas)',
-              border: `1px solid ${fieldErrors.comment ? 'var(--rose)' : 'var(--border-strong)'}`,
-              color: 'var(--text-primary)',
-            }}
-          />
-          {fieldErrors.comment && (
-            <span className="text-[11px]" style={{ color: 'var(--rose-text)' }}>
-              {fieldErrors.comment}
-            </span>
-          )}
-        </div>
+            <div className="px-5 py-4 flex flex-col gap-3.5 text-[13px]">
+              {formError && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-[4px] flex items-center gap-2 text-[12.5px]"
+                  style={{ background: '#fdecea', border: '1px solid #f5c6cb', color: '#9b1c1c' }}
+                >
+                  <WarningCircle size={15} weight="fill" />
+                  <span>{formError}</span>
+                </div>
+              )}
 
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <button
-            type="submit"
-            disabled={submitting || !selectedItem || selectedItem.status !== 'pending_approval'}
-            data-testid="sp-appr-submit-btn"
-            className="btn-primary h-8 px-4 text-[12.5px]"
-          >
-            {submitting ? 'Completing SailPoint Approval…' : 'Complete Approval Decision'}
-          </button>
+              {fieldErrors.itemDecisions && (
+                <div className="text-[12px]" style={{ color: '#c83c36' }}>
+                  {fieldErrors.itemDecisions}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="sp_modal_role" className="font-semibold" style={{ color: '#003366' }}>
+                  Reviewer Role
+                </label>
+                <select
+                  id="sp_modal_role"
+                  name="reviewer_role"
+                  value={reviewerRole}
+                  onChange={(e) =>
+                    setReviewerRole(e.target.value as 'manager' | 'app-owner' | 'iam-admin')
+                  }
+                  className="h-[34px] px-2.5 rounded-[4px]"
+                  style={{ border: '1px solid #cbd2d9', background: '#fff' }}
+                >
+                  <option value="app-owner">Application Owner</option>
+                  <option value="manager">Line Manager</option>
+                  <option value="iam-admin">IAM Governance Admin</option>
+                </select>
+              </div>
+
+              <div>
+                <div ref={shadowHostRef} />
+                {fieldErrors.eSignature && (
+                  <span className="text-[12px]" style={{ color: '#c83c36' }}>
+                    {fieldErrors.eSignature}
+                  </span>
+                )}
+              </div>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="sod_verified"
+                  checked={sodVerified}
+                  onChange={(e) => setSodVerified(e.target.checked)}
+                />
+                <span>Verified Segregation of Duties (SoD) compliance for elevated AWS entitlements</span>
+              </label>
+              {fieldErrors.sodVerified && (
+                <span className="text-[12px]" style={{ color: '#c83c36' }}>
+                  {fieldErrors.sodVerified}
+                </span>
+              )}
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="sp_modal_comment" className="font-semibold" style={{ color: '#003366' }}>
+                  Decision Comments (min 10 chars) *
+                </label>
+                <textarea
+                  id="sp_modal_comment"
+                  name="reviewer_comment"
+                  rows={3}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="Enter approval rationale…"
+                  className="comment-popup-textarea p-2.5 rounded-[4px]"
+                  style={{ border: `1px solid ${fieldErrors.comment ? '#c83c36' : '#cbd2d9'}` }}
+                />
+                {fieldErrors.comment && (
+                  <span className="text-[12px]" style={{ color: '#c83c36' }}>
+                    {fieldErrors.comment}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div
+              className="px-5 py-3 flex items-center justify-end gap-2"
+              style={{ borderTop: '1px solid #d9e2ec', background: '#f8fafc' }}
+            >
+              <button
+                type="button"
+                onClick={() => setModalWorkItem(null)}
+                className="h-[34px] px-3.5 rounded-[4px] text-[13px] cursor-pointer"
+                style={{ background: '#fff', border: '1px solid #cbd2d9', color: '#334e68' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="h-[34px] px-4 rounded-[4px] text-[13px] font-semibold cursor-pointer"
+                style={{ background: '#0071a5', border: 'none', color: '#fff' }}
+              >
+                {submitting ? 'Completing…' : 'Complete'}
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
+      )}
     </div>
   );
 }
