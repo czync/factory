@@ -10,6 +10,14 @@ import React, {
 } from 'react';
 import { sha256Hex } from '@/lib/crypto';
 import { syncColorSchemeMeta } from '@/lib/motion';
+import { syncFactoryDb } from './factoryDb';
+import {
+  dismissUiToast,
+  factoryUiStore,
+  pushUiToast,
+  setUiState,
+  useFactoryUi,
+} from './uiStore';
 import {
   INITIAL_BATCH_RECIPES,
   INITIAL_ONBOARDING_APPS,
@@ -98,7 +106,13 @@ export interface FactoryContextValue extends ControlPlaneState {
   setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
 
-  // Onboarding & Batch PRs shared workspace state
+  // Onboarding, CodeGraph, Roadmap, Sign-Off & Batch PRs shared workspace state
+  focusedRoadmapWaveId: string | null;
+  setFocusedRoadmapWaveId: React.Dispatch<React.SetStateAction<string | null>>;
+  activeSignoffTab: 'signoff' | 'standards';
+  setActiveSignoffTab: React.Dispatch<React.SetStateAction<'signoff' | 'standards'>>;
+  selectedCodeGraphNodeId: string;
+  setSelectedCodeGraphNodeId: React.Dispatch<React.SetStateAction<string>>;
   selectedOnboardingAppId: string;
   setSelectedOnboardingAppId: React.Dispatch<React.SetStateAction<string>>;
   onboardingReceiptSeq: number;
@@ -120,7 +134,6 @@ export interface FactoryContextValue extends ControlPlaneState {
 
   // Lightweight real actions
   confirmDependencyFact: (depId: string, note?: string) => Promise<void>;
-  markKnowledgeSynced: (unitId: string, mode?: 'agentcore' | 'local') => Promise<void>;
   triggerAgentCorePrReview: (unitId: string, prNumber: string) => Promise<void>;
   confirmSmeRules: (
     groupId: string,
@@ -140,7 +153,7 @@ export interface FactoryContextValue extends ControlPlaneState {
 }
 
 const STORAGE_KEY = 'migration-control-plane-v4';
-const THEME_STORAGE_KEY = 'factory-theme';
+const THEME_STORAGE_KEY = 'factory-theme-marlow';
 const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 
 export function buildInitialCheckedBatchMap(
@@ -273,19 +286,14 @@ function readStoredFactoryTheme(): ThemeMode {
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (saved === 'light' || saved === 'dark') return saved;
-      const rawState = window.localStorage.getItem(STORAGE_KEY);
-      if (rawState) {
-        const parsed = JSON.parse(rawState) as Partial<ControlPlaneState>;
-        if (parsed.theme === 'light' || parsed.theme === 'dark') return parsed.theme;
-      }
     } catch {
       // Ignore storage read errors
     }
   }
-  return 'dark';
+  return 'light';
 }
 
-function makeDefaultState(theme: ThemeMode = 'dark'): ControlPlaneState {
+function makeDefaultState(theme: ThemeMode = 'light'): ControlPlaneState {
   return {
     theme,
     waves: INITIAL_WAVES,
@@ -489,24 +497,95 @@ const FactoryContext = createContext<FactoryContextValue | null>(null);
 
 export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ControlPlaneState>(loadInitialState);
-  const [scope, setScope] = useState<AppScope>('ALL');
-  const [inspectorUnitId, setInspectorUnitId] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('trace');
-  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
-  const [toasts, setToasts] = useState<ToastNotice[]>([]);
-  const [selectedOnboardingAppId, setSelectedOnboardingAppId] = useState<string>(
-    () => state.onboardingApps[0]?.id ?? 'APP-012',
+  const ui = useFactoryUi((s) => s);
+
+  const {
+    scope,
+    inspectorUnitId,
+    inspectorTab,
+    cmdPaletteOpen,
+    toasts,
+    focusedRoadmapWaveId,
+    activeSignoffTab,
+    selectedCodeGraphNodeId,
+    selectedOnboardingAppId,
+    onboardingReceiptSeq,
+    activeBatchRecipeId,
+    checkedBatchReposByRecipe,
+    previewBatchAppByRecipe,
+    nextBatchPrNumber,
+  } = ui;
+
+  const setScope = useCallback((v: AppScope) => setUiState('scope', v), []);
+  const setInspectorUnitId = useCallback(
+    (v: string | null) => setUiState('inspectorUnitId', v),
+    [],
   );
-  const [onboardingReceiptSeq, setOnboardingReceiptSeq] = useState<number>(1);
-  const [activeBatchRecipeId, setActiveBatchRecipeId] =
-    useState<BatchRecipeId>('harness-pipeline-yaml');
-  const [checkedBatchReposByRecipe, setCheckedBatchReposByRecipe] = useState<
-    Record<BatchRecipeId, string[]>
-  >(() => buildInitialCheckedBatchMap(state.batchRecipes));
-  const [previewBatchAppByRecipe, setPreviewBatchAppByRecipe] = useState<
-    Partial<Record<BatchRecipeId, string>>
-  >({});
-  const [nextBatchPrNumber, setNextBatchPrNumber] = useState<number>(412);
+  const setInspectorTab = useCallback((v: InspectorTab) => setUiState('inspectorTab', v), []);
+  const setCmdPaletteOpen = useCallback((v: boolean) => setUiState('cmdPaletteOpen', v), []);
+  const setFocusedRoadmapWaveId = useCallback(
+    (v: React.SetStateAction<string | null>) => setUiState('focusedRoadmapWaveId', v),
+    [],
+  );
+  const setActiveSignoffTab = useCallback(
+    (v: React.SetStateAction<'signoff' | 'standards'>) => setUiState('activeSignoffTab', v),
+    [],
+  );
+  const setSelectedCodeGraphNodeId = useCallback(
+    (v: React.SetStateAction<string>) => setUiState('selectedCodeGraphNodeId', v),
+    [],
+  );
+  const setSelectedOnboardingAppId = useCallback(
+    (v: React.SetStateAction<string>) => setUiState('selectedOnboardingAppId', v),
+    [],
+  );
+  const setOnboardingReceiptSeq = useCallback(
+    (v: React.SetStateAction<number>) => setUiState('onboardingReceiptSeq', v),
+    [],
+  );
+  const setActiveBatchRecipeId = useCallback(
+    (v: React.SetStateAction<BatchRecipeId>) => setUiState('activeBatchRecipeId', v),
+    [],
+  );
+  const setCheckedBatchReposByRecipe = useCallback(
+    (
+      v:
+        | Record<BatchRecipeId, string[]>
+        | ((prev: Record<BatchRecipeId, string[]>) => Record<BatchRecipeId, string[]>),
+    ) => setUiState('checkedBatchReposByRecipe', v),
+    [],
+  );
+  const setPreviewBatchAppByRecipe = useCallback(
+    (
+      v:
+        | Partial<Record<BatchRecipeId, string>>
+        | ((
+            prev: Partial<Record<BatchRecipeId, string>>,
+          ) => Partial<Record<BatchRecipeId, string>>),
+    ) => setUiState('previewBatchAppByRecipe', v),
+    [],
+  );
+  const setNextBatchPrNumber = useCallback(
+    (v: number | ((prev: number) => number)) => setUiState('nextBatchPrNumber', v),
+    [],
+  );
+
+  // Initialize checked batch repos & onboarding selection once in TanStack Store
+  const uiHydratedRef = useRef(false);
+  useEffect(() => {
+    if (uiHydratedRef.current) return;
+    uiHydratedRef.current = true;
+    factoryUiStore.setState((prev) => ({
+      ...prev,
+      selectedOnboardingAppId: state.onboardingApps[0]?.id ?? prev.selectedOnboardingAppId,
+      checkedBatchReposByRecipe: buildInitialCheckedBatchMap(state.batchRecipes),
+    }));
+  }, [state.batchRecipes, state.onboardingApps]);
+
+  // Keep TanStack DB collections synchronized with domain state
+  useEffect(() => {
+    syncFactoryDb(state);
+  }, [state]);
 
   const auditLogRef = useRef<AuditEvent[]>(state.auditLog);
 
@@ -526,22 +605,22 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state.theme]);
 
-  // Cross-tab theme synchronization (single source of truth; defaults null storage to 'dark')
+  // Cross-tab theme synchronization (single source of truth; defaults null storage to 'light')
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
       if (event.key === null) {
-        setState((prev) => (prev.theme === 'dark' ? prev : { ...prev, theme: 'dark' }));
+        setState((prev) => (prev.theme === 'light' ? prev : { ...prev, theme: 'light' }));
         return;
       }
       if (event.key === THEME_STORAGE_KEY) {
         const nextTheme: ThemeMode =
-          event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'dark';
+          event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'light';
         setState((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
         return;
       }
       if (event.key !== STORAGE_KEY) return;
       if (event.newValue === null) {
-        setState((prev) => (prev.theme === 'dark' ? prev : { ...prev, theme: 'dark' }));
+        setState((prev) => (prev.theme === 'light' ? prev : { ...prev, theme: 'light' }));
         return;
       }
       try {
@@ -590,15 +669,14 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   }, [state]);
 
   const pushToast = useCallback((tone: ToastNotice['tone'], title: string, detail?: string) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, tone, title, detail }]);
+    const id = pushUiToast(tone, title, detail);
     window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
+      dismissUiToast(id);
     }, 4000);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    dismissUiToast(id);
   }, []);
 
   const appendAudit = useCallback(
@@ -657,14 +735,17 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const openInspector = useCallback((unitId: string, tab: InspectorTab = 'trace') => {
-    setInspectorUnitId(unitId);
-    setInspectorTab(tab);
-  }, []);
+  const openInspector = useCallback(
+    (unitId: string, tab: InspectorTab = 'trace') => {
+      setInspectorUnitId(unitId);
+      setInspectorTab(tab);
+    },
+    [setInspectorTab, setInspectorUnitId],
+  );
 
   const closeInspector = useCallback(() => {
     setInspectorUnitId(null);
-  }, []);
+  }, [setInspectorUnitId]);
 
   const notifyCopied = useCallback(
     (label: string) => {
@@ -754,104 +835,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       );
     },
     [appendAudit, pushToast, state.dependencies],
-  );
-
-  const markKnowledgeSynced = useCallback(
-    async (unitId: string, mode: 'agentcore' | 'local' = 'agentcore') => {
-      const unit = state.units.find((u) => u.id === unitId);
-      if (!unit) return;
-
-      const stamp = nowStamp().slice(0, 16);
-      const nextClaims = Math.max(unit.knowledge.totalClaimsCount, 12);
-      const nextNodes = unit.knowledge.graphNodes > 0 ? unit.knowledge.graphNodes : 420;
-      const isAgentCore = mode === 'agentcore';
-      const sessionId = `ac-kb-${Date.now().toString(36).slice(-5)}`;
-
-      const evt = await appendAudit({
-        category: 'EXECUTION',
-        initiatorUser: isAgentCore
-          ? `${CURRENT_ENGINEER.email} (OBO → AgentCore)`
-          : CURRENT_ENGINEER.email,
-        executorType: 'AGENT',
-        agentMetadata: {
-          tool: isAgentCore
-            ? 'AWS AgentCore Runtime (Knowledge Builder · MicroVM)'
-            : 'agent-kit wiki sync (OpenWiki + Graphify)',
-          model: isAgentCore
-            ? 'Bedrock · Claude 3.7 Sonnet (VPC PrivateLink)'
-            : 'github-copilot-cli (gh auth)',
-          onBehalfOf: CURRENT_ENGINEER.email,
-        },
-        sourceType: 'CODE',
-        unitId,
-        summary: isAgentCore
-          ? `AgentCore Runtime (${sessionId}) refreshed ${unit.knowledge.centralRepoPath} (${nextClaims} Claims SHA-256 verified)`
-          : `Recorded local knowledge sync: ${unit.knowledge.centralRepoPath} (${nextClaims} Claims SHA-256 verified)`,
-        payloadJson: JSON.stringify({
-          unitId,
-          mode,
-          sessionId: isAgentCore ? sessionId : undefined,
-          cedarPolicy: isAgentCore ? 'WRITE_CENTRAL_KNOWLEDGE_ONLY' : undefined,
-          centralRepoPath: unit.knowledge.centralRepoPath,
-          claims: nextClaims,
-          graphNodes: nextNodes,
-          telemetryDisabled: true,
-        }),
-      });
-
-      setState((prev) => ({
-        ...prev,
-        units: prev.units.map((u) => {
-          if (u.id !== unitId) return u;
-          const wasMissingGraph = u.knowledge.graphifyStatus === 'MISSING';
-          return {
-            ...u,
-            knowledge: {
-              ...u.knowledge,
-              openwikiStatus: 'FRESH',
-              staleClaimsCount: 0,
-              totalClaimsCount: nextClaims,
-              lastPrSynced: isAgentCore
-                ? `AgentCore (${sessionId}) · ${stamp}`
-                : `LOCAL_SYNC · ${stamp}`,
-              syncTrigger: isAgentCore ? 'PR_READY' : 'LOCAL_SYNC',
-              dispatchRuntime: isAgentCore ? 'AgentCore Runtime (Bedrock)' : 'Local Copilot CLI',
-              staleClaimFiles: [],
-              graphifyStatus: wasMissingGraph ? 'INDEXED' : u.knowledge.graphifyStatus,
-              graphNodes: wasMissingGraph ? nextNodes : u.knowledge.graphNodes,
-              graphEdgesExtracted: wasMissingGraph ? 648 : u.knowledge.graphEdgesExtracted,
-              graphEdgesInferred: wasMissingGraph ? 44 : u.knowledge.graphEdgesInferred,
-              graphEdgesAmbiguous: wasMissingGraph ? 6 : u.knowledge.graphEdgesAmbiguous,
-              legacyCoverageNote: wasMissingGraph
-                ? 'Tree-sitter AST graph built inside MicroVM (zero LLM cost), synced to central repo and Gateway MCP.'
-                : u.knowledge.legacyCoverageNote,
-              indexPreviewMd:
-                u.knowledge.indexPreviewMd.includes('Pending') ||
-                u.knowledge.indexPreviewMd.includes('Not Indexed')
-                  ? `# ${u.code} ${u.name} (OKF v0.2)\n\n- [Module Structure & Flows](overview.md) — Incrementally generated by AgentCore Runtime (Bedrock)\n- [External Dependencies & DB Contracts](dependencies.md) — Bound to source SHA-256\n\n> Grounded Claims: ${nextClaims}/${nextClaims} SHA-256 verified (${stamp})`
-                  : `${u.knowledge.indexPreviewMd.replace(/⚠️[^\n]*/g, '✅ Claim SHA-256 re-verified')}`,
-            },
-          };
-        }),
-        gatewayTools: isAgentCore
-          ? prev.gatewayTools.map((t) =>
-              t.name === 'knowledge_index_read' || t.name === 'knowledge_graph_impact'
-                ? { ...t, calls24h: t.calls24h + 1 }
-                : t,
-            )
-          : prev.gatewayTools,
-        auditLog: [...prev.auditLog, evt],
-      }));
-
-      pushToast(
-        'success',
-        isAgentCore
-          ? `${unit.code} AgentCore knowledge refreshed`
-          : `${unit.code} local knowledge synced`,
-        `OpenWiki Claims (${nextClaims}/${nextClaims}) & Graphify synced to Gateway MCP`,
-      );
-    },
-    [appendAudit, pushToast, state.units],
   );
 
   const triggerAgentCorePrReview = useCallback(
@@ -1224,7 +1207,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       });
       pushToast('info', 'Demo ledger reset');
     });
-  }, [pushToast, state.theme]);
+  }, [
+    pushToast,
+    setActiveBatchRecipeId,
+    setCheckedBatchReposByRecipe,
+    setInspectorUnitId,
+    setNextBatchPrNumber,
+    setOnboardingReceiptSeq,
+    setPreviewBatchAppByRecipe,
+    setScope,
+    setSelectedOnboardingAppId,
+    state.theme,
+  ]);
 
   const scopedUnits = useMemo(
     () => (scope === 'MINE' ? state.units.filter((u) => u.isMine) : state.units),
@@ -1257,6 +1251,12 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       dismissToast,
       setTheme,
       toggleTheme,
+      focusedRoadmapWaveId,
+      setFocusedRoadmapWaveId,
+      activeSignoffTab,
+      setActiveSignoffTab,
+      selectedCodeGraphNodeId,
+      setSelectedCodeGraphNodeId,
       selectedOnboardingAppId,
       setSelectedOnboardingAppId,
       onboardingReceiptSeq,
@@ -1272,7 +1272,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       nextBatchPrNumber,
       setNextBatchPrNumber,
       confirmDependencyFact,
-      markKnowledgeSynced,
       triggerAgentCorePrReview,
       confirmSmeRules,
       resolveDecisionItem,
@@ -1284,6 +1283,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     [
       state,
       scope,
+      setScope,
       scopedUnits,
       batchTraces,
       scopedBatchTraces,
@@ -1292,21 +1292,33 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       openInspector,
       closeInspector,
       cmdPaletteOpen,
+      setCmdPaletteOpen,
       toasts,
       pushToast,
       dismissToast,
       setTheme,
       toggleTheme,
+      focusedRoadmapWaveId,
+      setFocusedRoadmapWaveId,
+      activeSignoffTab,
+      setActiveSignoffTab,
+      selectedCodeGraphNodeId,
+      setSelectedCodeGraphNodeId,
       selectedOnboardingAppId,
+      setSelectedOnboardingAppId,
       onboardingReceiptSeq,
+      setOnboardingReceiptSeq,
       setOnboardingApps,
       setBatchRecipes,
       activeBatchRecipeId,
+      setActiveBatchRecipeId,
+      setCheckedBatchReposByRecipe,
+      setPreviewBatchAppByRecipe,
+      setNextBatchPrNumber,
       checkedBatchReposByRecipe,
       previewBatchAppByRecipe,
       nextBatchPrNumber,
       confirmDependencyFact,
-      markKnowledgeSynced,
       triggerAgentCorePrReview,
       confirmSmeRules,
       resolveDecisionItem,
