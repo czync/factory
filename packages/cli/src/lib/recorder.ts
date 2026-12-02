@@ -376,6 +376,8 @@ export function sanitizeRecordedUrlPattern(
 interface BrowserRecordStopResult {
   ok: boolean;
   status: 'stopped' | 'timed_out' | 'navigated_away' | 'disconnected';
+  skippedSelectors: number;
+  skippedFrames: number;
   events: Array<{
     name: string;
     label: string;
@@ -466,6 +468,26 @@ export async function runRecordPortalCommand(
         try { window.__factoryCollectRecord(); } catch {}
       }
       const records = new Map();
+      const listenerDocuments = [];
+      let skippedFrames = 0;
+      const collectDocuments = (root) => {
+        if (!root || listenerDocuments.includes(root)) return;
+        listenerDocuments.push(root);
+        let hosts;
+        try { hosts = root.querySelectorAll('*'); } catch { return; }
+        for (const host of hosts) {
+          if (host.shadowRoot) collectDocuments(host.shadowRoot);
+          if (host.tagName === 'IFRAME' || host.tagName === 'FRAME') {
+            try {
+              if (host.contentDocument) collectDocuments(host.contentDocument);
+              else skippedFrames++;
+            } catch {
+              skippedFrames++;
+            }
+          }
+        }
+      };
+      collectDocuments(document);
       const sensRegex = /passw|secret|token|otp|totp|cvv|ssn|api[-_]?key|private[-_]?key|credential|pin/i;
       const isSensitive = (el) => {
         const type = String(el.type || '').toLowerCase();
@@ -487,20 +509,24 @@ export async function runRecordPortalCommand(
       };
       const getSelector = ${recordedControlSelector};
       const getLabel = (el) => {
+        const ownerDocument = el.ownerDocument || document;
         if (el.id) {
-          const lbl = document.querySelector('label[for=' + JSON.stringify(el.id) + ']');
+          const lbl = ownerDocument.querySelector('label[for=' + JSON.stringify(el.id) + ']');
           if (lbl && lbl.textContent) return lbl.textContent.trim();
         }
         return el.getAttribute('aria-label') || el.name || el.id || 'field';
       };
 
+      let skippedSelectors = 0;
       let finalized = null;
       const finalize = (status) => {
         if (finalized) return finalized;
         clearTimeout(maxTimer);
-        document.removeEventListener('input', handler, true);
-        document.removeEventListener('change', handler, true);
-        finalized = { status, events: Array.from(records.values()) };
+        for (const ownerDocument of listenerDocuments) {
+          ownerDocument.removeEventListener('input', handler, true);
+          ownerDocument.removeEventListener('change', handler, true);
+        }
+        finalized = { status, skippedSelectors, skippedFrames, events: Array.from(records.values()) };
         window.__factoryRecordSession = finalized;
         return finalized;
       };
@@ -515,7 +541,10 @@ export async function runRecordPortalCommand(
         const lbl = getLabel(el);
         if (sensRegex.test(lbl)) return;
         const selector = getSelector(el, ${SENSITIVE_VALUE_REGEX});
-        if (!selector) return;
+        if (!selector) {
+          skippedSelectors++;
+          return;
+        }
         const inputType = String(el.type || (isContentEditable(el) ? 'contenteditable' : el.tagName.toLowerCase()));
         const checked = inputType === 'checkbox' || inputType === 'radio' ? Boolean(el.checked) : undefined;
         if (inputType === 'radio' && el.name && checked) {
@@ -534,8 +563,10 @@ export async function runRecordPortalCommand(
         });
       };
 
-      document.addEventListener('input', handler, true);
-      document.addEventListener('change', handler, true);
+      for (const ownerDocument of listenerDocuments) {
+        ownerDocument.addEventListener('input', handler, true);
+        ownerDocument.addEventListener('change', handler, true);
+      }
       const maxTimer = setTimeout(() => {
         finalize('timed_out');
       }, 300000);
@@ -563,12 +594,19 @@ export async function runRecordPortalCommand(
         const raw = (await evaluateInCdpTarget(
           target.webSocketDebuggerUrl!,
           'typeof window.__factoryCollectRecord === "function" ? window.__factoryCollectRecord() : (window.__factoryRecordSession || null)',
-        )) as { status?: string; events?: unknown } | null;
+        )) as {
+          status?: string;
+          skippedSelectors?: number;
+          skippedFrames?: number;
+          events?: unknown;
+        } | null;
 
         if (!raw || typeof raw !== 'object' || !Array.isArray(raw.events)) {
           return {
             ok: false,
             status: 'disconnected',
+            skippedSelectors: 0,
+            skippedFrames: 0,
             events: [],
             error: 'Browser recorder session was missing (page reloaded or closed).',
           };
@@ -578,12 +616,20 @@ export async function runRecordPortalCommand(
         return {
           ok: true,
           status,
+          skippedSelectors:
+            typeof raw.skippedSelectors === 'number' && raw.skippedSelectors >= 0
+              ? raw.skippedSelectors
+              : 0,
+          skippedFrames:
+            typeof raw.skippedFrames === 'number' && raw.skippedFrames >= 0 ? raw.skippedFrames : 0,
           events: raw.events as BrowserRecordStopResult['events'],
         };
       } catch (err) {
         return {
           ok: false,
           status: 'disconnected',
+          skippedSelectors: 0,
+          skippedFrames: 0,
           events: [],
           error: err instanceof Error ? err.message : String(err),
         };
@@ -627,11 +673,24 @@ export async function runRecordPortalCommand(
       );
     }
 
+    if (collected.skippedSelectors > 0) {
+      console.warn(
+        `[warn] Skipped ${collected.skippedSelectors} field event(s) because no unique safe selector was available; review the recipe before use.`,
+      );
+    }
+    if (collected.skippedFrames > 0) {
+      console.warn(
+        `[warn] ${collected.skippedFrames} cross-origin iframe(s) could not be recorded. Open the portal form directly in that frame or use a same-origin tab before recording again.`,
+      );
+    }
+
     rawEvents = collected.events;
   } else {
-    console.log(
-      `\n[dry-run] Generating parameterized sample recipe from ${params.appId} demonstration...`,
-    );
+    if (opts.out) {
+      console.log(
+        `\n[dry-run] Generating parameterized sample recipe from ${params.appId} demonstration...`,
+      );
+    }
     rawEvents = [
       {
         name: 'application_id',
@@ -720,6 +779,11 @@ export async function runRecordPortalCommand(
   }
 
   const serialized = `${JSON.stringify(recipe, null, 2)}\n`;
+  if (opts.dryRun && !opts.out) {
+    process.stdout.write(serialized);
+    return;
+  }
+
   let outPath: string;
   if (opts.out) {
     outPath = writeFileSafeAtPath(opts.out, serialized, 0o600);
@@ -1003,7 +1067,7 @@ export async function runFromHarCommand(
     mkdirSync(defaultDir, { recursive: true, mode: 0o700 });
     const outPath = writeFileSafeContained(
       defaultDir,
-      `${params.appIdLower}-har-payload.recorded.json`,
+      `${params.appIdLower}.har-payload.json`,
       serialized,
       0o600,
     );

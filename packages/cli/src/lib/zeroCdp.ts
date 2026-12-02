@@ -1,13 +1,8 @@
-import { recordedControlSelector } from '../../../shared/recordedControl.ts';
-import { redactPortalPath } from '../../../shared/portalPath.ts';
 import { loadPortalRecipe, parseRecipeUrlConstraint, resolvePortalFieldValue } from './cdp.ts';
 import { deriveAppParams, writeFileSafeAtPath } from './derive.ts';
-
+import { buildRecordedBookmarklet } from '../../../shared/recordedBookmarklet.ts';
 import { serviceNowPrefill } from '../../../shared/serviceNow.ts';
-import {
-  autofillBookmarkletHref,
-  serializeForInlineJs,
-} from '../../../shared/zeroCdpFormRuntime.ts';
+import { autofillBookmarkletHref } from '../../../shared/zeroCdpFormRuntime.ts';
 
 export interface ServiceNowUrlOptions {
   baseUrl?: string;
@@ -95,103 +90,25 @@ export function buildAutofillBookmarklet(
 
 export function buildRecorderBookmarklet(appId: string): { appId: string; bookmarklet: string } {
   const params = deriveAppParams(appId);
-  const payload = serializeForInlineJs({
+  const paramMap = {
+    changeSummary: params.changeSummary,
+    iamRole: params.iamRole,
+    namespace: params.namespace,
+    vaultSafe: params.vaultSafe,
+    harnessService: params.harnessService,
+    appSlug: params.appSlug,
+    appIdentifier: params.appIdentifier,
+    costCenter: params.costCenter,
     appId: params.appId,
-    paramMap: {
-      changeSummary: params.changeSummary,
-      iamRole: params.iamRole,
-      namespace: params.namespace,
-      vaultSafe: params.vaultSafe,
-      harnessService: params.harnessService,
-      appSlug: params.appSlug,
-      appIdentifier: params.appIdentifier,
-      costCenter: params.costCenter,
-      appId: params.appId,
-      appIdLower: params.appIdLower,
-    },
-  });
-
-  // Static IIFE: excludes password/token/secret/OTP fields, enforces route scope, redacts opaque path segments, and stashes events on timeout.
-  const staticFn =
-    '(function(cfg){' +
-    'if(window.__fRecStop){window.__fRecStop();return;}' +
-    'var m=new Map(),pm=cfg.paramMap,stashed=null;' +
-    'var sens=/passw|secret|token|otp|totp|cvv|ssn|api[-_]?key|private[-_]?key|credential|pin/i;' +
-    'var sensVal=/(?:passw(?:or)?d|passwd|pwd|passphrase|secret|token|otp|totp|cvv|ssn|api[-_]?key|private[-_]?key|access[-_]?key|client[-_]?secret|authorization|bearer|cookie|session[-_]?id|credential|pin)\\s*[:=\\s]|\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}|\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b|-----BEGIN [A-Z0-9 ]+-----|:[/][/][^/\\s:@]+:[^/\\s@]+@/i;' +
-    'var opaque=/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|\\d+|eyJ[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{24,})$/i;' +
-    'var safeQKey=/^(?:id|page|view|tab|form|portal|module|type|action|sysparm_id|sysparm_category)$/i;' +
-    'var safeQVal=/^[a-zA-Z0-9_.:-]{1,64}$/;' +
-    'var startOrigin=location.origin,startPath=location.pathname||"/";' +
-    'function buildSafeUrl(){' +
-    `var sp=(${redactPortalPath})(startPath,sensVal);` +
-    'var qs=new URLSearchParams(),cur=new URLSearchParams(location.search);' +
-    'cur.forEach(function(v,k){if(!sens.test(k)&&!sensVal.test(v)&&safeQKey.test(k)&&safeQVal.test(v)&&!opaque.test(v))qs.set(k,v);});' +
-    'if(cur.get("id")==="sc_cat_item"&&/^[a-f0-9]{32}$/i.test(cur.get("sys_id")||""))qs.set("sys_id",cur.get("sys_id"));' +
-    'var q=qs.toString();return startOrigin+sp+(q?"?"+q:"");' +
-    '}' +
-    'var capturedUrl=buildSafeUrl(),startSearch=location.search;' +
-    'function escRx(s){return s.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&");}' +
-    'function isSensitive(el){' +
-    "var t=(el.type||'').toLowerCase(),ac=(el.getAttribute('autocomplete')||'').toLowerCase();" +
-    "if(t==='password'||t==='hidden'||ac.indexOf('password')!==-1||ac==='one-time-code'||ac.indexOf('cc-')===0)return true;" +
-    'var lbl=el.id?document.querySelector("label[for="+JSON.stringify(el.id)+"]"):null;' +
-    "var meta=[el.name||'',el.id||'',el.getAttribute('aria-label')||'',lbl&&lbl.textContent?lbl.textContent:''].join(' ');" +
-    'return sens.test(meta);' +
-    '}' +
-    'function editable(el){return Boolean(el&&(el.isContentEditable||el.getAttribute("contenteditable")==="true"||el.getAttribute("contenteditable")===""));}' +
-    'function readValue(el){return editable(el)?String(el.innerText==null?el.textContent||"":el.innerText):String(el.value==null?"":el.value);}' +
-    'function eventEl(e){var p=typeof e.composedPath==="function"?e.composedPath():[];for(var j=0;j<p.length;j++){var c=p[j];if(c&&c.nodeType===1&&(typeof c.value!=="undefined"||editable(c)))return c;}return e.target;}' +
-    `var sel=${recordedControlSelector};` +
-    'function stash(reason){' +
-    'if(stashed)return;' +
-    'clearTimeout(timer);' +
-    "document.removeEventListener('input',h,true);" +
-    "document.removeEventListener('change',h,true);" +
-    'stashed=Array.from(m.values());' +
-    "b.textContent='● factory recording '+reason+' ('+stashed.length+' fields) — click bookmarklet to copy';" +
-    '}' +
-    'function h(e){' +
-    'if(location.origin!==startOrigin||(location.pathname||"/")!==startPath||location.search!==startSearch){stash("paused on navigation");return;}' +
-    'var el=eventEl(e);' +
-    "if(!el||(!('value'in el)&&!editable(el))||isSensitive(el))return;" +
-    'var s=sel(el,sensVal);if(!s)return;var ty=String(el.type||"").toLowerCase(),inputType=ty||(editable(el)?"contenteditable":el.tagName.toLowerCase()),item={name:el.name||el.id||"field",selector:s,inputType:inputType,value:readValue(el)};' +
-    'if(ty==="checkbox"||ty==="radio")item.checked=Boolean(el.checked);' +
-    'if(ty==="radio"&&el.name&&el.checked){m.forEach(function(old){if(old.inputType==="radio"&&old.radioName===el.name)old.checked=false;});item.radioName=el.name;}' +
-    'm.set(s,item);' +
-    '}' +
-    "document.addEventListener('input',h,true);" +
-    "document.addEventListener('change',h,true);" +
-    "var b=document.createElement('div');" +
-    "b.textContent='● factory recording ('+cfg.appId+') — click bookmarklet again to export';" +
-    "b.style.cssText='position:fixed;top:12px;right:12px;z-index:2147483647;background:rgb(18,20,24);color:rgb(248,113,113);border:1px solid rgb(248,113,113);padding:8px 12px;border-radius:8px;font:12px ui-monospace,monospace';" +
-    'document.body.appendChild(b);' +
-    'var timer=setTimeout(function(){stash("timed out");},300000);' +
-    'window.__fRecStop=function(){' +
-    'clearTimeout(timer);' +
-    "document.removeEventListener('input',h,true);" +
-    "document.removeEventListener('change',h,true);" +
-    'b.remove();delete window.__fRecStop;' +
-    'var rawList=stashed||Array.from(m.values());' +
-    'var fields=rawList.map(function(r){' +
-    'if(r.checked!==undefined)return{name:r.name,selector:r.selector,inputType:r.inputType,required:true,checked:r.checked};' +
-    'var v=r.value.trim();' +
-    "if(sensVal.test(v))return{name:r.name,selector:r.selector,inputType:r.inputType,required:true,staticValue:'<REDACTED_SECRET>'};" +
-    'for(var k in pm){if(Object.prototype.hasOwnProperty.call(pm,k)&&v===pm[k])return{name:r.name,selector:r.selector,inputType:r.inputType,required:true,source:k};}' +
-    'var tmpl=v,hit=false;' +
-    'for(var tk in pm){if(Object.prototype.hasOwnProperty.call(pm,tk)&&pm[tk].length>=4){var rx=new RegExp("(?<![A-Za-z0-9])"+escRx(pm[tk])+"(?![A-Za-z0-9])","g");if(rx.test(tmpl)){tmpl=tmpl.replace(rx,"{{"+tk+"}}");hit=true;}}}' +
-    'if(hit){var rem=tmpl.replace(/^(?:arn:[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]*:\\d*:|urn:[a-z0-9-]+:)/i,"").replace(/\\{\\{[a-zA-Z0-9_]+\\}\\}/g,"");if(/^[a-zA-Z0-9_./-]*$/.test(rem))return{name:r.name,selector:r.selector,inputType:r.inputType,required:true,template:tmpl};}' +
-    "return{name:r.name,selector:r.selector,inputType:r.inputType,required:true,staticValue:'<REDACTED_UNMATCHED>'};" +
-    '});' +
-    "var out=JSON.stringify({version:'2.4.1',portal:'recorded',urlPattern:capturedUrl,submitPolicy:'human-click-required',fields:fields},null,2);" +
-    "navigator.clipboard.writeText(out).then(function(){alert('Copied sanitized parameterized recipe ('+fields.length+' fields) to clipboard!');}).catch(function(){prompt('Copy recipe JSON:',out);});" +
-    '};' +
-    '})';
-
-  const fnBody = `${staticFn}(${payload});`;
-
+    appIdLower: params.appIdLower,
+  };
   return {
     appId: params.appId,
-    bookmarklet: `javascript:${encodeURIComponent(fnBody)}`,
+    bookmarklet: buildRecordedBookmarklet({
+      appId: params.appId,
+      portal: 'recorded',
+      paramMap,
+    }),
   };
 }
 
@@ -242,5 +159,3 @@ export function runBookmarkletRecorderCommand(opts: { app: string }): void {
     '\nSave as a bookmark: 1st click starts recording (excluding passwords/secrets); 2nd click stops & copies sanitized recipe JSON.\n',
   );
 }
-
-export { serializeForInlineJs } from '../../../shared/zeroCdpFormRuntime.ts';

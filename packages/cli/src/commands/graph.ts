@@ -57,7 +57,7 @@ const WikiResponseSchema = z.object({
 export async function runGraphCommand(nodeId: string, opts: GraphCommandOptions): Promise<void> {
   const base = opts.server.replace(/\/$/, '');
   const normalized = nodeId.trim();
-  if (!/^[A-Z0-9][A-Z0-9_.:/-]{1,127}$/i.test(normalized)) {
+  if (!/^[A-Z0-9][A-Z0-9_.:/-]{0,511}$/i.test(normalized)) {
     throw new Error(
       `Invalid nodeId "${nodeId}". Expected app, procedure, view, or Sybase table identifier.`,
     );
@@ -82,6 +82,10 @@ export async function runGraphCommand(nodeId: string, opts: GraphCommandOptions)
         2,
       ) + '\n',
     );
+    if (!impact.node) {
+      console.error(`Node "${normalized}" not found in CodeGraph snapshot.`);
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -91,20 +95,13 @@ export async function runGraphCommand(nodeId: string, opts: GraphCommandOptions)
   };
 
   let impactRes: Response;
-  let wikiRes: Response;
+  let wikiRes: Response | null = null;
   try {
-    [impactRes, wikiRes] = await Promise.all([
-      fetch(`${base}/api/graph/impact/${encodeURIComponent(normalized)}`, {
-        redirect: 'manual',
-        headers,
-        signal: AbortSignal.timeout(2500),
-      }),
-      fetch(`${base}/api/wiki/${encodeURIComponent(normalized)}`, {
-        redirect: 'manual',
-        headers,
-        signal: AbortSignal.timeout(2500),
-      }),
-    ]);
+    impactRes = await fetch(`${base}/api/graph/impact/${encodeURIComponent(normalized)}`, {
+      redirect: 'manual',
+      headers,
+      signal: AbortSignal.timeout(2500),
+    });
   } catch (err) {
     console.error(
       `\n[offline] Could not reach factory-server at ${base} (${err instanceof Error ? err.message : 'connection failed'}). Start it with \`pnpm server\` or \`factory server\`.\n`,
@@ -152,6 +149,10 @@ export async function runGraphCommand(nodeId: string, opts: GraphCommandOptions)
     impact = ImpactResponseSchema.parse(raw);
     if (opts.json) {
       process.stdout.write(JSON.stringify(raw, null, 2) + '\n');
+      if (!impact.node) {
+        console.error(`Node "${normalized}" not found in CodeGraph snapshot.`);
+        process.exitCode = 1;
+      }
       return;
     }
   } catch (err) {
@@ -165,21 +166,37 @@ export async function runGraphCommand(nodeId: string, opts: GraphCommandOptions)
   let wiki: z.infer<typeof WikiResponseSchema> | null = null;
   let wikiError: string | null = null;
 
-  if (wikiRes.status === 401 || wikiRes.status === 403) {
-    wikiError = `[auth-error] OpenWiki endpoint returned HTTP ${wikiRes.status} (${base}/api/wiki/${normalized}).`;
-  } else if (wikiRes.status >= 300 && wikiRes.status < 400) {
-    wikiError = `[redirect-error] OpenWiki endpoint returned unexpected redirect HTTP ${wikiRes.status} (${base}/api/wiki/${normalized}).`;
-  } else if (!wikiRes.ok) {
-    wikiError = `[server-error] OpenWiki endpoint returned HTTP ${wikiRes.status} (${base}/api/wiki/${normalized}); grounded claims unavailable.`;
-  } else {
-    const wikiContentType = (wikiRes.headers.get('content-type') ?? '').toLowerCase();
-    if (!wikiContentType.includes('application/json')) {
-      wikiError = `[protocol-error] Expected JSON from ${base}/api/wiki/${normalized}, received "${wikiContentType || 'missing'}".`;
+  if (impact.node?.kind === 'app') {
+    try {
+      wikiRes = await fetch(`${base}/api/wiki/${encodeURIComponent(normalized)}`, {
+        redirect: 'manual',
+        headers,
+        signal: AbortSignal.timeout(2500),
+      });
+    } catch (error) {
+      wikiError = `[offline] OpenWiki request failed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  if (wikiRes) {
+    if (wikiRes.status === 401 || wikiRes.status === 403) {
+      wikiError = `[auth-error] OpenWiki endpoint returned HTTP ${wikiRes.status} (${base}/api/wiki/${normalized}).`;
+    } else if (wikiRes.status >= 300 && wikiRes.status < 400) {
+      wikiError = `[redirect-error] OpenWiki endpoint returned unexpected redirect HTTP ${wikiRes.status} (${base}/api/wiki/${normalized}).`;
+    } else if (!wikiRes.ok) {
+      wikiError = `[server-error] OpenWiki endpoint returned HTTP ${wikiRes.status} (${base}/api/wiki/${normalized}); grounded claims unavailable.`;
     } else {
-      try {
-        wiki = WikiResponseSchema.parse(await wikiRes.json());
-      } catch (err) {
-        wikiError = `[protocol-error] Invalid OpenWiki JSON schema from ${base}/api/wiki/${normalized}: ${err instanceof Error ? err.message : String(err)}`;
+      const wikiContentType = (wikiRes.headers.get('content-type') ?? '').toLowerCase();
+      if (!wikiContentType.includes('application/json')) {
+        wikiError = `[protocol-error] Expected JSON from ${base}/api/wiki/${normalized}, received "${wikiContentType || 'missing'}".`;
+      } else {
+        try {
+          wiki = WikiResponseSchema.parse(await wikiRes.json());
+          if (impact.snapshotId && wiki.snapshotId && impact.snapshotId !== wiki.snapshotId) {
+            wikiError = 'The graph changed while loading OpenWiki. Run the query again.';
+          }
+        } catch (err) {
+          wikiError = `[protocol-error] Invalid OpenWiki JSON schema from ${base}/api/wiki/${normalized}: ${err instanceof Error ? err.message : String(err)}`;
+        }
       }
     }
   }
@@ -238,4 +255,47 @@ export async function runGraphCommand(nodeId: string, opts: GraphCommandOptions)
     console.log(`\n  OpenWiki Grounded Claims: None recorded for ${normalized}.`);
   }
   console.log('');
+}
+
+export async function runGraphExportCommand(bundleDir: string): Promise<void> {
+  const { readBundle, aggregateFacts } = await import('../../../scanner/contract.ts');
+  const bundle = readBundle(bundleDir);
+  const edges = aggregateFacts(
+    bundle.facts.filter((fact) => !fact.status || fact.status === 'resolved'),
+  );
+  const evidence = new Map(bundle.evidence.map((record) => [record.id, record]));
+  const links = edges.map((edge, key) => {
+    const first = evidence.get(edge.evidenceIds?.[0] ?? '');
+    return {
+      source: edge.from,
+      target: edge.to,
+      key,
+      relation: edge.ops?.join('/') ?? edge.label,
+      confidence: 'EXTRACTED',
+      source_file: first?.filePath,
+      source_location: first && 'L' + first.lineStart,
+      condition: edge.condition,
+      evidence_ids: edge.evidenceIds,
+      statement_count: edge.statementCount,
+    };
+  });
+  const nodes = bundle.entities.map(({ id, label, kind }) => ({
+    id,
+    label,
+    kind,
+    file_type: kind === 'program' ? 'code' : 'concept',
+  }));
+  process.stdout.write(
+    JSON.stringify({
+      directed: true,
+      multigraph: true,
+      graph: {
+        schema_version: 1,
+        snapshotId: bundle.manifest.snapshotId,
+        appId: bundle.manifest.appId,
+      },
+      nodes,
+      links,
+    }) + '\n',
+  );
 }

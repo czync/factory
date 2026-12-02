@@ -6,10 +6,35 @@ import { matchesPathnameBoundary } from './portalPath.ts';
  * a page expression at build time.
  */
 export const ZERO_CDP_FORM_RUNTIME = String.raw`((cfg) => {
-  const deepQueryAll = (selector, root = document, out = []) => {
-    for (const el of root.querySelectorAll(selector)) out.push(el);
-    for (const host of root.querySelectorAll('*')) {
-      if (host.shadowRoot) deepQueryAll(selector, host.shadowRoot, out);
+  const deepQueryAll = (selector, root = document, out = [], visited = new Set()) => {
+    if (!root || visited.has(root)) return out;
+    visited.add(root);
+    let matches;
+    try {
+      matches = root.querySelectorAll(selector);
+    } catch {
+      return out;
+    }
+    for (const el of matches) {
+      if (!out.includes(el)) out.push(el);
+    }
+    let hosts;
+    try {
+      hosts = root.querySelectorAll('*');
+    } catch {
+      return out;
+    }
+    for (const host of hosts) {
+      if (host.shadowRoot) deepQueryAll(selector, host.shadowRoot, out, visited);
+      // Enterprise portals often render the actual form in a same-origin iframe.
+      // Access to cross-origin frames throws and is intentionally ignored.
+      if (host.tagName === 'IFRAME' || host.tagName === 'FRAME') {
+        try {
+          if (host.contentDocument) deepQueryAll(selector, host.contentDocument, out, visited);
+        } catch {
+          // Cross-origin frame. The parent document remains usable.
+        }
+      }
     }
     return out;
   };
@@ -55,6 +80,14 @@ export const ZERO_CDP_FORM_RUNTIME = String.raw`((cfg) => {
     const elements = deepQueryAll(entry.s);
     if (elements.length === 0) {
       fieldResults.push({ name: entry.n, required: entry.r, status: 'missing_selector', verified: false });
+      continue;
+    }
+    const isRadioValueLookup =
+      entry.checked === undefined &&
+      elements.length > 1 &&
+      elements.every((el) => String(el.type || '').toLowerCase() === 'radio');
+    if (elements.length > 1 && !isRadioValueLookup) {
+      fieldResults.push({ name: entry.n, required: entry.r, status: 'ambiguous_selector', verified: false });
       continue;
     }
     const requestedType = String(entry.t || '').toLowerCase();
@@ -140,7 +173,7 @@ export function serializeForInlineJs(data: unknown): string {
     .replaceAll('\u2029', '\\u2029');
 }
 
-export function autofillBookmarkletHref(config: {
+export interface AutofillBookmarkletConfig {
   appId: string;
   origin: string;
   pathPrefix: string;
@@ -153,7 +186,9 @@ export function autofillBookmarkletHref(config: {
     t?: string;
     checked?: boolean;
   }>;
-}): string {
+}
+
+export function autofillConsoleScript(config: AutofillBookmarkletConfig): string {
   const staticFn =
     '(function(cfg){' +
     'function toast(msg,ok){' +
@@ -176,5 +211,9 @@ export function autofillBookmarkletHref(config: {
     "toast('factory ('+cfg.appId+'): '+result.filled+'/'+result.total+' verified'+(reqFail?' ('+reqFail+' required failed)':' — review & click Submit'),result.filled>0&&reqFail===0);" +
     '})';
 
-  return `javascript:${encodeURIComponent(`${staticFn}(${serializeForInlineJs(config)});`)}`;
+  return `${staticFn}(${serializeForInlineJs(config)});`;
+}
+
+export function autofillBookmarkletHref(config: AutofillBookmarkletConfig): string {
+  return `javascript:${encodeURIComponent(autofillConsoleScript(config))}`;
 }

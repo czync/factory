@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { verifyGoldenMasterEvidenceContent } from '../../agent-kit/engine/deterministicCheck.ts';
 import type {
   FactEvidenceRecord,
   GraphEdge,
@@ -29,7 +30,7 @@ import type {
   PublishedKnowledgeSnapshot,
 } from '../../scanner/contract.ts';
 import { databaseImpact, graphImpact } from '../../scanner/impact.ts';
-import { getLatestLedgerSnapshot, listLedgerEvidence } from './ledger.ts';
+import { getLatestLedgerSnapshot, getLedgerWikiIndex, getPublishedWiki, listLedgerEvidence } from './ledger.ts';
 
 export type {
   FactEvidenceRecord,
@@ -309,6 +310,7 @@ const GoldenMasterEvidenceSchema = z.object({
   legacyOutputSha256: z.string().regex(/^[a-f0-9]{64}$/),
   targetOutputSha256: z.string().regex(/^[a-f0-9]{64}$/),
   parityPassed: z.boolean(),
+  comparatorVersion: z.string().optional(),
   verifiedAt: z.string().min(1),
 });
 
@@ -1072,6 +1074,7 @@ export function getGraphSnapshot() {
 }
 
 export function listFactEvidence(opts?: {
+  node?: string;
   from?: string;
   to?: string;
   evidenceId?: string;
@@ -1083,11 +1086,14 @@ export function listFactEvidence(opts?: {
     return ledgerEvidence;
   }
   const snapshot = getPublishedKnowledgeSnapshot();
+  const nodeNorm = opts?.node?.trim().toUpperCase();
   const fromNorm = opts?.from?.trim().toUpperCase();
   const toNorm = opts?.to?.trim().toUpperCase();
   const idNorm = opts?.evidenceId?.trim();
 
   const filtered = snapshot.evidence.filter((item) => {
+    if (nodeNorm && item.from.toUpperCase() !== nodeNorm && item.to.toUpperCase() !== nodeNorm)
+      return false;
     if (idNorm && item.id !== idNorm) return false;
     if (fromNorm && item.from.toUpperCase() !== fromNorm) return false;
     if (toNorm && item.to.toUpperCase() !== toNorm) return false;
@@ -1107,8 +1113,26 @@ export function listFactEvidence(opts?: {
 }
 
 export function getKnowledgeIndex(appId: string) {
-  const snapshot = getPublishedKnowledgeSnapshot();
   const normalized = appId.trim().toUpperCase();
+  const snapshotFile = resolveKnowledgeSnapshotFilePath();
+  if (!snapshotFile || !existsSync(snapshotFile)) {
+    const index = getLedgerWikiIndex(normalized);
+    if (index) return index;
+    const wiki = getPublishedWiki(normalized);
+    if (wiki) {
+      const claims = wiki.claims.map((c) => ({
+        id: c.id, appId: normalized, summary: c.detail || `${c.from} ${c.op} ${c.to}`,
+        filePath: c.filePath, line: c.lineStart, sha256: c.sha256, sha256Short: c.sha256.slice(0, 12),
+        status: 'unverified' as const, verified: false, evidenceSource: 'scan_bundle_sha256' as const,
+      }));
+      return {
+        appId: normalized, snapshotId: wiki.bundleSha256 ?? wiki.commitSha, publishedAt: wiki.publishedAt,
+        source: 'published_snapshot' as const, evidenceMode: 'published_snapshot' as const,
+        okfVersion: '0.2', indexPath: `migration-knowledge/${normalized}/openwiki/index.md`, claimCount: claims.length, claims,
+      };
+    }
+  }
+  const snapshot = getPublishedKnowledgeSnapshot();
   const claims = snapshot.claims
     .filter((c) => c.appId.toUpperCase() === normalized)
     .map((claim) => {
@@ -1182,50 +1206,7 @@ export function getKnowledgeIndex(appId: string) {
   };
 }
 
-export interface PublishedWikiClaim {
-  id: string;
-  from: string;
-  to: string;
-  op: string;
-  filePath: string;
-  lineStart: number;
-  lineEnd: number;
-  sha256: string;
-  sourceKind: string;
-  detail: string;
-}
-
-export interface PublishedWikiRecord {
-  appId: string;
-  jobId: string;
-  commitSha: string;
-  bundleSha256?: string;
-  markdown: string;
-  changedFiles: string[];
-  claims: PublishedWikiClaim[];
-  publishedAt: string;
-}
-
-const publishedWikiByApp = new Map<string, PublishedWikiRecord>();
-
-export function recordPublishedWiki(
-  appId: string,
-  payload: Omit<PublishedWikiRecord, 'appId' | 'publishedAt'>,
-): PublishedWikiRecord {
-  const normalized = appId.trim().toUpperCase();
-  const record: PublishedWikiRecord = {
-    appId: normalized,
-    ...payload,
-    publishedAt: new Date().toISOString(),
-  };
-  publishedWikiByApp.set(normalized, record);
-  return record;
-}
-
-export function getPublishedWiki(appId: string): PublishedWikiRecord | null {
-  return publishedWikiByApp.get(appId.trim().toUpperCase()) ?? null;
-}
-
+export { getPublishedWiki, recordPublishedWiki } from './ledger.ts';
 export function getGraphImpact(nodeId: string, snapshot = getPublishedKnowledgeSnapshot()) {
   return graphImpact(nodeId, snapshot);
 }
@@ -1429,7 +1410,7 @@ function verifyLocalWp00Baseline(appId: string): {
       }
 
       if (allMatch && aggregate.digest('hex') === parsed.baselineSha256) {
-        const goldenMasterVerified = Boolean(parsed.goldenMaster?.parityPassed);
+        const goldenMasterVerified = verifyGoldenMasterEvidenceContent(parsed.goldenMaster).ok;
         return {
           status: goldenMasterVerified ? 'golden_master_verified' : 'snapshot_verified',
           snapshotVerified: true,
@@ -1533,12 +1514,6 @@ export function recordOnboardingReceiptWithStatus(
   });
 }
 
-export function recordOnboardingReceipt(
-  input: Omit<OnboardingReceipt, 'id' | 'recordedAt'>,
-): OnboardingReceipt {
-  return recordOnboardingReceiptWithStatus(input).record;
-}
-
 export function listBatchPrRuns(opts?: {
   limit?: number;
   offset?: number;
@@ -1561,6 +1536,21 @@ function arraysEqual(a: string[], b: string[]): boolean {
   return true;
 }
 
+function recordsEqual(
+  a: Record<string, string> | undefined,
+  b: Record<string, string> | undefined,
+): boolean {
+  const aEntries = Object.entries(a ?? {}).sort(([keyA], [keyB]) => compareCodeUnits(keyA, keyB));
+  const bEntries = Object.entries(b ?? {}).sort(([keyA], [keyB]) => compareCodeUnits(keyA, keyB));
+  if (aEntries.length !== bEntries.length) return false;
+  for (let i = 0; i < aEntries.length; i++) {
+    const [aKey, aValue] = aEntries[i]!;
+    const [bKey, bValue] = bEntries[i]!;
+    if (aKey !== bKey || aValue !== bValue) return false;
+  }
+  return true;
+}
+
 export function recordBatchPrRunWithStatus(input: Omit<BatchPrRun, 'id' | 'createdAt'>): {
   record: BatchPrRun;
   created: boolean;
@@ -1575,7 +1565,8 @@ export function recordBatchPrRunWithStatus(input: Omit<BatchPrRun, 'id' | 'creat
           existing.recipeId !== input.recipeId ||
           existing.mode !== input.mode ||
           !arraysEqual(existing.repos, input.repos) ||
-          !arraysEqual(existing.prUrls, input.prUrls)
+          !arraysEqual(existing.prUrls, input.prUrls) ||
+          !recordsEqual(existing.commitShas, input.commitShas)
         ) {
           throw new StateConflictError(
             `clientOperationId "${input.clientOperationId}" was already recorded with a different batch PR run payload.`,
@@ -1593,10 +1584,6 @@ export function recordBatchPrRunWithStatus(input: Omit<BatchPrRun, 'id' | 'creat
     draft.batchPrRuns.unshift(item);
     return { record: item, created: true };
   });
-}
-
-export function recordBatchPrRun(input: Omit<BatchPrRun, 'id' | 'createdAt'>): BatchPrRun {
-  return recordBatchPrRunWithStatus(input).record;
 }
 
 export function listAgentCoreDispatches(opts?: {

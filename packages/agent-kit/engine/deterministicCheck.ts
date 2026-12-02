@@ -183,6 +183,46 @@ export function verifyWp04DbAlignmentContent(
 }
 
 /**
+ * Verify the Golden Master evidence fields shared by the CLI and PR reviewer.
+ * Byte-identical output needs no comparator; normalized output must name the comparator.
+ */
+export function verifyGoldenMasterEvidenceContent(value: unknown): DeterministicCheckOutcome {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, reason: 'goldenMaster must be a JSON object' };
+  }
+  const gm = value as Record<string, unknown>;
+  if (gm.parityPassed !== true) {
+    return { ok: false, reason: 'goldenMaster.parityPassed is not true' };
+  }
+  const hashFields = [
+    'buildFingerprintSha256',
+    'sampleDatasetSha256',
+    'legacyOutputSha256',
+    'targetOutputSha256',
+  ] as const;
+  for (const field of hashFields) {
+    if (typeof gm[field] !== 'string' || !SHA256_HEX.test(gm[field])) {
+      return { ok: false, reason: `goldenMaster.${field} must be a valid SHA-256 hex digest` };
+    }
+  }
+  const byteEqual = gm.legacyOutputSha256 === gm.targetOutputSha256;
+  const hasComparator =
+    typeof gm.comparatorVersion === 'string' && gm.comparatorVersion.trim().length > 0;
+  if (!byteEqual && !hasComparator) {
+    return {
+      ok: false,
+      reason: 'legacyOutputSha256 differs from targetOutputSha256 without comparatorVersion provenance',
+    };
+  }
+  return {
+    ok: true,
+    reason: byteEqual
+      ? 'Golden Master byte-identical parity verified'
+      : `Golden Master normalized parity verified (comparator=${String(gm.comparatorVersion)})`,
+  };
+}
+
+/**
  * Shared WP00-01 / WP00-02 baseline content verifier.
  * Ensures golden_master_verified cannot pass with missing goldenMaster, parityPassed !== true,
  * or differing hashes lacking comparator provenance.
@@ -238,36 +278,7 @@ export function verifyWp00BaselineContent(
         reason: 'golden_master_verified requires goldenMaster dual-run evidence object',
       };
     }
-    if (gm.parityPassed !== true) {
-      return { ok: false, reason: 'goldenMaster.parityPassed is not true' };
-    }
-    const hashFields = [
-      'buildFingerprintSha256',
-      'sampleDatasetSha256',
-      'legacyOutputSha256',
-      'targetOutputSha256',
-    ] as const;
-    for (const field of hashFields) {
-      if (typeof gm[field] !== 'string' || !SHA256_HEX.test(gm[field])) {
-        return { ok: false, reason: `goldenMaster.${field} must be a valid SHA-256 hex digest` };
-      }
-    }
-    const byteEqual = gm.legacyOutputSha256 === gm.targetOutputSha256;
-    const hasComparator =
-      typeof gm.comparatorVersion === 'string' && gm.comparatorVersion.trim().length > 0;
-    if (!byteEqual && !hasComparator) {
-      return {
-        ok: false,
-        reason:
-          'legacyOutputSha256 differs from targetOutputSha256 without comparatorVersion provenance',
-      };
-    }
-    return {
-      ok: true,
-      reason: byteEqual
-        ? 'Golden Master byte-identical parity verified'
-        : `Golden Master normalized parity verified (comparator=${String(gm.comparatorVersion)})`,
-    };
+    return verifyGoldenMasterEvidenceContent(gm);
   }
 
   return {

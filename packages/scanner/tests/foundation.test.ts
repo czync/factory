@@ -157,6 +157,32 @@ test('COPY shadowing invalidates just the dependent unit and matches a clean sca
   assert.ok(incremental.bundle.entities.some((e) => e.id === 'PROGRAM:NEW'));
   assert.ok(!incremental.bundle.entities.some((e) => e.id === 'PROGRAM:OLD'));
 });
+
+test('library-qualified COPY fingerprint follows resolver fallback order', () => {
+  const libraryRoot = join(temp, 'library-copy');
+  mkdirSync(join(libraryRoot, 'copies', 'COMMON'), { recursive: true });
+  writeFileSync(
+    join(libraryRoot, 'main.cob'),
+    '@OPTIONS SRF(FREE)\nPROGRAM-ID. LIBRARY.\nCOPY MEMBER OF COMMON.\n',
+  );
+  writeFileSync(join(libraryRoot, 'copies', 'COMMON', 'MEMBER.cpy'), 'CALL "OLD".\n');
+  const scanOptions = {
+    root: libraryRoot,
+    appId: 'APP-LIBRARY',
+    copyPaths: ['copies'],
+  };
+  const initial = scanRepository(scanOptions);
+  writeFileSync(join(libraryRoot, 'copies', 'COMMON', 'MEMBER.cpy'), 'CALL "NEW".\n');
+  const incremental = scanRepository({ ...scanOptions, previous: initial.bundle });
+  const clean = scanRepository(scanOptions);
+  assert.equal(incremental.stats.scanned, 1);
+  assert.deepEqual(
+    { ...incremental.bundle, manifest: { ...incremental.bundle.manifest, publishedAt: '' } },
+    { ...clean.bundle, manifest: { ...clean.bundle.manifest, publishedAt: '' } },
+  );
+  assert.ok(incremental.bundle.entities.some((e) => e.id === 'PROGRAM:NEW'));
+  assert.ok(!incremental.bundle.entities.some((e) => e.id === 'PROGRAM:OLD'));
+});
 test('REST, SQLite evidence, offline CLI and MCP share published snapshots including empty and replay', async () => {
   process.env.FACTORY_LEDGER_DB = join(temp, 'ledger.sqlite');
   process.env.FACTORY_ARTIFACT_ROOT = dirname(out);

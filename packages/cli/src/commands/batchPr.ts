@@ -56,6 +56,18 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item): item is string => typeof item === 'string');
+}
+
 function applyReplacementRulesToText(original: string, replacements: ReplacementRule[]): string {
   let next = original;
   for (const rep of replacements) {
@@ -306,8 +318,10 @@ async function publishAndOpenUpstreamGhePullRequest(
       );
     }
     const refSha = (createdRef.data as { object?: { sha?: unknown } } | null)?.object?.sha;
-    headSha =
-      typeof refSha === 'string' && /^[a-f0-9]{40}$/i.test(refSha) ? refSha.toLowerCase() : baseSha;
+    if (typeof refSha !== 'string' || !/^[a-f0-9]{40}$/i.test(refSha)) {
+      throw new Error(`GHE branch creation response missing valid head SHA for ${branchName}`);
+    }
+    headSha = refSha.toLowerCase();
   }
 
   // 4. Commit deterministic recipe change onto factory/<recipe.id>
@@ -460,13 +474,15 @@ async function publishAndOpenUpstreamGhePullRequest(
         number?: unknown;
         head?: { sha?: unknown };
       };
-      const prHeadSha = typeof pr.head?.sha === 'string' ? pr.head.sha.toLowerCase() : headSha;
+      const prHeadSha = typeof pr.head?.sha === 'string' ? pr.head.sha.toLowerCase() : null;
       if (
         typeof pr.html_url === 'string' &&
         typeof pr.number === 'number' &&
+        prHeadSha !== null &&
+        /^[a-f0-9]{40}$/i.test(prHeadSha) &&
         prHeadSha === headSha
       ) {
-        return { htmlUrl: pr.html_url, number: pr.number, headSha, baseSha };
+        return { htmlUrl: pr.html_url, number: pr.number, headSha: prHeadSha, baseSha };
       }
     }
     throw new Error(
@@ -488,7 +504,10 @@ async function publishAndOpenUpstreamGhePullRequest(
       `GHE Pull Request API response missing html_url or PR number for ${params.appSlug}`,
     );
   }
-  if (typeof prData.head?.sha === 'string' && prData.head.sha.toLowerCase() !== headSha) {
+  if (typeof prData.head?.sha !== 'string' || !/^[a-f0-9]{40}$/i.test(prData.head.sha)) {
+    throw new Error('Opened PR response missing a valid head SHA');
+  }
+  if (prData.head.sha.toLowerCase() !== headSha) {
     throw new Error(
       `Opened PR head SHA (${prData.head.sha}) did not match committed recipe SHA (${headSha})`,
     );
@@ -498,6 +517,14 @@ async function publishAndOpenUpstreamGhePullRequest(
 }
 
 export async function runBatchPrCommand(opts: BatchPrOptions): Promise<void> {
+  if (opts.retrySyncJson && opts.apply && opts.localDir) {
+    console.error(
+      '\n[error] --retry-sync-json cannot be combined with --apply --local-dir; local apply is strictly offline and never syncs a receipt.\n',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   if (opts.retrySyncJson) {
     const rawParsed = JSON.parse(opts.retrySyncJson) as unknown;
     if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
@@ -506,6 +533,47 @@ export async function runBatchPrCommand(opts: BatchPrOptions): Promise<void> {
       return;
     }
     const payload = { ...(rawParsed as Record<string, unknown>) };
+    if (payload.recipeId !== opts.recipe) {
+      console.error(
+        `\n[error] --retry-sync-json recipeId "${String(payload.recipeId ?? '')}" does not match CLI recipe "${opts.recipe}"; no receipt was synced.\n`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    const rawPayloadRepos = payload.repos;
+    if (!isStringArray(rawPayloadRepos) || rawPayloadRepos.length === 0) {
+      console.error(
+        '\n[error] --retry-sync-json repos must be a non-empty string array matching --repos; no receipt was synced.\n',
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    let expectedRepos: string[];
+    let payloadRepos: string[];
+    try {
+      expectedRepos = deriveUniqueAppTargets(
+        opts.repos
+          .split(',')
+          .map((repo) => repo.trim())
+          .filter(Boolean),
+      ).map((params) => params.appId);
+      payloadRepos = deriveUniqueAppTargets(rawPayloadRepos).map((params) => params.appId);
+    } catch (err) {
+      console.error(
+        `\n[error] --retry-sync-json repos are invalid: ${err instanceof Error ? err.message : String(err)}; no receipt was synced.\n`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    if (!arraysEqual(payloadRepos, expectedRepos)) {
+      console.error(
+        `\n[error] --retry-sync-json repos (${payloadRepos.join(',')}) do not match CLI --repos (${expectedRepos.join(',')}); no receipt was synced.\n`,
+      );
+      process.exitCode = 1;
+      return;
+    }
     if (typeof payload.clientOperationId !== 'string' || !payload.clientOperationId.trim()) {
       payload.clientOperationId = generateClientOperationId();
     }
@@ -708,6 +776,11 @@ export async function runBatchPrCommand(opts: BatchPrOptions): Promise<void> {
       `\n[error] 0 repositories succeeded in ${displayMode} mode; skipping receipt creation.\n`,
     );
     process.exitCode = 1;
+    return;
+  }
+
+  if (isLocalApply) {
+    console.log('\nLocal apply complete. No factory-server or upstream GHE request was made.\n');
     return;
   }
 

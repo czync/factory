@@ -2,7 +2,6 @@ import { deriveAppParams, type DerivedAppParams } from '../../../shared/onboardi
 export {
   APP_ID_PATTERN,
   deriveAppParams,
-  validateAppId,
   type DerivedAppParams,
 } from '../../../shared/onboardingParams.ts';
 import { randomUUID } from 'node:crypto';
@@ -27,7 +26,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(__dirname, '../../../..');
 export const AGENT_KIT_DIR = resolve(REPO_ROOT, 'packages/agent-kit');
 
-export const PORTAL_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/i;
+const PORTAL_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/i;
 export function validatePortalSlug(rawPortal: string): string {
   const trimmed = rawPortal.trim();
   if (!PORTAL_SLUG_PATTERN.test(trimmed)) {
@@ -311,7 +310,7 @@ export function shellQuoteSingle(raw: string): string {
   return `'${raw.replaceAll("'", "'\\''")}'`;
 }
 
-export interface ServerSyncResult {
+interface ServerSyncResult {
   ok: boolean;
   status?: number;
   id?: string;
@@ -344,11 +343,11 @@ export async function syncToFactoryServer(
       };
     }
 
-    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    const contentType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
 
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
-      if (contentType.includes('application/json')) {
+      if (contentType === 'application/json') {
         try {
           const errJson = (await res.json()) as { error?: string; detail?: string };
           if (errJson.error) {
@@ -363,7 +362,7 @@ export async function syncToFactoryServer(
       return { ok: false, status: res.status, error: detail };
     }
 
-    if (!contentType.includes('application/json')) {
+    if (contentType !== 'application/json') {
       return {
         ok: false,
         status: res.status,
@@ -428,7 +427,6 @@ export async function syncToFactoryServer(
 
     if (
       typeof payload.clientOperationId === 'string' &&
-      record.clientOperationId !== undefined &&
       record.clientOperationId !== payload.clientOperationId
     ) {
       return {
@@ -445,13 +443,4 @@ export async function syncToFactoryServer(
       error: err instanceof Error ? err.message : 'factory-server unreachable',
     };
   }
-}
-
-export async function postToFactoryServer(
-  serverUrl: string,
-  path: string,
-  payload: Record<string, unknown>,
-): Promise<boolean> {
-  const res = await syncToFactoryServer(serverUrl, path, payload);
-  return res.ok;
 }

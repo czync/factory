@@ -24,6 +24,7 @@
   "include": [
     "src",
     "packages/cli/src",
+    "packages/cli/tests",
     "packages/server/src",
     "packages/scanner",
     "cloud/agentcore"

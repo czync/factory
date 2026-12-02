@@ -50,7 +50,7 @@ function makeSink() {
   return { sink, entities, edges, diagnostics, copies };
 }
 
-test('extracts ENTRY and keeps CALL inside SQL/CICS islands out of COBOL calls', () => {
+test('extracts ENTRY and maps CICS transfers while keeping island text out of COBOL calls', () => {
   const { root, path } = fixture('factory-cobol-island-');
   writeFileSync(
     path,
@@ -61,6 +61,7 @@ test('extracts ENTRY and keeps CALL inside SQL/CICS islands out of COBOL calls',
       'ENTRY "ALT-ENTRY" USING ARG.',
       "EXEC SQL SELECT 'END-EXEC' FROM dbo.t WHERE note = 'CALL SQL-FAKE' END-EXEC.",
       "EXEC CICS LINK PROGRAM('CICS-FAKE') END-EXEC.",
+      'EXEC CICS XCTL PROGRAM(CICS-TARGET) END-EXEC.',
       'DISPLAY "CALL DISPLAY-FAKE".',
       'CALL "REAL-CALL".',
     ].join('\n'),
@@ -81,8 +82,9 @@ test('extracts ENTRY and keeps CALL inside SQL/CICS islands out of COBOL calls',
   );
   assert.equal(
     result.edges.some((edge) => edge.to === 'PROGRAM:CICS-FAKE'),
-    false,
+    true,
   );
+  assert.ok(result.edges.some((edge) => edge.to === 'UNKNOWN:CICS:PROGRAM:ISLAND:CICS-TARGET'));
   assert.equal(seenSql.length, 1);
   assert.match(seenSql[0] ?? '', /'END-EXEC'/);
 });
@@ -179,4 +181,42 @@ test('records COPY transforms and preserves search order', () => {
   assert.ok(
     result.edges.some((edge) => edge.to === 'UNKNOWN:CALL:PROGRAM:COPYTEST:NEW-TARGET-NAME'),
   );
+});
+
+test('supports quoted and library-qualified COPY members without matching literals', () => {
+  const { root, path } = fixture('factory-cobol-copy-library-');
+  mkdirSync(join(root, 'copies', 'COMMON'), { recursive: true });
+  writeFileSync(
+    path,
+    [
+      '@OPTIONS SRF(FREE)',
+      'PROGRAM-ID. COPYLIB.',
+      'DISPLAY "COPY NOT_A_MEMBER.".',
+      'COPY "MEMBER" OF "COMMON".',
+    ].join('\n'),
+  );
+  writeFileSync(join(root, 'copies', 'COMMON', 'MEMBER.cpy'), 'CALL "FROM-LIB".\n');
+  const result = makeSink();
+  scanCobol(path, root, ['copies'], result.sink, () => undefined);
+
+  assert.deepEqual(result.copies.map((copy) => copy.member), ['COMMON/MEMBER']);
+  assert.ok(result.edges.some((edge) => edge.to === 'PROGRAM:FROM-LIB'));
+  assert.equal(result.copies.some((copy) => copy.member.includes('NOT_A_MEMBER')), false);
+});
+
+test('bounds reaching-definition evidence for deeply nested conditional code', () => {
+  const { root, path } = fixture('factory-cobol-deep-branches-');
+  const source = ['@OPTIONS SRF(FREE)', 'PROGRAM-ID. DEEP.', 'PROCEDURE DIVISION.'];
+  for (let index = 0; index < 300; index += 1) {
+    source.push(`IF FLAG-${index}`);
+    source.push(`  MOVE "TARGET-${index}" TO DYNAMIC-TARGET`);
+  }
+  for (let index = 0; index < 300; index += 1) source.push('END-IF');
+  source.push('CALL DYNAMIC-TARGET.');
+  writeFileSync(path, source.join('\n'));
+  const result = makeSink();
+  scanCobol(path, root, [], result.sink, () => undefined);
+  const calls = result.edges.filter((edge) => edge.op === 'CALL');
+  assert.ok(calls.some((edge) => edge.status === 'unknown' || edge.status === 'candidate'));
+  assert.ok(calls.every((edge) => edge.span.lineEnd < source.length + 1));
 });

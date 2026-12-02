@@ -17,6 +17,10 @@ import type { PublishedKnowledgeSnapshot } from './state.ts';
 export { ObservationSchema };
 
 const schema = `
+CREATE TABLE IF NOT EXISTS published_wikis (
+  app_id TEXT NOT NULL, digest TEXT NOT NULL, payload TEXT NOT NULL,
+  PRIMARY KEY(app_id, digest)
+);
 CREATE TABLE IF NOT EXISTS snapshots (
   snapshot_id TEXT PRIMARY KEY, published_at TEXT NOT NULL, manifest_json TEXT NOT NULL
 );
@@ -180,7 +184,109 @@ export function getLatestLedgerSnapshot(): PublishedKnowledgeSnapshot | null {
     };
   });
 }
+export const WikiPublishPostSchema = z
+    .object({
+      jobId: z.string().trim().min(1).max(128),
+      commitSha: z.union([z.string().trim().min(7).max(64), z.string().regex(/^worktree-[a-f0-9]{64}$/)]),
+      bundleSha256: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/i)
+        .optional(),
+      markdown: z.string().min(1).max(60_000),
+      changedFiles: z.array(z.string().max(512)).max(2000).default([]),
+      claims: z
+        .array(
+          z.object({
+            id: z.string().min(1).max(512),
+            from: z.string().min(1).max(512),
+            to: z.string().min(1).max(512),
+            op: z.string().min(1).max(64),
+            filePath: z.string().min(1).max(512),
+            lineStart: z.number().int().positive(),
+            lineEnd: z.number().int().positive(),
+            sha256: z.string().regex(/^[a-f0-9]{64}$/i),
+            sourceKind: z.string().min(1).max(64),
+            detail: z.string().max(2000),
+          }),
+        )
+        .max(2000)
+        .default([]),
+    })
+    .strict();
+const PublishedWikiSchema = WikiPublishPostSchema.extend({
+  appId: z.string(), publishedAt: z.iso.datetime(),
+});
+export function recordPublishedWiki(appId: string, input: z.infer<typeof WikiPublishPostSchema>) {
+  const record = { ...input, appId: appId.trim().toUpperCase(), publishedAt: new Date().toISOString() };
+  return transaction((db) => {
+    db.prepare('INSERT OR REPLACE INTO published_wikis VALUES(?,?,?)')
+      .run(record.appId, record.bundleSha256 ?? '', JSON.stringify(record));
+    return record;
+  });
+}
+export function getPublishedWiki(appId: string, digest?: string | null) {
+  if (digest === null) return null;
+  return read((db) => {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='published_wikis'").get()) return null;
+    const key = appId.trim().toUpperCase();
+    const row = digest === undefined
+      ? db.prepare('SELECT payload FROM published_wikis WHERE app_id=? ORDER BY rowid DESC LIMIT 1').get(key)
+      : db.prepare('SELECT payload FROM published_wikis WHERE app_id=? AND digest=?').get(key, digest);
+    return row ? payload(PublishedWikiSchema, row) : null;
+  });
+}
+export function getLedgerWikiIndex(appId: string) {
+  return read((db) => {
+    const latest = db
+      .prepare(`SELECT snapshot_id, published_at,
+      json_extract(manifest_json, '$.appId') AS app_id,
+      json_extract(manifest_json, '$.sha256') AS digest
+      FROM snapshots ORDER BY rowid DESC LIMIT 1`)
+      .get();
+    if (!latest) return null;
+    const matchesApp = String(latest.app_id).toUpperCase() === appId;
+    const rows = matchesApp
+      ? db
+          .prepare(`SELECT f.payload AS fact, e.payload FROM dependency_facts f
+      JOIN evidence e ON e.snapshot_id=f.snapshot_id
+        AND e.evidence_id=json_extract(f.payload,'$.evidenceIds[0]')
+      WHERE f.snapshot_id=? ORDER BY f.rowid`)
+          .all(String(latest.snapshot_id))
+      : [];
+    const claims = rows.map((row) => {
+      const fact = FactSchema.parse(JSON.parse(String(row.fact)));
+      const evidence = payload(EvidenceSchema, row);
+      const status = fact.status && fact.status !== 'resolved' ? ' [' + fact.status + ']' : '';
+      return {
+        id: fact.id,
+        appId,
+        summary: `${fact.from} ${fact.op} ${fact.to}${status}`,
+        filePath: evidence.filePath,
+        line: evidence.lineStart,
+        sha256: evidence.sha256,
+        sha256Short: evidence.sha256.slice(0, 12),
+        status: 'unverified' as const,
+        verified: false,
+        evidenceSource: 'scan_bundle_sha256' as const,
+      };
+    });
+    return {
+      snapshotId: String(latest.snapshot_id),
+      publishedAt: String(latest.published_at),
+      source: 'published_snapshot' as const,
+      appId,
+      okfVersion: '0.2',
+      indexPath: `migration-knowledge/${appId}/openwiki/index.md`,
+      bundleSha256: matchesApp ? String(latest.digest) : null,
+      claimCount: claims.length,
+      evidenceMode: 'published_snapshot' as const,
+      claims,
+    };
+  });
+}
+
 export function listLedgerEvidence(opts?: {
+  node?: string;
   from?: string;
   to?: string;
   evidenceId?: string;
@@ -201,6 +307,10 @@ export function listLedgerEvidence(opts?: {
         terms.push(col + '=?');
         values.push(value.trim());
       }
+    }
+    if (opts?.node?.trim()) {
+      terms.push('(from_id=? OR to_id=?)');
+      values.push(opts.node.trim(), opts.node.trim());
     }
     const where = terms.join(' AND ');
     const total = Number(

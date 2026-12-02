@@ -21,14 +21,19 @@ function validateServiceNowBaseUrl(rawUrl: string): string {
   return `${parsed.origin}${parsed.pathname.replace(/\/$/, '')}`;
 }
 
-export function serviceNowTarget(baseUrl: string, sysId: string | undefined): URL {
+export function validateServiceNowSysId(sysId: string | undefined): string {
   const item = sysId?.trim() ?? '';
   if (!SERVICE_NOW_SYS_ID.test(item)) {
     throw new Error('A 32-character hexadecimal ServiceNow catalog item sys_id is required.');
   }
+  return item.toLowerCase();
+}
+
+export function serviceNowTarget(baseUrl: string, sysId: string | undefined): URL {
+  const item = validateServiceNowSysId(sysId);
   const url = new URL(validateServiceNowBaseUrl(baseUrl) + SERVICE_NOW_PATH);
   for (const [key, value] of SERVICE_NOW_QUERY) url.searchParams.set(key, value);
-  url.searchParams.set('sys_id', item.toLowerCase());
+  url.searchParams.set('sys_id', item);
   return url;
 }
 

@@ -8,12 +8,16 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
+import { MCP_TOOL_COUNT } from '../../shared/mcp.ts';
 import { handleMcpRequest } from './mcp.ts';
 import { createMockPortalsRouter } from './mockPortals.ts';
 import { dispatchInvocation, normalizeDispatch, parseAndDispatchWebhook } from './agentcore.ts';
 import {
   LedgerConflictError,
   ObservationSchema,
+  WikiPublishPostSchema,
+  getPublishedWiki,
+  recordPublishedWiki,
   getPublishedSnapshotId,
   ingestObservations,
   publishFactsBundle,
@@ -27,7 +31,6 @@ import {
   getGraphSnapshot,
   getKnowledgeIndex,
   getPrEvidenceContext,
-  getPublishedWiki,
   listBatchPrRuns,
   listFactEvidence,
   listOnboardingReceipts,
@@ -37,7 +40,6 @@ import {
   loadAgentKitRules,
   recordBatchPrRunWithStatus,
   recordOnboardingReceiptWithStatus,
-  recordPublishedWiki,
   listAgentCoreDispatches,
   listPrReviewSummaries,
 } from './state.ts';
@@ -325,7 +327,7 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
       version: '0.4.0',
       agentKitVersion: manifest.version,
       mcpEndpoint: '/mcp',
-      mcpTools: 5,
+      mcpTools: MCP_TOOL_COUNT,
     });
   });
 
@@ -356,18 +358,23 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
     return requireAuth(scope)(c, next);
   });
 
-  const enforceRestBodyLimit = bodyLimit({
-    maxSize: MAX_REST_BODY_BYTES,
-    onError: (c) => c.json({ error: `Payload Too Large (max ${MAX_REST_BODY_BYTES} bytes)` }, 413),
+  const limitBody = (maxSize: number) => bodyLimit({
+    maxSize,
+    onError: (c) => c.json({ error: `Payload Too Large (max ${maxSize} bytes)` }, 413),
   });
 
+  const maxWikiBytes = 4 * 1024 * 1024;
+  const limitWiki = limitBody(maxWikiBytes);
+  const limitRest = limitBody(MAX_REST_BODY_BYTES);
   app.use('/api/*', async (c, next) => {
     if (c.req.method !== 'POST') return next();
+    const isWiki = /^\/api\/wiki\/[^/]+$/.test(c.req.path);
+    const maxSize = isWiki ? maxWikiBytes : MAX_REST_BODY_BYTES;
     const contentLength = c.req.header('content-length');
-    if (contentLength && Number(contentLength) > MAX_REST_BODY_BYTES) {
-      return c.json({ error: `Payload Too Large (max ${MAX_REST_BODY_BYTES} bytes)` }, 413);
+    if (contentLength && Number(contentLength) > maxSize) {
+      return c.json({ error: `Payload Too Large (max ${maxSize} bytes)` }, 413);
     }
-    return enforceRestBodyLimit(c, next);
+    return (isWiki ? limitWiki : limitRest)(c, next);
   });
 
   app.post('/api/agentcore/dispatch', async (c) => {
@@ -491,6 +498,7 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
     const rawOffset = Number(c.req.query('offset') ?? '0');
     return c.json(
       listFactEvidence({
+        node: c.req.query('node'),
         from: c.req.query('from') ?? undefined,
         to: c.req.query('to') ?? undefined,
         evidenceId: c.req.query('evidenceId') ?? undefined,
@@ -556,41 +564,14 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
     }
   });
 
-  const WikiPublishPostSchema = z
-    .object({
-      jobId: z.string().trim().min(1).max(128),
-      commitSha: z.string().trim().min(7).max(64),
-      bundleSha256: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/i)
-        .optional(),
-      markdown: z.string().min(1).max(60_000),
-      changedFiles: z.array(z.string().max(512)).max(2000).default([]),
-      claims: z
-        .array(
-          z.object({
-            id: z.string().min(1).max(512),
-            from: z.string().min(1).max(512),
-            to: z.string().min(1).max(512),
-            op: z.string().min(1).max(64),
-            filePath: z.string().min(1).max(512),
-            lineStart: z.number().int().positive(),
-            lineEnd: z.number().int().positive(),
-            sha256: z.string().regex(/^[a-f0-9]{64}$/i),
-            sourceKind: z.string().min(1).max(64),
-            detail: z.string().max(2000),
-          }),
-        )
-        .max(2000)
-        .default([]),
-    })
-    .strict();
-
   app.get('/api/wiki/:appId', (c) => {
     const appId = c.req.param('appId');
-    const published = getPublishedWiki(appId);
     const index = getKnowledgeIndex(appId);
-    if (published) {
+    const published = getPublishedWiki(appId, 'bundleSha256' in index ? index.bundleSha256 : undefined);
+    if (
+      published &&
+      (!('bundleSha256' in index) || published.bundleSha256 === index.bundleSha256)
+    ) {
       return c.json({
         ...index,
         publishedWiki: published,
@@ -808,7 +789,7 @@ if (isDirectRun) {
         : listenHostname;
     console.log(`[factory-server] listening on http://${displayHost}:${info.port}`);
     console.log(
-      `[factory-server] MCP endpoint ready at http://${displayHost}:${info.port}/mcp (5 read-only tools, POST JSON mode)`,
+      `[factory-server] MCP endpoint ready at http://${displayHost}:${info.port}/mcp (${MCP_TOOL_COUNT} read-only tools, POST JSON mode)`,
     );
   });
 }

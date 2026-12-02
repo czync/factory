@@ -76,3 +76,39 @@ test('autofill verifies selected options, editable text and rejected writes insi
   assert.equal(editable.textContent, 'Hello');
   assert.equal(locked.value, '');
 });
+
+test('autofill reaches controls in a same-origin iframe while ignoring inaccessible frames', () => {
+  const field = {
+    type: 'text',
+    value: '',
+    tagName: 'INPUT',
+    disabled: false,
+    readOnly: false,
+    isConnected: true,
+    isContentEditable: false,
+    textContent: '',
+    matches: () => false,
+    getAttribute: () => null,
+    dispatchEvent: () => true,
+  };
+  const frameDocument = {
+    querySelectorAll: (selector: string) => (selector === '#inside-frame' ? [field] : []),
+  };
+  const accessibleFrame = { tagName: 'IFRAME', contentDocument: frameDocument };
+  const inaccessibleFrame = {
+    tagName: 'IFRAME',
+    get contentDocument() {
+      throw new Error('cross-origin');
+    },
+  };
+  const document = {
+    querySelectorAll: (selector: string) =>
+      selector === '*' ? [accessibleFrame, inaccessibleFrame] : [],
+  };
+  const fill = runInNewContext(ZERO_CDP_FORM_RUNTIME, { document, Event });
+  const result = fill({
+    entries: [{ s: '#inside-frame', n: 'inside-frame', v: 'ready', r: true }],
+  });
+  assert.equal(result.filled, 1);
+  assert.equal(field.value, 'ready');
+});

@@ -13,8 +13,10 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import {
   parseGitPorcelainPaths,
+  verifyGoldenMasterEvidenceContent,
   verifyHardenedDockerfileContent,
   verifyHarnessPipelineContent,
+  verifyWp00BaselineContent,
   verifyWp04DbAlignmentContent,
 } from '../../../agent-kit/engine/deterministicCheck.ts';
 import {
@@ -104,6 +106,7 @@ export interface GoldenMasterEvidence {
   legacyOutputSha256: string;
   targetOutputSha256: string;
   parityPassed: boolean;
+  comparatorVersion?: string;
   verifiedAt: string;
 }
 
@@ -440,12 +443,21 @@ function parseGoldenMasterReport(filePath: string): GoldenMasterEvidence {
       `Golden Master report "${abs}" must include 64-hex buildFingerprintSha256, sampleDatasetSha256, legacyOutputSha256, targetOutputSha256, and boolean parityPassed.`,
     );
   }
+  if (parsed.parityPassed === true) {
+    const evidenceCheck = verifyGoldenMasterEvidenceContent(parsed);
+    if (!evidenceCheck.ok) {
+      throw new Error(`Golden Master report "${abs}" is not verified: ${evidenceCheck.reason}`);
+    }
+  }
   return {
     buildFingerprintSha256: parsed.buildFingerprintSha256.toLowerCase(),
     sampleDatasetSha256: parsed.sampleDatasetSha256.toLowerCase(),
     legacyOutputSha256: parsed.legacyOutputSha256.toLowerCase(),
     targetOutputSha256: parsed.targetOutputSha256.toLowerCase(),
     parityPassed: parsed.parityPassed,
+    ...(typeof parsed.comparatorVersion === 'string' && parsed.comparatorVersion.trim()
+      ? { comparatorVersion: parsed.comparatorVersion.trim() }
+      : {}),
     verifiedAt:
       typeof parsed.verifiedAt === 'string' && parsed.verifiedAt.trim()
         ? parsed.verifiedAt
@@ -493,12 +505,26 @@ function verifyBaselineIntegrity(
     return { snapshotOk: false, goldenMasterOk: false, reason: msg, goldenMasterReason: msg };
   }
 
+  let baselineContent: string;
   let parsed: Partial<BaselineManifest>;
   try {
-    parsed = JSON.parse(readFileSync(baselinePath, 'utf8')) as Partial<BaselineManifest>;
+    baselineContent = readFileSync(baselinePath, 'utf8');
+    parsed = JSON.parse(baselineContent) as Partial<BaselineManifest>;
   } catch {
     const msg = `${relTarget} is not valid JSON`;
     return { snapshotOk: false, goldenMasterOk: false, reason: msg, goldenMasterReason: msg };
+  }
+
+  const sharedSnapshotCheck = verifyWp00BaselineContent(baselineContent, {
+    expectedAppId,
+  });
+  if (!sharedSnapshotCheck.ok) {
+    return {
+      snapshotOk: false,
+      goldenMasterOk: false,
+      reason: sharedSnapshotCheck.reason,
+      goldenMasterReason: sharedSnapshotCheck.reason,
+    };
   }
 
   if (
@@ -571,24 +597,18 @@ function verifyBaselineIntegrity(
     return { snapshotOk: false, goldenMasterOk: false, reason: msg, goldenMasterReason: msg };
   }
 
-  const gm = parsed.goldenMaster;
-  const isHex64 = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-  const goldenMasterValid = Boolean(
-    gm &&
-    isHex64(gm.buildFingerprintSha256) &&
-    isHex64(gm.sampleDatasetSha256) &&
-    isHex64(gm.legacyOutputSha256) &&
-    isHex64(gm.targetOutputSha256) &&
-    gm.parityPassed === true,
-  );
+  const sharedGoldenMasterCheck = verifyWp00BaselineContent(baselineContent, {
+    expectedAppId,
+    requireGoldenMaster: true,
+  });
 
   return {
     snapshotOk: true,
-    goldenMasterOk: goldenMasterValid,
+    goldenMasterOk: sharedGoldenMasterCheck.ok,
     reason: `snapshot_verified (appId=${manifestAppId}, ${actualKeys.length} files)`,
-    goldenMasterReason: goldenMasterValid
-      ? `golden_master_verified (appId=${manifestAppId}, sample=${gm!.sampleDatasetSha256.slice(0, 12)}…)`
-      : `snapshot_verified only for ${manifestAppId}; Golden Master dual-run equivalence proof missing or unverified`,
+    goldenMasterReason: sharedGoldenMasterCheck.ok
+      ? `golden_master_verified (appId=${manifestAppId}; ${sharedGoldenMasterCheck.reason})`
+      : `snapshot_verified only for ${manifestAppId}; ${sharedGoldenMasterCheck.reason}`,
   };
 }
 
@@ -669,6 +689,24 @@ export async function runVerifyCommand(
   const root = resolve(targetDir || '.');
   if (!existsSync(root) || !lstatSync(root).isDirectory()) {
     console.error(`\n[error] Target directory does not exist or is not a directory: ${root}\n`);
+    process.exitCode = 1;
+    return {
+      target: root,
+      rulesExecuted: 0,
+      filesScanned: 0,
+      skippedSymlinks: 0,
+      skippedOversize: 0,
+      skippedBinary: 0,
+      skippedExcludedDirs: 0,
+      errors: 1,
+      warnings: 0,
+    };
+  }
+
+  if (opts.initBaseline && opts.writeEvidence) {
+    console.error(
+      '\n[error] `--init-baseline` cannot be combined with `--write-evidence`; initialize the baseline first, then run verification with evidence generation separately.\n',
+    );
     process.exitCode = 1;
     return {
       target: root,
@@ -1161,6 +1199,7 @@ export async function runVerifyCommand(
     let trailerChecked = false;
     const missingTrailers: string[] = [];
     let changedFilesCount = 0;
+    let diffCheckRan = false;
 
     const statusRes = spawnSync('git', ['status', '--porcelain'], {
       cwd: root,
@@ -1168,7 +1207,8 @@ export async function runVerifyCommand(
       timeout: 5000,
     });
 
-    if (statusRes.status === 0) {
+    const gitStatusOk = statusRes.status === 0 && !statusRes.error;
+    if (gitStatusOk) {
       const changedPaths = parseGitPorcelainPaths(statusRes.stdout);
       changedFilesCount = changedPaths.length;
 
@@ -1203,24 +1243,33 @@ export async function runVerifyCommand(
         timeout: 5000,
         maxBuffer: 4 * 1024 * 1024,
       });
-      if (diffRes.status === 0 && diffRes.stdout) {
-        const addedLines = diffRes.stdout
-          .split('\n')
-          .filter((line) => line.startsWith('+') && !line.startsWith('+++'));
-        for (const rule of config.excuseCommentRules) {
-          const re = new RegExp(rule.pattern, 'i');
-          const matches = addedLines.filter((line) => re.test(line));
-          if (matches.length > 0) {
-            excuseCommentHits += matches.length;
-            if (rule.severity === 'error') errors++;
-            else warnings++;
-            console.log(
-              `  [${rule.severity.toUpperCase()}] ${rule.id} ${rule.title} (${matches.length} added line(s))`,
-            );
-            console.log(`         → ${rule.remediation}`);
+      if (diffRes.status === 0 && !diffRes.error) {
+        diffCheckRan = true;
+        if (diffRes.stdout) {
+          const addedLines = diffRes.stdout
+            .split('\n')
+            .filter((line) => line.startsWith('+') && !line.startsWith('+++'));
+          for (const rule of config.excuseCommentRules) {
+            const re = new RegExp(rule.pattern, 'i');
+            const matches = addedLines.filter((line) => re.test(line));
+            if (matches.length > 0) {
+              excuseCommentHits += matches.length;
+              if (rule.severity === 'error') errors++;
+              else warnings++;
+              console.log(
+                `  [${rule.severity.toUpperCase()}] ${rule.id} ${rule.title} (${matches.length} added line(s))`,
+              );
+              console.log(`         → ${rule.remediation}`);
+            }
           }
         }
+      } else if (diffRes.status !== 0 || diffRes.error) {
+        errors++;
+        console.log('  [ERROR] GUARD-GIT Unable to read git diff');
       }
+    } else {
+      errors++;
+      console.log('  [ERROR] GUARD-GIT Unable to run git status');
     }
 
     const logRes = spawnSync('git', ['log', '-1', '--pretty=%B'], {
@@ -1248,12 +1297,24 @@ export async function runVerifyCommand(
       } else {
         console.log('  [PASS]  GUARD-TRAILER Required commit trailers present');
       }
+    } else {
+      errors++;
+      console.log('  [ERROR] GUARD-GIT Unable to read the latest commit');
     }
 
-    if (frozenBaselineUntouched) {
+    if (gitStatusOk && !readGitCommitHead(root)) {
+      errors++;
+      console.log('  [ERROR] GUARD-GIT Unable to resolve repository HEAD commit SHA');
+    }
+
+    if (!gitStatusOk) {
+      console.log('  [NOT RUN] GUARD-WP00 Frozen baseline check (git status unavailable)');
+    } else if (frozenBaselineUntouched) {
       console.log('  [PASS]  GUARD-WP00 Frozen baseline untouched');
     }
-    if (excuseCommentHits === 0) {
+    if (!diffCheckRan) {
+      console.log('  [NOT RUN] GUARD-CMT-01 Diff excuse-comment check (git diff unavailable)');
+    } else if (excuseCommentHits === 0) {
       console.log('  [PASS]  GUARD-CMT-01 No workaround/hack excuse comments in diff');
     }
 

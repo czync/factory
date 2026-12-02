@@ -2,8 +2,10 @@ import { spawn } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
 import { resolve } from 'node:path';
 import { Command, InvalidArgumentError, Option } from 'commander';
+import manifest from '../../agent-kit/manifest.json' with { type: 'json' };
+import { MCP_TOOL_COUNT } from '../../shared/mcp.ts';
 import { runBatchPrCommand } from './commands/batchPr.ts';
-import { runGraphCommand } from './commands/graph.ts';
+import { runGraphCommand, runGraphExportCommand } from './commands/graph.ts';
 import {
   runKitPlaybookCommand,
   runKitPrincipleCommand,
@@ -11,6 +13,7 @@ import {
 } from './commands/kitSync.ts';
 import { runOnboardCommand } from './commands/onboard.ts';
 import { runScanCommand } from './commands/scan.ts';
+import { runStatusCommand } from './commands/status.ts';
 import { runVerifyCommand } from './commands/verify.ts';
 import { REPO_ROOT } from './lib/derive.ts';
 import {
@@ -48,7 +51,19 @@ function parseHttpServerUrl(value: string): string {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new InvalidArgumentError(`Server URL "${value}" must use http:// or https://.`);
   }
-  return value.trim().replace(/\/$/, '');
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new InvalidArgumentError(
+      'Server URL must be a base URL without credentials, query, or fragment.',
+    );
+  }
+  return parsed.href.replace(/\/$/, '');
+}
+
+function cdpPortOption(): Option {
+  return new Option('--attach-cdp <port>', 'Local Chrome remote debugging port')
+    .argParser(parsePortString)
+    .env('FACTORY_CDP_PORT')
+    .default('9222');
 }
 
 const program = new Command();
@@ -78,12 +93,7 @@ program
   .option('--sys-id <id>', 'ServiceNow catalog item sys_id (or SERVICENOW_CAT_ITEM_SYS_ID)')
   .option('--recipe-file <file>', 'Standalone recorded portal recipe JSON file for autofill')
   .option('--target-id <id>', 'Explicit Chrome CDP page target ID when multiple tabs match')
-  .option(
-    '--attach-cdp <port>',
-    'Local Chrome remote debugging port for SSO autofill',
-    parsePortString,
-    '9222',
-  )
+  .addOption(cdpPortOption())
   .option('--harness-account <id>', 'Harness accountIdentifier (overrides HARNESS_ACCOUNT_ID)')
   .option('--harness-org <id>', 'Harness orgIdentifier (overrides HARNESS_ORG_ID)')
   .option('--harness-project <id>', 'Harness projectIdentifier (overrides HARNESS_PROJECT_ID)')
@@ -112,12 +122,12 @@ program
     '--app <appId>',
     'Reference app ID used to auto-parameterize recorded values, e.g. APP-012',
   )
-  .option('--attach-cdp <port>', 'Local Chrome remote debugging port', parsePortString, '9222')
+  .addOption(cdpPortOption())
   .option('--target-id <id>', 'Explicit Chrome CDP target ID to record')
   .option('--url-prefix <url>', 'Expected HTTPS origin/path prefix of target portal tab')
   .option('--include-static', 'Preserve non-sensitive unmatched static field values', false)
   .option('-o, --out <file>', 'Output path for generated recipe JSON')
-  .option('--dry-run', 'Generate a sample parameterized recipe without attaching to Chrome', false)
+  .option('--dry-run', 'Print a sample recipe to stdout, or write it to --out', false)
   .action(async (portal: string, opts) => {
     await runRecordPortalCommand(portal, opts);
   });
@@ -127,7 +137,7 @@ program
   .description(
     'Extract visible non-sensitive form controls (labels, names, selectors, options) from a Chrome CDP tab',
   )
-  .option('--attach-cdp <port>', 'Local Chrome remote debugging port', parsePortString, '9222')
+  .addOption(cdpPortOption())
   .option('--target-id <id>', 'Explicit Chrome CDP target ID')
   .option('--url-prefix <url>', 'Expected HTTPS origin/path prefix of target tab')
   .option('-o, --out <file>', 'Optional output file for extracted form schema JSON')
@@ -138,13 +148,16 @@ program
 program
   .command('from-har <harFile>')
   .description(
-    'Parse a browser-exported .har capture and auto-parameterize sanitized POST/PUT/PATCH payloads',
+    'Export sanitized POST/PUT/PATCH payloads from a HAR capture as a *.har-payload.json report (incompatible with --recipe-file)',
   )
   .requiredOption(
     '--app <appId>',
     'Reference app ID used to parameterize payload values, e.g. APP-012',
   )
-  .option('-o, --out <file>', 'Optional output path for generated payload recipe JSON')
+  .option(
+    '-o, --out <file>',
+    'Output path for the HAR payload report (default: <app>.har-payload.json)',
+  )
   .action(async (harFile: string, opts) => {
     await runFromHarCommand(harFile, opts);
   });
@@ -192,12 +205,7 @@ program
   )
   .addOption(
     new Option('-r, --recipe <id>', 'Recipe ID')
-      .choices([
-        'harness-pipeline-yaml',
-        'standard-ecs-dockerfile',
-        'vault-secret-injection',
-        'legacy-path-rewrite',
-      ])
+      .choices(manifest.batchRecipes.map((recipe) => recipe.id))
       .makeOptionMandatory(true),
   )
   .requiredOption('--repos <list>', 'Comma-separated app IDs, e.g. APP-012,APP-014,APP-022')
@@ -302,7 +310,7 @@ program
     [],
   )
   .option('--ddl-dir <dir>', 'Directory containing exported ASE DDL')
-  .option('--schedule-dir <dir>', 'Directory containing JIL, cron and wrapper scripts')
+  .option('--schedule-dir <dir>', 'Directory containing JCL, JIL, cron and wrapper scripts')
   .option('--listing <file>', 'Include the compiler listing in build coverage')
   .option('--out <dir>', 'Fact bundle directory', '.factory/bundle')
   .option('--push', 'Publish from a shared directory under the server FACTORY_ARTIFACT_ROOT')
@@ -320,6 +328,20 @@ program
   .action(async (nodeId: string, opts) => {
     await runGraphCommand(nodeId, opts);
   });
+
+program
+  .command('graph-export [bundleDir]')
+  .description('Export resolved dependencies from a scan bundle as Graphify node-link JSON on stdout')
+  .action(async (bundleDir: string | undefined) => {
+    await runGraphExportCommand(bundleDir ?? '.factory/bundle');
+  });
+
+program
+  .command('status [dir]')
+  .description('Inspect the local scan bundle, Agent Kit lock, and WP-00 baseline; list next commands to run from the repository root (auto-detected in Git)')
+  .option('--json', 'Print repository state, problems and nextActions with argument arrays as JSON')
+  .option('--server <url>', 'Also check Factory server health and MCP discovery', parseHttpServerUrl)
+  .action(runStatusCommand);
 
 program
   .command('mcp-config')
@@ -349,8 +371,14 @@ program
       server: string;
       withAuth: boolean;
     }) => {
-      const endpoint = `${opts.server.replace(/\/$/, '')}/mcp`;
-      const includeAuth = opts.withAuth || Boolean(process.env.FACTORY_API_TOKEN?.trim());
+      const endpoint = `${parseHttpServerUrl(opts.server)}/mcp`;
+      const tokenName = process.env.FACTORY_API_TOKEN?.trim()
+        ? 'FACTORY_API_TOKEN'
+        : process.env.FACTORY_WRITE_TOKEN?.trim()
+          ? 'FACTORY_WRITE_TOKEN'
+          : undefined;
+      const includeAuth = opts.withAuth || tokenName !== undefined;
+      const tokenVariable = tokenName ?? 'FACTORY_API_TOKEN';
 
       if (opts.client === 'vscode') {
         const serverEntry: Record<string, unknown> = {
@@ -361,7 +389,7 @@ program
         if (includeAuth) {
           if (opts.authMode === 'env') {
             serverEntry.headers = {
-              Authorization: 'Bearer ${env:FACTORY_API_TOKEN}',
+              Authorization: 'Bearer ${env:' + tokenVariable + '}',
             };
           } else {
             output.inputs = [
@@ -390,7 +418,7 @@ program
         };
         if (includeAuth) {
           serverEntry.headers = {
-            Authorization: 'Bearer ${env:FACTORY_API_TOKEN}',
+            Authorization: 'Bearer ${env:' + tokenVariable + '}',
           };
         }
         console.error('# Target file: .cursor/mcp.json (Cursor)');
@@ -415,7 +443,7 @@ program
       };
       if (includeAuth) {
         serverEntry.headers = {
-          Authorization: 'Bearer ${FACTORY_API_TOKEN}',
+          Authorization: 'Bearer ${' + tokenVariable + '}',
         };
       }
       console.error('# Target file: .mcp.json or ~/.copilot/mcp-config.json (Copilot portable)');
@@ -450,12 +478,17 @@ function attachChildLifecycle(child: ReturnType<typeof spawn>, label: string): v
 program
   .command('server')
   .description(
-    'Start the shared factory-server (loopback-bound Hono REST API + 5 Read-Only MCP Tools)',
+    `Start the shared factory-server (loopback-bound Hono REST API + ${MCP_TOOL_COUNT} read-only MCP tools)`,
   )
-  .option('-p, --port <port>', 'Port to listen on', parsePortString, '4310')
+  .addOption(
+    new Option('-p, --port <port>', 'Port to listen on')
+      .argParser(parsePortString)
+      .env('FACTORY_SERVER_PORT')
+      .default('4310'),
+  )
   .option(
     '--host <hostname>',
-    'Hostname to bind (non-loopback requires FACTORY_API_TOKEN)',
+    'Hostname to bind (non-loopback requires FACTORY_API_TOKEN or FACTORY_WRITE_TOKEN)',
     process.env.FACTORY_SERVER_HOST ?? '127.0.0.1',
   )
   .action((opts: { port: string; host: string }) => {

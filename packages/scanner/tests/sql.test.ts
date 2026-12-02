@@ -114,3 +114,33 @@ test('JIL command evidence points to the command declaration', () => {
   assert.equal(edge.span.filePath, 'jobs.jil');
   assert.equal(edge.span.lineStart, 2);
 });
+
+test('JCL EXEC PGM entries reach compiled programs and retain unresolved evidence', () => {
+  const jcl = join(temp, 'nightly.jcl');
+  writeFileSync(
+    jcl,
+    [
+      '//NIGHTLY JOB (ACCT),CLASS=A',
+      '//STEP01 EXEC PGM=PAY',
+      '//STEP02 EXEC PGM=MISSING',
+      '//         INCLUDE MEMBER=COMMON',
+      '//* comment with EXEC PGM=FAKE',
+    ].join('\n'),
+  );
+  const captured = makeSink();
+  captured.sink.entity('PROGRAM:PAY', 'program', 'PAY');
+  scanSchedules([jcl], temp, captured.sink);
+
+  assert.ok(captured.edges.some((entry) => entry.from === 'SCHEDULER:JCL_NIGHTLY'));
+  const pay = captured.edges.find(
+    (entry) => entry.from === 'EXECUTABLE:PAY' && entry.to === 'PROGRAM:PAY',
+  );
+  assert.equal(pay?.options?.status, 'resolved');
+  const missing = captured.edges.find(
+    (entry) => entry.from === 'EXECUTABLE:MISSING' && entry.to === 'PROGRAM:MISSING',
+  );
+  assert.equal(missing?.options?.status, 'candidate');
+  assert.ok(captured.diagnostics.some((entry) => entry.code === 'JCL_PROGRAM_UNRESOLVED'));
+  assert.ok(captured.edges.some((entry) => entry.to === 'JCL:COMMON' && entry.op === 'INCLUDE'));
+  assert.equal(captured.entities.has('PROGRAM:FAKE'), false);
+});

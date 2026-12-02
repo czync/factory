@@ -29,6 +29,7 @@ export default defineConfig({
         '**/.factory-server-state.json',
         '**/.factory/**',
         '**/*.recorded.json',
+        '**/*.har-payload.json',
       ],
     },
   },

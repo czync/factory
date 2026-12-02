@@ -362,6 +362,7 @@ function validateBundle(b: Bundle) {
   }
 }
 export function writeBundle(dir: string, b: Bundle) {
+  validateBundle(b);
   mkdirSync(dir, { recursive: true });
   for (const [name, data] of [
     ['facts.jsonl', encode(b)],
@@ -385,16 +386,33 @@ function readArtifact(path: string, limit: number) {
   }
 }
 export function readBundle(dir: string): Bundle {
-  const manifest = ManifestSchema.parse(
-    JSON.parse(readArtifact(join(dir, 'manifest.json'), 32 * 1024 * 1024).toString('utf8')),
-  );
+  const manifestPath = join(dir, 'manifest.json');
+  let manifestRaw: unknown;
+  try {
+    manifestRaw = JSON.parse(readArtifact(manifestPath, 32 * 1024 * 1024).toString('utf8'));
+  } catch (error) {
+    throw Error(
+      `Invalid fact bundle manifest "${manifestPath}": ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const manifest = ManifestSchema.parse(manifestRaw);
   const bytes = readArtifact(join(dir, 'facts.jsonl'), 256 * 1024 * 1024);
   if (sha256(bytes) !== manifest.sha256) throw Error('facts.jsonl SHA-256 mismatch');
   const data = emptyRecords();
   const lines = bytes.toString('utf8').split('\n');
   if (lines.at(-1) === '') lines.pop();
-  for (const line of lines) {
-    const row = FactRecordSchema.parse(JSON.parse(line));
+  for (const [index, line] of lines.entries()) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch (error) {
+      throw Error(
+        `Invalid fact bundle record at ${dir}/facts.jsonl line ${index + 1}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    const row = FactRecordSchema.parse(raw);
     switch (row.kind) {
       case 'entities':
         data.entities.push(row.value);

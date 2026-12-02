@@ -48,6 +48,7 @@
         "legacyOutputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "targetOutputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "parityPassed": { "type": "boolean" },
+        "comparatorVersion": { "type": "string", "minLength": 1 },
         "verifiedAt": { "type": "string", "format": "date-time" }
       }
     },

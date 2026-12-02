@@ -81,10 +81,11 @@ export interface ServerGroundedClaim {
   sha256Short: string;
   status: 'fresh' | 'stale' | 'fixture' | 'unverified';
   verified?: boolean;
-  evidenceSource?: 'local_repo_sha256' | 'reference_fixture';
+  evidenceSource?: 'local_repo_sha256' | 'reference_fixture' | 'scan_bundle_sha256';
 }
 
 export interface WikiIndexResponse {
+  publishedWiki?: { markdown: string; commitSha: string; publishedAt: string };
   snapshotId?: string;
   publishedAt?: string;
   source?: 'published_snapshot' | 'reference_fixture';
@@ -147,7 +148,8 @@ export const factoryQueryKeys = {
   health: ['health'] as const,
   graph: ['factory', 'graph'] as const,
   wiki: (appId: string) => ['factory', 'wiki', appId] as const,
-  evidence: (from: string, to?: string) => ['factory', 'evidence', from, to ?? '*'] as const,
+  evidence: (node: string, snapshotId: string) =>
+    ['factory', 'evidence', node, snapshotId] as const,
   onboardingReceipts: (appId?: string) =>
     appId
       ? (['factory', 'onboarding', 'receipts', appId] as const)
@@ -195,16 +197,26 @@ export function fetchGraph(): Promise<GraphResponse> {
   return fetchJson<GraphResponse>('/api/graph');
 }
 
+export function fetchGraphImpact(nodeId: string) {
+  return fetchJson<{ snapshotId: string; sharedTables: string[]; blastRadiusApps: string[] }>(
+    `/api/graph/impact/${encodeURIComponent(nodeId)}`,
+  );
+}
+
 export function fetchWiki(appId: string): Promise<WikiIndexResponse> {
   return fetchJson<WikiIndexResponse>(`/api/wiki/${encodeURIComponent(appId)}`);
 }
 
 export function fetchFactEvidence(params: {
+  node?: string;
+  offset?: number;
   from?: string;
   to?: string;
   limit?: number;
 }): Promise<FactEvidenceResponse> {
   const sp = new URLSearchParams();
+  if (params.node) sp.set('node', params.node);
+  if (params.offset) sp.set('offset', String(params.offset));
   if (params.from) sp.set('from', params.from);
   if (params.to) sp.set('to', params.to);
   if (params.limit) sp.set('limit', String(params.limit));

@@ -91,7 +91,9 @@ export function scanRepository(opts: ScanOptions) {
   );
   const schedule = opts.scheduleDir
     ? filesIn(resolve(root, opts.scheduleDir), undefined)
-    : all.filter((p) => /\.(?:sh|ksh|bash|jil|cron|crontab)$|\/crontab$/i.test(p));
+    : all.filter((p) =>
+        /\.(?:sh|ksh|bash|jil|autosys|jcl|cron|crontab)$|\/crontab$/i.test(p),
+      );
   const copyPaths = (opts.copyPaths ?? []).map((p) => resolve(root, p));
   const listing = opts.listing ? relative(root, resolve(root, opts.listing)) : null;
   const sources: Manifest['coverage']['sources'] = Object.create(null);
@@ -107,7 +109,7 @@ export function scanRepository(opts: ScanOptions) {
     return sources[path]!;
   }
   const profileHash = contentId([
-    'netcobol-1',
+    'netcobol-2',
     ...(opts.restrictCopyToRoot ? ['repository-only'] : []),
     opts.appId,
     copyPaths.map((p) => relative(root, p)),
@@ -130,20 +132,27 @@ export function scanRepository(opts: ScanOptions) {
         .map((c) => [
           c.member,
           c.directories.map((d) => {
-            const dir = resolve(root, d, dirname(c.member));
-            // Only member candidates can change lookup precedence.
-            if (!readableCopy(dir)) return [];
-            return readdirSync(dir)
-              .filter((n) => {
-                const file = n.toUpperCase(),
-                  member = basename(c.member).toUpperCase();
-                return (
-                  (file === member || file.startsWith(member + '.')) &&
-                  readableCopy(resolve(dir, n))
-                );
-              })
-              .sort()
-              .map((n) => [n, relative(root, realpathSync(resolve(dir, n)))]);
+            const memberDirectory = dirname(c.member);
+            const base = resolve(root, d);
+            const search =
+              memberDirectory === '.'
+                ? [base]
+                : [resolve(base, memberDirectory), base];
+            // Mirror resolveCopy's library-first then directory fallback order.
+            return search.flatMap((dir) => {
+              if (!readableCopy(dir)) return [];
+              return readdirSync(dir)
+                .filter((n) => {
+                  const file = n.toUpperCase(),
+                    member = basename(c.member).toUpperCase();
+                  return (
+                    (file === member || file.startsWith(member + '.')) &&
+                    readableCopy(resolve(dir, n))
+                  );
+                })
+                .sort()
+                .map((n) => [n, relative(root, realpathSync(resolve(dir, n)))]);
+            });
           }),
           c.selected &&
             (readableCopy(resolve(root, c.selected))

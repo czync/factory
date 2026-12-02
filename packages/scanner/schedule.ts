@@ -68,6 +68,11 @@ function shellId(path: string, root: string): string {
   return `SHELL:${normalizedName(rel || basename(path))}`;
 }
 
+function jclId(path: string, root: string): string {
+  const rel = relative(root, path).replaceAll('\\', '/');
+  return `JCL:${normalizedName(rel || basename(path))}`;
+}
+
 function listFiles(files: string[]): string[] {
   const result: string[] = [];
   const visit = (path: string): void => {
@@ -182,6 +187,58 @@ export function scanSchedules(
       'Executable basename matches compiled PROGRAM-ID ' + name,
     );
   }
+  function scanJcl(source: SourceFile): void {
+    let owner: string | undefined;
+    const defaultOwner = jclId(source.path, root);
+    source.lines.forEach((raw, index) => {
+      const lineNumber = index + 1;
+      if (/^\s*\/\/\*/.test(raw)) return;
+      const job = /^\s*\/\/([A-Z0-9_$#@.-]+)\s+JOB\b/i.exec(raw);
+      if (job?.[1]) {
+        owner = schedulerId(`JCL_${job[1]}`);
+        sink.entity(owner, 'scheduler', job[1]);
+      }
+      if (!owner) {
+        owner = defaultOwner;
+        sink.entity(owner, 'scheduler', basename(source.path));
+      }
+      const span = spanFor(source, lineNumber);
+      const include = /^\s*\/\/\s+INCLUDE\s+MEMBER\s*=\s*([A-Z0-9_$#@.-]+)/i.exec(raw);
+      if (include?.[1]) {
+        const member = normalizedName(include[1]);
+        const target = `JCL:${member}`;
+        sink.entity(target, 'scheduler', member);
+        sink.edge(owner, target, 'INCLUDE', span, `JCL INCLUDE MEMBER=${member}`, {
+          status: 'resolved',
+        });
+      }
+      const exec = /^\s*\/\/(?:[^\s]+\s+)?EXEC\s+(.+)$/i.exec(raw);
+      if (!exec?.[1]) return;
+      const programMatch = /\bPGM\s*=\s*([A-Z0-9_$#@.-]+)/i.exec(exec[1]);
+      if (!programMatch?.[1]) return;
+      const name = normalizedName(programMatch[1]);
+      const executable = `EXECUTABLE:${name}`;
+      const program = `PROGRAM:${name}`;
+      sink.entity(executable, 'program', name);
+      sink.entity(program, 'program', name);
+      sink.edge(owner, executable, 'CALL', span, `EXEC PGM=${name}`);
+      if (programs.has(program)) {
+        sink.edge(executable, program, 'CALL', span, 'JCL PGM matches compiled PROGRAM-ID', {
+          status: 'resolved',
+        });
+      } else {
+        sink.edge(executable, program, 'CALL', span, 'JCL PGM has no matching PROGRAM-ID', {
+          status: 'candidate',
+        });
+        sink.diag(
+          executable,
+          `JCL PGM=${name} was not found among scanned PROGRAM-ID values`,
+          span,
+          'JCL_PROGRAM_UNRESOLVED',
+        );
+      }
+    });
+  }
   const jobs = new Map<string, JobRecord>();
   const pendingConditions: Array<{ job: JobRecord; target: string; span: Span }> = [];
   for (const path of sourcePaths) {
@@ -189,6 +246,13 @@ export function scanSchedules(
     try {
       source = sourceFile(path, root);
     } catch {
+      continue;
+    }
+    if (
+      /\.jcl$/i.test(path) ||
+      source.lines.some((line) => /^\s*\/\/[^/\s]+\s+(?:JOB|EXEC)\b/i.test(line))
+    ) {
+      scanJcl(source);
       continue;
     }
     const isJil = /\.(?:jil|autosys)$/i.test(path) || /\binsert_job\s*:/i.test(source.text);

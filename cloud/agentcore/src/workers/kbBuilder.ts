@@ -9,7 +9,7 @@ import type { Bundle } from '../../../../packages/scanner/contract.ts';
 import { converse } from '../aws.ts';
 import type { KnowledgeJob } from '../contract.ts';
 
-const BUSINESS_FILE = /\.(?:cob|cbl|cobol|cpy|copy|sql|ddl|jil|ksh|bash|sh|cron|crontab)$/i;
+const BUSINESS_FILE = /\.(?:cob|cbl|cobol|cpy|copy|sql|ddl|jil|jcl|autosys|ksh|bash|sh|cron|crontab)$/i;
 
 interface FactsPublishInput {
   job: KnowledgeJob;
@@ -144,7 +144,7 @@ function gitNames(root: string, job: KnowledgeJob): string[] {
 }
 
 function changedBusinessFiles(job: KnowledgeJob, root: string): string[] {
-  return gitNames(root, job).filter((file) => BUSINESS_FILE.test(file));
+  return gitNames(root, job).filter((file) => BUSINESS_FILE.test(file) || basename(file) === 'crontab');
 }
 
 function jsonDigest(value: unknown): string {

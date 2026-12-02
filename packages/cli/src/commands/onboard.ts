@@ -1,3 +1,4 @@
+import { validateServiceNowSysId } from '../../../shared/serviceNow.ts';
 import { runPortalAutofill } from '../lib/cdp.ts';
 import {
   deriveAppParams,
@@ -381,6 +382,7 @@ async function syncReceiptWithReport(
 
 export async function runOnboardCommand(appIdArg: string, opts: OnboardOptions): Promise<void> {
   const params = deriveAppParams(appIdArg);
+  if (opts.sysId !== undefined) validateServiceNowSysId(opts.sysId);
 
   if (opts.dryRun && opts.retrySyncJson) {
     console.error(
@@ -391,22 +393,57 @@ export async function runOnboardCommand(appIdArg: string, opts: OnboardOptions):
   }
 
   if (opts.retrySyncJson) {
-    const rawParsed = JSON.parse(opts.retrySyncJson) as unknown;
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(opts.retrySyncJson) as unknown;
+    } catch {
+      console.error('\n[error] --retry-sync-json must contain valid JSON.\n');
+      process.exitCode = 1;
+      return;
+    }
     if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
       console.error('\n[error] --retry-sync-json must be a JSON object.\n');
       process.exitCode = 1;
       return;
     }
     const payload = { ...(rawParsed as Record<string, unknown>) };
-    if (typeof payload.appId === 'string' && payload.appId.trim().toUpperCase() !== params.appId) {
+    if (typeof payload.appId !== 'string' || !payload.appId.trim()) {
+      console.error('\n[error] --retry-sync-json requires a non-empty appId.\n');
+      process.exitCode = 1;
+      return;
+    }
+    if (payload.appId.trim().toUpperCase() !== params.appId) {
       console.error(
         `\n[error] --retry-sync-json appId "${payload.appId}" does not match CLI argument "${params.appId}".\n`,
       );
       process.exitCode = 1;
       return;
     }
+    const validChannels = new Set(['GHE API', 'Harness API', 'Portal Autofill']);
+    if (
+      typeof payload.step !== 'string' ||
+      !payload.step.trim() ||
+      payload.step.length > 160 ||
+      typeof payload.channel !== 'string' ||
+      !validChannels.has(payload.channel) ||
+      typeof payload.receipt !== 'string' ||
+      !payload.receipt.trim() ||
+      payload.receipt.length > 256 ||
+      payload.mode !== 'live'
+    ) {
+      console.error(
+        '\n[error] --retry-sync-json must contain step, a supported channel, receipt, and mode="live".\n',
+      );
+      process.exitCode = 1;
+      return;
+    }
+    payload.appId = params.appId;
     if (typeof payload.clientOperationId !== 'string' || !payload.clientOperationId.trim()) {
       payload.clientOperationId = generateClientOperationId();
+    } else if (payload.clientOperationId.length > 128) {
+      console.error('\n[error] --retry-sync-json clientOperationId is too long.\n');
+      process.exitCode = 1;
+      return;
     }
     const syncRes = await syncToFactoryServer(opts.server, '/api/onboarding/receipts', payload);
     if (!syncRes.ok) {

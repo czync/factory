@@ -55,7 +55,13 @@ export interface CdpTarget {
 export interface PortalFieldOutcome {
   name: string;
   required: boolean;
-  status: 'verified' | 'missing_selector' | 'not_editable' | 'invalid_option' | 'readback_mismatch';
+  status:
+    | 'verified'
+    | 'missing_selector'
+    | 'ambiguous_selector'
+    | 'not_editable'
+    | 'invalid_option'
+    | 'readback_mismatch';
   verified: boolean;
 }
 
@@ -332,7 +338,7 @@ export async function evaluateInCdpTarget(
           JSON.stringify({
             id: 1,
             method: 'Runtime.evaluate',
-            params: { expression, returnByValue: true, awaitPromise: false },
+            params: { expression, returnByValue: true, awaitPromise: true },
           }),
         );
       } catch (err) {
@@ -412,7 +418,7 @@ export async function runPortalAutofill(
   const { key, recipe } = loadPortalRecipe(
     portalKey,
     options.recipeFile,
-    options.dryRun ? undefined : options,
+    options.dryRun && options.sysId === undefined ? undefined : options,
   );
   const constraint = parseRecipeUrlConstraint(recipe.urlPattern);
 
@@ -502,20 +508,56 @@ export async function runPortalAutofill(
     })),
   });
 
-  const script = `((cfg) => {
+  const script = `(async (cfg) => {
     const matchesPath = ${matchesPathnameBoundary};
-    const safeLoc = location.origin + location.pathname;
-    if (location.origin !== cfg.origin || !matchesPath(location.pathname || '/', cfg.pathnamePrefix)) {
-      return { aborted: true, reason: 'origin_or_path_mismatch', safeUrl: safeLoc, filled: 0, fieldResults: [] };
-    }
-    const currentParams = new URLSearchParams(location.search);
-    for (const [k, v] of cfg.requiredQuery) {
-      if (currentParams.get(k) !== v) {
-        return { aborted: true, reason: 'query_mismatch', safeUrl: safeLoc, filled: 0, fieldResults: [] };
+    const routeState = () => {
+      if (location.origin !== cfg.origin || !matchesPath(location.pathname || '/', cfg.pathnamePrefix)) {
+        return 'origin_or_path_mismatch';
       }
+      const currentParams = new URLSearchParams(location.search);
+      for (const [k, v] of cfg.requiredQuery) {
+        if (currentParams.get(k) !== v) return 'query_mismatch';
+      }
+      return null;
+    };
+    const initialReason = routeState();
+    const initialUrl = location.origin + location.pathname;
+    if (initialReason) {
+      return { aborted: true, reason: initialReason, safeUrl: initialUrl, filled: 0, fieldResults: [] };
     }
-    const result = ${ZERO_CDP_FORM_RUNTIME}({ entries: cfg.entries });
-    return { aborted: false, safeUrl: safeLoc, ...result };
+    // ServiceNow and similar portals populate GlideForm controls after the
+    // initial document load. Retry only unresolved selectors so already
+    // verified fields do not receive duplicate input/change events.
+    const deadline = Date.now() + 2500;
+    const pending = cfg.entries.map((entry, index) => ({ ...entry, __index: index }));
+    const fieldResults = new Array(cfg.entries.length);
+    do {
+      const reason = routeState();
+      if (reason) {
+        return { aborted: true, reason, safeUrl: location.origin + location.pathname, filled: 0, fieldResults: [] };
+      }
+      const result = ${ZERO_CDP_FORM_RUNTIME}({ entries: pending });
+      const retryable = [];
+      result.fieldResults.forEach((field, index) => {
+        const entry = pending[index];
+        if (!entry) return;
+        fieldResults[entry.__index] = field;
+        if (field.required && (field.status === 'missing_selector' || field.status === 'ambiguous_selector')) {
+          retryable.push(entry);
+        }
+      });
+      if (retryable.length === 0 || Date.now() >= deadline) break;
+      pending.splice(0, pending.length, ...retryable);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (pending.length > 0);
+    const verifiedCount = fieldResults.filter((field) => field && field.verified).length;
+    return {
+      aborted: false,
+      safeUrl: location.origin + location.pathname,
+      filled: verifiedCount,
+      total: cfg.entries.length,
+      fieldResults,
+    };
   })(${payload})`;
   try {
     const evalRes = (await evaluateInCdpTarget(pageTarget.webSocketDebuggerUrl!, script)) as

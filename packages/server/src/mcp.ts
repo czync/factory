@@ -20,7 +20,7 @@ const APP_ID_SCHEMA = z
 const NODE_ID_SCHEMA = z
   .string()
   .trim()
-  .regex(/^[A-Z0-9][A-Z0-9_.:/-]{1,127}$/i, 'Invalid nodeId format')
+  .regex(/^[A-Z0-9][A-Z0-9_.:/-]{0,511}$/i, 'Invalid nodeId format')
   .describe('Entity ID such as APP-012, dbo.sp_post, or NAV_VALUATION_DTL');
 
 const WP_SCHEMA = z

@@ -23,9 +23,12 @@ type SourceContext = {
 
 const FREE_OPTION = /@OPTIONS\s+[^\n]*\b(?:SRF|FORMAT)\s*\(\s*FREE\s*\)/i;
 const PROGRAM_ID = /\bPROGRAM-ID\s*\.\s*([A-Z0-9_$-]+)/i;
+// NetCOBOL accepts quoted copybook names and library-qualified members. Keep the
+// terminator outside the member token so a replacing clause can contain periods.
 const COPY_STATEMENT =
-  /\bCOPY\s+([A-Z0-9_$./-]*[A-Z0-9_$/-])(?:\s+(?:OF|IN)\s+([A-Z0-9_$./-]*[A-Z0-9_$/-]))?([\s\S]*?)(?:\.|$)/i;
-const SQL_INCLUDE = /\bEXEC\s+SQL\s+INCLUDE\s+([A-Z0-9_$./-]*[A-Z0-9_$/-])[\s\S]*?END-EXEC/i;
+  /\bCOPY\s+((?:'[^']+'|"[^"]+"|[A-Z0-9_$./-]*[A-Z0-9_$/-]))(?:\s+(?:OF|IN)\s+((?:'[^']+'|"[^"]+"|[A-Z0-9_$./-]*[A-Z0-9_$/-])))?([\s\S]*?)(?:\.|$)/i;
+const SQL_INCLUDE =
+  /\bEXEC\s+SQL\s+INCLUDE\s+((?:'[^']+'|"[^"]+"|[A-Z0-9_$./-]*[A-Z0-9_$/-]))[\s\S]*?END-EXEC/i;
 const COBOL_KEYWORDS = new Set([
   'ACCEPT',
   'CALL',
@@ -105,9 +108,16 @@ function candidateNames(member: string): string[] {
   return ext ? [clean] : [clean, `${clean}.cpy`, `${clean}.CPY`, `${clean}.copy`, `${clean}.COPY`];
 }
 
-function resolveCopy(member: string, ownerFile: string, directories: string[]): string | null {
+function resolveCopy(
+  member: string,
+  ownerFile: string,
+  directories: string[],
+  library?: string,
+): string | null {
   const names = candidateNames(member);
-  const search = [dirname(ownerFile), ...directories];
+  const search = [dirname(ownerFile), ...directories].flatMap((directory) =>
+    library ? [resolve(directory, library), directory] : [directory],
+  );
   for (const directory of search) {
     for (const name of names) {
       const path = resolve(directory, name);
@@ -265,6 +275,72 @@ function sourceSpan(lines: PhysicalLine[], start: number, end: number): Span {
   };
 }
 
+function cicsProgramArgument(tail: string): { literal?: string; expression?: string } | null {
+  const marker = /\bPROGRAM\s*\(/i.exec(tail);
+  if (!marker || marker.index === undefined) return null;
+  const open = tail.indexOf('(', marker.index);
+  let depth = 1;
+  let quote = '';
+  for (let index = open + 1; index < tail.length; index += 1) {
+    const character = tail[index];
+    if (quote) {
+      if (character === quote) {
+        if (tail[index + 1] === quote) index += 1;
+        else quote = '';
+      }
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === '(') depth += 1;
+    if (character !== ')') continue;
+    depth -= 1;
+    if (depth !== 0) continue;
+    const argument = tail.slice(open + 1, index).trim();
+    const literal = /^(?:'([^']*)'|"([^"]*)")$/.exec(argument);
+    return literal ? { literal: literal[1] ?? literal[2] ?? '' } : { expression: argument };
+  }
+  return null;
+}
+
+function emitCicsCalls(owner: string, island: string, span: Span, sink: Sink): void {
+  // LINK and XCTL transfer control to another CICS program. Keep the CICS
+  // island out of the ordinary COBOL CALL pass, but retain a located edge for
+  // literal targets and an explicit unknown edge for variable targets.
+  for (const match of island.matchAll(/\b(LINK|XCTL)\b/gi)) {
+    const verb = match[1]?.toUpperCase() ?? 'LINK';
+    const tail = island.slice((match.index ?? 0) + match[0].length);
+    const program = cicsProgramArgument(tail);
+    if (!program) {
+      sink.diag(
+        owner,
+        `EXEC CICS ${verb} program target could not be resolved`,
+        span,
+        'PARSE_FALLBACK',
+      );
+      continue;
+    }
+    if (program.literal !== undefined) {
+      const target = `PROGRAM:${program.literal.toUpperCase()}`;
+      sink.entity(target, 'program', program.literal.toUpperCase());
+      sink.edge(owner, target, 'CALL', span, `EXEC CICS ${verb} PROGRAM(${program.literal})`, {
+        status: 'resolved',
+      });
+      continue;
+    }
+    if (program.expression) {
+      const name = program.expression.replace(/\s+/g, ' ').slice(0, 128).toUpperCase();
+      const target = `UNKNOWN:CICS:${owner}:${name}`;
+      sink.entity(target, 'program', `${name} (unknown CICS target)`);
+      sink.edge(owner, target, 'CALL', span, `EXEC CICS ${verb} PROGRAM(${name})`, {
+        status: 'unknown',
+      });
+    }
+  }
+}
+
 function emitSqlAndIslands(
   lines: PhysicalLine[],
   free: boolean,
@@ -296,6 +372,7 @@ function emitSqlAndIslands(
     const islandSpan = sourceSpan(lines, before, Math.min(after, lines.length));
     const island = text.slice(match.index, end);
     if (kind === 'SQL') sql(owner, island, islandSpan);
+    if (kind === 'CICS') emitCicsCalls(owner, island, islandSpan, sink);
     exec.lastIndex = end;
   }
 }
@@ -436,24 +513,36 @@ function parseCopyClause(
   context: SourceContext,
   process: (path: string, member: string, callSpan: Span, replacements: string) => void,
 ): boolean {
+  // A literal may contain the words COPY or EXEC SQL. Match the original text
+  // so quoted member names remain valid, then reject matches inside literals.
   const sqlInclude = SQL_INCLUDE.exec(text);
-  const match = sqlInclude ?? COPY_STATEMENT.exec(text);
+  const copy = COPY_STATEMENT.exec(text);
+  const match = sqlInclude && !isQuotedAt(text, sqlInclude.index)
+    ? sqlInclude
+    : copy && !isQuotedAt(text, copy.index)
+      ? copy
+      : null;
   if (!match) return false;
   const member = normalizeMember(match[1] ?? '');
   if (!member) return false;
+  const library = normalizeMember(match[2] ?? '');
+  const lookupMember = library ? `${library}/${member}` : member;
   const callSpan = spanFor(line, ['copy directive', ...(sqlInclude ? ['EXEC SQL INCLUDE'] : [])]);
-  if (context.restrictCopyToRoot && (isAbsolute(member) || member.split('/').includes('..'))) {
+  if (
+    context.restrictCopyToRoot &&
+    (isAbsolute(lookupMember) || lookupMember.split('/').includes('..'))
+  ) {
     sink.diag(owner, 'COPY member is outside repository scope', callSpan, 'COPY_OUT_OF_SCOPE');
     return true;
   }
-  const selected = resolveCopy(member, ownerFile, directories);
+  const selected = resolveCopy(member, ownerFile, directories, library);
   if (selected && context.restrictCopyToRoot && !selected.startsWith(context.root + sep)) {
     sink.diag(owner, 'COPY target is outside repository scope', callSpan, 'COPY_OUT_OF_SCOPE');
     return true;
   }
   sink.copy({
     owner,
-    member,
+    member: lookupMember,
     directories: [dirname(ownerFile), ...directories].map((path) =>
       relativePath(context.root, path),
     ),
@@ -464,7 +553,7 @@ function parseCopyClause(
     sink.diag(owner, `COPY member ${member} was not found`, callSpan, 'COPY_NOT_FOUND');
     return true;
   }
-  process(selected, member, callSpan, match[3] ?? '');
+  process(selected, lookupMember, callSpan, match[3] ?? '');
   return true;
 }
 
@@ -675,6 +764,8 @@ type ValueState = {
   evidence: Span[];
 };
 
+const MAX_REACHING_EVIDENCE = 128;
+
 type BranchFrame = {
   before: Map<string, ValueState>;
   thenState?: Map<string, ValueState>;
@@ -685,12 +776,38 @@ function cloneValueState(state: ValueState): ValueState {
   return { kind: state.kind, values: new Set(state.values), evidence: [...state.evidence] };
 }
 
+function spanKey(span: Span): string {
+  return JSON.stringify([
+    span.filePath,
+    span.lineStart,
+    span.lineEnd,
+    span.byteStart,
+    span.byteEnd,
+    span.copyChain,
+  ]);
+}
+
+function mergeEvidence(left: Span[], right: Span[]): Span[] {
+  const result: Span[] = [];
+  const seen = new Set<string>();
+  for (const values of [left, right]) {
+    for (const evidence of values) {
+      const key = spanKey(evidence);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(evidence);
+      if (result.length >= MAX_REACHING_EVIDENCE) return result;
+    }
+  }
+  return result;
+}
+
 function cloneState(state: Map<string, ValueState>): Map<string, ValueState> {
   return new Map([...state].map(([key, value]) => [key, cloneValueState(value)]));
 }
 
 function mergeValueStates(left: ValueState | undefined, right: ValueState | undefined): ValueState {
-  const evidence = [...(left?.evidence ?? []), ...(right?.evidence ?? [])];
+  const evidence = mergeEvidence(left?.evidence ?? [], right?.evidence ?? []);
   if (!left || !right || left.kind === 'unknown' || right.kind === 'unknown') {
     return { kind: 'unknown', values: new Set(), evidence };
   }
