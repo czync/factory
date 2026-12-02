@@ -12,7 +12,7 @@ import {
   ObservationSchema,
   readBundle,
 } from '../../scanner/contract.ts';
-import type { Bundle, Observation } from '../../scanner/contract.ts';
+import type { Bundle, GraphNode, Observation } from '../../scanner/contract.ts';
 import type { PublishedKnowledgeSnapshot } from './state.ts';
 export { ObservationSchema };
 
@@ -93,6 +93,32 @@ function head(db: DatabaseSync) {
     ? { snapshotId: String(row.snapshot_id), publishedAt: String(row.published_at) }
     : null;
 }
+function appHeads(db: DatabaseSync) {
+  const rows = db
+    .prepare(
+      `SELECT s.snapshot_id, s.published_at,
+        UPPER(COALESCE(json_extract(s.manifest_json, '$.appId'), s.snapshot_id)) AS app_id,
+        json_extract(s.manifest_json, '$.sha256') AS digest
+       FROM snapshots s
+       JOIN (
+         SELECT UPPER(COALESCE(json_extract(manifest_json, '$.appId'), snapshot_id)) AS app_key,
+                MAX(rowid) AS max_rowid
+         FROM snapshots
+         GROUP BY app_key
+       ) latest ON s.rowid = latest.max_rowid
+       ORDER BY s.rowid DESC`,
+    )
+    .all();
+  return rows.map((row) => ({
+    snapshotId: String(row.snapshot_id),
+    publishedAt: String(row.published_at),
+    appId: String(row.app_id),
+    digest: row.digest == null ? null : String(row.digest),
+  }));
+}
+function placeholders(count: number) {
+  return Array.from({ length: count }, () => '?').join(',');
+}
 export function getPublishedSnapshotId() {
   return read((db) => head(db)?.snapshotId ?? null);
 }
@@ -161,26 +187,135 @@ export function getLatestLedgerSnapshot(): PublishedKnowledgeSnapshot | null {
   return read((db) => {
     const current = head(db);
     if (!current) return null;
-    // Snapshot rows are immutable. Pinning the ID keeps all three queries on one revision.
-    const nodes = db
-      .prepare('SELECT payload FROM entities WHERE snapshot_id=? ORDER BY rowid')
-      .all(current.snapshotId)
-      .map((r) => payload(EntitySchema, r));
-    const facts = db
-      .prepare('SELECT payload FROM dependency_facts WHERE snapshot_id=? ORDER BY rowid')
-      .all(current.snapshotId)
-      .map((r) => payload(FactSchema, r));
-    const evidence = db
-      .prepare('SELECT payload FROM evidence WHERE snapshot_id=? ORDER BY rowid')
-      .all(current.snapshotId)
-      .map((r) => payload(EvidenceSchema, r));
+    const heads = appHeads(db);
+    const ids = heads.map((h) => h.snapshotId);
+    const inClause = placeholders(ids.length);
+    // Aggregate immutable latest snapshot per appId so publishing App B never hides App A.
+    const nodeMap = new Map<string, GraphNode>();
+    for (const r of db
+      .prepare(`SELECT payload FROM entities WHERE snapshot_id IN (${inClause}) ORDER BY rowid`)
+      .all(...ids)) {
+      const entity = payload(EntitySchema, r);
+      nodeMap.set(entity.id, entity);
+    }
+    const factMap = new Map<string, ReturnType<typeof FactSchema.parse>>();
+    for (const r of db
+      .prepare(`SELECT payload FROM dependency_facts WHERE snapshot_id IN (${inClause}) ORDER BY rowid`)
+      .all(...ids)) {
+      const fact = payload(FactSchema, r);
+      factMap.set(fact.id, fact);
+    }
+    const evidenceMap = new Map<string, ReturnType<typeof EvidenceSchema.parse>>();
+    for (const r of db
+      .prepare(`SELECT payload FROM evidence WHERE snapshot_id IN (${inClause}) ORDER BY rowid`)
+      .all(...ids)) {
+      const ev = payload(EvidenceSchema, r);
+      evidenceMap.set(ev.id, ev);
+    }
+    const edges = aggregateFacts([...factMap.values()]);
+    const edgeKey = (from: string, to: string, op: string) => JSON.stringify([from, to, op]);
+    const staticOps = new Set<string>();
+    for (const e of edges) {
+      for (const op of e.ops ?? []) staticOps.add(edgeKey(e.from, e.to, op));
+    }
+    // Merge assigned DBA runtime observations (MDA) into impact graph and table read counts.
+    const obsRows = db
+      .prepare(
+        `SELECT payload FROM observations
+         WHERE snapshot_id IS NULL OR snapshot_id IN (${inClause})
+         ORDER BY rowid`,
+      )
+      .all(...ids);
+    const runtimeEdgeMap = new Map<
+      string,
+      { from: string; to: string; ops: Set<Observation['op']>; evidenceIds: string[]; count: number }
+    >();
+    const tableReadCounts = new Map<string, number>();
+    for (const row of obsRows) {
+      const obs = payload(ObservationSchema, row);
+      if (obs.attribution !== 'assigned' || !obs.from || obs.count <= 0) continue;
+      if (obs.op === 'READ') {
+        tableReadCounts.set(obs.to, (tableReadCounts.get(obs.to) ?? 0) + obs.count);
+      }
+      if (!nodeMap.has(obs.from)) {
+        nodeMap.set(obs.from, {
+          id: obs.from,
+          label: obs.from,
+          kind: obs.from.startsWith('APP-') ? 'app' : 'program',
+          wave: 'W?',
+          subtitle: `Observed in ${obs.environment}`,
+        });
+      }
+      if (!nodeMap.has(obs.to)) {
+        nodeMap.set(obs.to, {
+          id: obs.to,
+          label: obs.to,
+          kind: 'sybase_table',
+          wave: 'W?',
+          subtitle: `Observed in ${obs.environment}`,
+        });
+      }
+      const evId = contentId(['runtime_observation', obs.id, obs.from, obs.to, obs.op]);
+      if (!evidenceMap.has(evId)) {
+        evidenceMap.set(evId, {
+          id: evId,
+          from: obs.from,
+          to: obs.to,
+          op: obs.op,
+          filePath: `mda://${obs.environment}/${obs.windowStart}..${obs.windowEnd}`,
+          lineStart: 1,
+          lineEnd: 1,
+          byteStart: 0,
+          byteEnd: 0,
+          sha256: contentId([obs.id, obs.environment, obs.windowStart, obs.windowEnd]),
+          copyChain: [],
+          reasons: ['runtime_observation'],
+          sourceKind: 'runtime_observation',
+          detail: `DBA MDA observation (${obs.environment}, count=${obs.count})`,
+        });
+      }
+      if (!staticOps.has(edgeKey(obs.from, obs.to, obs.op))) {
+        const pairKey = JSON.stringify([obs.from, obs.to]);
+        const bucket = runtimeEdgeMap.get(pairKey) ?? {
+          from: obs.from,
+          to: obs.to,
+          ops: new Set<Observation['op']>(),
+          evidenceIds: [],
+          count: 0,
+        };
+        bucket.ops.add(obs.op);
+        bucket.evidenceIds.push(evId);
+        bucket.count += obs.count;
+        runtimeEdgeMap.set(pairKey, bucket);
+      }
+    }
+    for (const [tableId, reads] of tableReadCounts) {
+      const node = nodeMap.get(tableId);
+      if (node && node.kind === 'sybase_table') {
+        nodeMap.set(tableId, { ...node, runtimeReadsPerDay: (node.runtimeReadsPerDay ?? 0) + reads });
+      }
+    }
+    for (const bucket of runtimeEdgeMap.values()) {
+      const ops = [...bucket.ops].sort();
+      edges.push({
+        from: bucket.from,
+        to: bucket.to,
+        kind: 'runtime_audit',
+        label: `${ops.join('/')} (MDA)`,
+        ops,
+        statementCount: bucket.count,
+        evidenceCount: bucket.evidenceIds.length,
+        evidenceIds: bucket.evidenceIds,
+        resolutionStatus: 'resolved',
+      });
+    }
     return {
       ...current,
       source: 'published_snapshot',
-      nodes,
-      edges: aggregateFacts(facts),
+      nodes: [...nodeMap.values()],
+      edges,
       claims: [],
-      evidence,
+      evidence: [...evidenceMap.values()],
     };
   });
 }
@@ -237,21 +372,18 @@ export function getPublishedWiki(appId: string, digest?: string | null) {
 }
 export function getLedgerWikiIndex(appId: string) {
   return read((db) => {
-    const latest = db
-      .prepare(`SELECT snapshot_id, published_at,
-      json_extract(manifest_json, '$.appId') AS app_id,
-      json_extract(manifest_json, '$.sha256') AS digest
-      FROM snapshots ORDER BY rowid DESC LIMIT 1`)
-      .get();
-    if (!latest) return null;
-    const matchesApp = String(latest.app_id).toUpperCase() === appId;
-    const rows = matchesApp
+    const heads = appHeads(db);
+    const current = heads[0];
+    if (!current) return null;
+    const normalizedApp = appId.trim().toUpperCase();
+    const appHead = heads.find((h) => h.appId === normalizedApp) ?? null;
+    const rows = appHead
       ? db
           .prepare(`SELECT f.payload AS fact, e.payload FROM dependency_facts f
       JOIN evidence e ON e.snapshot_id=f.snapshot_id
         AND e.evidence_id=json_extract(f.payload,'$.evidenceIds[0]')
       WHERE f.snapshot_id=? ORDER BY f.rowid`)
-          .all(String(latest.snapshot_id))
+          .all(appHead.snapshotId)
       : [];
     const claims = rows.map((row) => {
       const fact = FactSchema.parse(JSON.parse(String(row.fact)));
@@ -259,7 +391,7 @@ export function getLedgerWikiIndex(appId: string) {
       const status = fact.status && fact.status !== 'resolved' ? ' [' + fact.status + ']' : '';
       return {
         id: fact.id,
-        appId,
+        appId: normalizedApp,
         summary: `${fact.from} ${fact.op} ${fact.to}${status}`,
         filePath: evidence.filePath,
         line: evidence.lineStart,
@@ -270,14 +402,15 @@ export function getLedgerWikiIndex(appId: string) {
         evidenceSource: 'scan_bundle_sha256' as const,
       };
     });
+    const active = appHead ?? current;
     return {
-      snapshotId: String(latest.snapshot_id),
-      publishedAt: String(latest.published_at),
+      snapshotId: active.snapshotId,
+      publishedAt: active.publishedAt,
       source: 'published_snapshot' as const,
-      appId,
+      appId: normalizedApp,
       okfVersion: '0.2',
-      indexPath: `migration-knowledge/${appId}/openwiki/index.md`,
-      bundleSha256: matchesApp ? String(latest.digest) : null,
+      indexPath: `migration-knowledge/${normalizedApp}/openwiki/index.md`,
+      bundleSha256: appHead ? appHead.digest : null,
       claimCount: claims.length,
       evidenceMode: 'published_snapshot' as const,
       claims,
@@ -296,8 +429,9 @@ export function listLedgerEvidence(opts?: {
   return read((db) => {
     const current = head(db);
     if (!current) return null;
-    const terms = ['snapshot_id=?'],
-      values = [current.snapshotId];
+    const ids = appHeads(db).map((h) => h.snapshotId);
+    const terms = [`snapshot_id IN (${placeholders(ids.length)})`],
+      values: string[] = [...ids];
     for (const [col, value] of [
       ['from_id', opts?.from],
       ['to_id', opts?.to],
@@ -333,11 +467,14 @@ export function ingestObservations(observations: Observation[]) {
   return transaction((db) => {
     const snapshotId = head(db)?.snapshotId ?? null;
     saveObservations(db, snapshotId, observations);
-    const staticRows = db
-      .prepare(
-        "SELECT DISTINCT from_id,to_id,op FROM dependency_facts WHERE snapshot_id=? AND COALESCE(json_extract(payload,'$.status'),'resolved')='resolved'",
-      )
-      .all(snapshotId);
+    const ids = appHeads(db).map((h) => h.snapshotId);
+    const staticRows = ids.length
+      ? db
+          .prepare(
+            `SELECT DISTINCT from_id,to_id,op FROM dependency_facts WHERE snapshot_id IN (${placeholders(ids.length)}) AND COALESCE(json_extract(payload,'$.status'),'resolved')='resolved'`,
+          )
+          .all(...ids)
+      : [];
     const relations = staticRows.map((r) => ({
       from: String(r.from_id),
       to: String(r.to_id),

@@ -19,5 +19,39 @@
       "pattern": "(?://|/\\*|#|--).*\\b(HACK|WORKAROUND|TEMP\\s*FIX|BYPASS\\s*CHECK|SKIP\\s*VERIFY)\\b",
       "remediation": "Fix the root cause or encode the constraint in @factory/agent-kit rules instead of leaving an excuse comment."
     }
+  ],
+  "silentKillerRules": [
+    {
+      "id": "GUARD-SQL-EMPTY-01",
+      "severity": "error",
+      "title": "Sybase empty-string comparison breaks under Oracle NULL semantics",
+      "extensions": [".sql", ".ddl", ".xml", ".cbl", ".cob", ".cobol", ".java", ".ts"],
+      "pattern": "(?:\\bWHERE\\b|\\bAND\\b|\\bOR\\b|\\bWHEN\\b)[^\\n;]*(?:=|!=|<>)\\s*''",
+      "remediation": "Oracle treats '' as NULL; replace `= ''` / `<> ''` with `IS NULL` / `IS NOT NULL` or explicit sentinel normalization."
+    },
+    {
+      "id": "GUARD-JAVA-TX-01",
+      "severity": "error",
+      "title": "Bare @Transactional does not roll back on checked exceptions (Java 1.4 CMT drift)",
+      "extensions": [".java"],
+      "pattern": "@Transactional\\s*(?:\\(\\s*\\)|$|\\s+(?:public|protected|private)\\b)",
+      "remediation": "Declare `@Transactional(rollbackFor = Exception.class)` (or explicit checked exceptions) to preserve legacy transaction rollback behavior."
+    },
+    {
+      "id": "GUARD-JAVA-DEC-01",
+      "severity": "error",
+      "title": "Floating-point BigDecimal literal introduces silent financial rounding drift",
+      "extensions": [".java"],
+      "pattern": "\\bnew\\s+BigDecimal\\s*\\(\\s*\\d+\\.\\d+[dDfF]?\\s*\\)",
+      "remediation": "Use `new BigDecimal(\"...\")` string constructor or `BigDecimal.valueOf(...)` instead of a double literal."
+    },
+    {
+      "id": "GUARD-PERF-N1-01",
+      "severity": "warn",
+      "title": "Potential N+1 database call inside loop threatens EOD batch window",
+      "extensions": [".java", ".ts", ".js"],
+      "pattern": "\\b(?:for|while)\\s*\\([^)]*\\)\\s*\\{[^}]*\\b(?:executeQuery|executeUpdate|jdbcTemplate\\.|entityManager\\.|repository\\.find|mapper\\.)",
+      "remediation": "Batch or bulk-fetch SQL queries outside the loop to prevent batch window blowups."
+    }
   ]
 }

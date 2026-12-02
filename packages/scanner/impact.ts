@@ -123,3 +123,38 @@ export function databaseImpact(snapshot: PublishedKnowledgeSnapshot, appId?: str
     tables,
   };
 }
+
+export function sharedTableHotspots(snapshot: PublishedKnowledgeSnapshot) {
+  const impact = databaseImpact(snapshot);
+  const hotspots = impact.tables
+    .map((entry) => {
+      const writerApps = entry.apps
+        .filter((a) => a.ops.includes('WRITE'))
+        .map((a) => a.appId)
+        .sort();
+      const readerApps = entry.apps
+        .filter((a) => a.ops.includes('READ'))
+        .map((a) => a.appId)
+        .sort();
+      const hasRuntimeAudit = entry.apps.some((a) => a.source === 'runtime_audit');
+      return {
+        table: entry.table,
+        waveLock: entry.waveLock,
+        runtimeReadsPerDay: entry.runtimeReadsPerDay,
+        appCount: entry.apps.length,
+        writerApps,
+        readerApps,
+        hasRuntimeAudit,
+        isSharedHotspot: entry.apps.length >= 2,
+        multiWriterConflict: writerApps.length >= 2,
+      };
+    })
+    .filter((h) => h.isSharedHotspot || h.hasRuntimeAudit)
+    .sort((a, b) => b.appCount - a.appCount || a.table.localeCompare(b.table));
+  return {
+    snapshotId: impact.snapshotId,
+    publishedAt: impact.publishedAt,
+    source: impact.source,
+    hotspots,
+  };
+}

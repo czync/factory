@@ -4,13 +4,17 @@ import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   parseGitPorcelainPaths,
+  scanDiffForSilentKillers,
   verifyEvidenceManifestContent,
   verifyHardenedDockerfileContent,
   verifyHarnessPipelineContent,
   verifyRuntimeEvidenceContent,
+  verifyWaveGateContent,
   verifyWp00BaselineContent,
   verifyWp04DbAlignmentContent,
 } from '../../../../packages/agent-kit/engine/deterministicCheck.ts';
+import type { SilentKillerRule } from '../../../../packages/agent-kit/engine/deterministicCheck.ts';
+import { checkUnregisteredSharedTableWrites } from '../../../../packages/scanner/gate.ts';
 import type { ReviewJob } from '../contract.ts';
 import { converse } from '../aws.ts';
 import {
@@ -44,6 +48,7 @@ interface GuardrailDefinition {
     pattern: string;
     remediation: string;
   }>;
+  silentKillerRules: SilentKillerRule[];
 }
 
 interface AgentKitManifest {
@@ -202,11 +207,37 @@ function parseGuardrails(value: unknown): GuardrailDefinition {
         ];
       })
     : [];
+  const silentKillerRules: SilentKillerRule[] = Array.isArray(row.silentKillerRules)
+    ? row.silentKillerRules.flatMap((item) => {
+        const rule = asObject(item);
+        const severity = asString(rule.severity);
+        if (
+          typeof rule.id !== 'string' ||
+          typeof rule.title !== 'string' ||
+          typeof rule.pattern !== 'string' ||
+          typeof rule.remediation !== 'string' ||
+          (severity !== 'error' && severity !== 'warn')
+        ) {
+          return [];
+        }
+        return [
+          {
+            id: rule.id,
+            title: rule.title,
+            extensions: asStringArray(rule.extensions),
+            pattern: rule.pattern,
+            remediation: rule.remediation,
+            severity: severity === 'error' ? 'error' : 'warn',
+          },
+        ];
+      })
+    : [];
   return {
     frozenPaths,
     requiredCommitTrailers,
     asIsMaxChangedFilesWarning: warning,
     excuseCommentRules,
+    silentKillerRules,
   };
 }
 
@@ -517,6 +548,7 @@ export function runDeterministicChecks(root: string, job: ReviewJob): Stage1Resu
     );
   }
 
+  const rawDiff = diffText(root, job);
   for (const rule of guardrails.excuseCommentRules) {
     let pattern: RegExp;
     try {
@@ -524,7 +556,7 @@ export function runDeterministicChecks(root: string, job: ReviewJob): Stage1Resu
     } catch {
       continue;
     }
-    const addedLines = diffText(root, job)
+    const addedLines = rawDiff
       .split(/\r?\n/)
       .filter((line) => line.startsWith('+') && !line.startsWith('+++'));
     const hits = addedLines.some((line) => pattern.test(line)) ? ['PR diff'] : [];
@@ -532,6 +564,70 @@ export function runDeterministicChecks(root: string, job: ReviewJob): Stage1Resu
       hits.length > 0
         ? check(rule.id, 'WP-01', rule.severity, rule.title, hits, rule.remediation)
         : pass(rule.id, 'WP-01', rule.severity, rule.title),
+    );
+  }
+
+  const silentHits = scanDiffForSilentKillers(rawDiff, guardrails.silentKillerRules);
+  for (const rule of guardrails.silentKillerRules) {
+    const matched = silentHits.filter((h) => h.ruleId === rule.id);
+    checks.push(
+      matched.length > 0
+        ? check(
+            rule.id,
+            'WP-04',
+            rule.severity,
+            rule.title,
+            matched.map((m) => `${m.filePath}: ${m.line}`),
+            rule.remediation,
+          )
+        : pass(rule.id, 'WP-04', rule.severity, rule.title),
+    );
+  }
+
+  const wp04Gate = checkUnregisteredSharedTableWrites({ root, appId: job.appId });
+  if (wp04Gate.checked) {
+    checks.push(
+      wp04Gate.ok
+        ? pass('GUARD-WP04-WRITE', 'WP-04', 'error', wp04Gate.reason)
+        : check(
+            'GUARD-WP04-WRITE',
+            'WP-04',
+            'error',
+            wp04Gate.reason,
+            wp04Gate.violations.map(
+              (v) => `${v.table} (${v.access}) ${v.evidencePaths.join(', ')}`.trim(),
+            ),
+            'Register the shared table in .factory/wp04-db-alignment.json and align wave single-writer ownership before merging.',
+          ),
+    );
+    if (wp04Gate.unknownDiagnostics.length > 0) {
+      checks.push(
+        check(
+          'GUARD-WP04-REVIEW',
+          'WP-04',
+          'warn',
+          `${wp04Gate.unknownDiagnostics.length} dynamic/unparsed SQL diagnostic(s) require SME REVIEW`,
+          wp04Gate.unknownDiagnostics.map((d) => `${d.filePath}:${d.line} [${d.code}] ${d.message}`),
+          'Attach SME attestation or runtime evidence before cutover; LLM hypotheses cannot clear UNKNOWN blockers.',
+        ),
+      );
+    }
+  }
+
+  const waveGatePath = resolve(root, '.factory/wave-gate.json');
+  if (existsSync(waveGatePath) && statSync(waveGatePath).isFile()) {
+    const wgRes = verifyWaveGateContent(readFileSync(waveGatePath, 'utf8'));
+    checks.push(
+      wgRes.ok
+        ? pass('GUARD-WAVE-GATE', 'WP-00', 'error', wgRes.reason, ['.factory/wave-gate.json'])
+        : check(
+            'GUARD-WAVE-GATE',
+            'WP-00',
+            'error',
+            wgRes.reason,
+            ['.factory/wave-gate.json'],
+            'Complete all 6 slots in .factory/wave-gate.json (including post-first-write rollback drill & DBA sign-off).',
+          ),
     );
   }
 

@@ -13,12 +13,16 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import {
   parseGitPorcelainPaths,
+  scanDiffForSilentKillers,
   verifyGoldenMasterEvidenceContent,
   verifyHardenedDockerfileContent,
   verifyHarnessPipelineContent,
+  verifyWaveGateContent,
   verifyWp00BaselineContent,
   verifyWp04DbAlignmentContent,
 } from '../../../agent-kit/engine/deterministicCheck.ts';
+import type { SilentKillerRule } from '../../../agent-kit/engine/deterministicCheck.ts';
+import { checkUnregisteredSharedTableWrites } from '../../../scanner/gate.ts';
 import {
   AGENT_KIT_DIR,
   APP_ID_PATTERN,
@@ -76,6 +80,7 @@ interface GuardrailsConfig {
   requiredCommitTrailers: string[];
   asIsMaxChangedFilesWarning: number;
   excuseCommentRules: GuardrailExcuseRule[];
+  silentKillerRules?: SilentKillerRule[];
 }
 
 export interface GuardrailCheckSummary {
@@ -1262,6 +1267,15 @@ export async function runVerifyCommand(
               console.log(`         → ${rule.remediation}`);
             }
           }
+          const silentHits = scanDiffForSilentKillers(diffRes.stdout, config.silentKillerRules ?? []);
+          for (const hit of silentHits) {
+            if (hit.severity === 'error') errors++;
+            else warnings++;
+            console.log(
+              `  [${hit.severity.toUpperCase()}] ${hit.ruleId} ${hit.title} (${hit.filePath})`,
+            );
+            console.log(`         → ${hit.remediation}`);
+          }
         }
       } else if (diffRes.status !== 0 || diffRes.error) {
         errors++;
@@ -1270,6 +1284,41 @@ export async function runVerifyCommand(
     } else {
       errors++;
       console.log('  [ERROR] GUARD-GIT Unable to run git status');
+    }
+
+    const wp04Gate = checkUnregisteredSharedTableWrites({
+      root,
+      appId: derivedApp?.appId ?? 'UNBOUND-APP',
+    });
+    if (wp04Gate.checked) {
+      if (!wp04Gate.ok) {
+        errors++;
+        console.log(`  [ERROR] GUARD-WP04-WRITE ${wp04Gate.reason}`);
+        for (const v of wp04Gate.violations) {
+          console.log(
+            `         → ${v.table} (${v.access}) at ${v.evidencePaths.join(', ') || 'transitive trigger/proc'}`,
+          );
+        }
+      } else {
+        console.log(`  [PASS]  GUARD-WP04-WRITE ${wp04Gate.reason}`);
+      }
+      if (wp04Gate.unknownDiagnostics.length > 0) {
+        warnings++;
+        console.log(
+          `  [WARN]  GUARD-WP04-REVIEW ${wp04Gate.unknownDiagnostics.length} dynamic/unparsed SQL diagnostic(s) require SME REVIEW`,
+        );
+      }
+    }
+
+    const waveGatePath = resolve(root, '.factory/wave-gate.json');
+    if (existsSync(waveGatePath)) {
+      const wgRes = verifyWaveGateContent(readFileSync(waveGatePath, 'utf8'));
+      if (!wgRes.ok) {
+        errors++;
+        console.log(`  [ERROR] GUARD-WAVE-GATE ${wgRes.reason}`);
+      } else {
+        console.log(`  [PASS]  GUARD-WAVE-GATE ${wgRes.reason}`);
+      }
     }
 
     const logRes = spawnSync('git', ['log', '-1', '--pretty=%B'], {

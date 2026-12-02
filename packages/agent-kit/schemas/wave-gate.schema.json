@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://factory.internal/schemas/wave-gate.schema.json",
+  "title": "Factory Wave Readiness Card (6-Slot Wave Gate)",
+  "description": "Filled once per Wave by Wave Lead + DBA + Ops so individual developers are not burdened per PR.",
+  "type": "object",
+  "required": [
+    "waveId",
+    "sharedTableWriters",
+    "rollbackPlan",
+    "batchWindow",
+    "externalConsumers",
+    "testDataBaseline",
+    "governance"
+  ],
+  "properties": {
+    "waveId": { "type": "string", "minLength": 1 },
+    "sharedTableWriters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["table", "singleWriterOwner"],
+        "properties": {
+          "table": { "type": "string", "minLength": 1 },
+          "singleWriterOwner": { "type": "string", "minLength": 1 },
+          "bridgeStrategy": { "type": "string" }
+        }
+      }
+    },
+    "rollbackPlan": {
+      "type": "object",
+      "required": [
+        "preFirstWriteStrategy",
+        "postFirstWriteStrategy",
+        "dryRunVerified",
+        "dryRunEvidenceRef",
+        "dbaSignOff"
+      ],
+      "properties": {
+        "preFirstWriteStrategy": { "type": "string", "minLength": 1 },
+        "postFirstWriteStrategy": { "type": "string", "minLength": 1 },
+        "dryRunVerified": { "type": "boolean" },
+        "dryRunEvidenceRef": { "type": "string", "minLength": 1 },
+        "dbaSignOff": { "type": "string", "minLength": 1 }
+      }
+    },
+    "batchWindow": {
+      "type": "object",
+      "required": ["deadlineTime", "rerunIdempotencyVerified"],
+      "properties": {
+        "deadlineTime": { "type": "string", "minLength": 1 },
+        "maxDurationRatio": { "type": "number", "exclusiveMinimum": 0 },
+        "rerunIdempotencyVerified": { "type": "boolean" }
+      }
+    },
+    "externalConsumers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "owner", "sampleVerified"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "owner": { "type": "string", "minLength": 1 },
+          "sampleVerified": { "type": "boolean" }
+        }
+      }
+    },
+    "testDataBaseline": {
+      "type": "object",
+      "required": ["fixtureDatasetSha256", "crossTableIntegrityPreserved"],
+      "properties": {
+        "fixtureDatasetSha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "naturalNoiseBaselineRef": { "type": "string" },
+        "crossTableIntegrityPreserved": { "type": "boolean" }
+      }
+    },
+    "governance": {
+      "type": "object",
+      "required": ["smeOwner", "decommissionCriteria"],
+      "properties": {
+        "smeOwner": { "type": "string", "minLength": 1 },
+        "decommissionCriteria": { "type": "string", "minLength": 1 },
+        "observationPeriodDays": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

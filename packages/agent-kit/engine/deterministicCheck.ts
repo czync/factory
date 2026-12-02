@@ -17,8 +17,85 @@ export interface RuntimeVerifyEvidence {
   targetRunId?: string;
   diffClusters: number;
   unexplainedDiffClusters: number;
+  recordLevelDiffCount?: number;
+  controlTotalDiff?: number;
+  legacyDurationMs?: number;
+  targetDurationMs?: number;
+  maxDurationRatio?: number;
   blockedReason?: string;
   verifiedAt: string;
+}
+
+export interface SilentKillerRule {
+  id: string;
+  severity: 'error' | 'warn';
+  title: string;
+  extensions: string[];
+  pattern: string;
+  remediation: string;
+}
+
+export interface SilentKillerHit {
+  ruleId: string;
+  severity: 'error' | 'warn';
+  title: string;
+  filePath: string;
+  line: string;
+  remediation: string;
+}
+
+export function scanDiffForSilentKillers(
+  diffText: string,
+  rules: SilentKillerRule[],
+): SilentKillerHit[] {
+  if (!diffText || rules.length === 0) return [];
+  const compiled = rules.flatMap((rule) => {
+    try {
+      return [
+        {
+          rule,
+          regex: new RegExp(rule.pattern, 'i'),
+          exts: rule.extensions.map((e) => e.toLowerCase()),
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+
+  const hits: SilentKillerHit[] = [];
+  let currentFile = '';
+  for (const rawLine of diffText.split(/\r?\n/)) {
+    if (rawLine.startsWith('+++ b/')) {
+      currentFile = rawLine.slice(6).trim();
+      continue;
+    }
+    if (rawLine.startsWith('+++ ')) {
+      currentFile = rawLine.slice(4).trim();
+      continue;
+    }
+    if (!rawLine.startsWith('+') || rawLine.startsWith('+++')) continue;
+    const added = rawLine.slice(1);
+    const trimmed = added.trim();
+    if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('--')) {
+      continue;
+    }
+    const lowerFile = currentFile.toLowerCase();
+    for (const item of compiled) {
+      if (item.exts.length > 0 && !item.exts.some((ext) => lowerFile.endsWith(ext))) continue;
+      if (item.regex.test(added)) {
+        hits.push({
+          ruleId: item.rule.id,
+          severity: item.rule.severity,
+          title: item.rule.title,
+          filePath: currentFile || 'PR diff',
+          line: trimmed.slice(0, 140),
+          remediation: item.rule.remediation,
+        });
+      }
+    }
+  }
+  return hits;
 }
 
 const SHA256_HEX = /^[a-f0-9]{64}$/i;
@@ -293,6 +370,7 @@ export function verifyWp00BaselineContent(
 export function verifyRuntimeEvidenceContent(
   content: string,
   expectedHeadSha?: string,
+  opts: { requireFinancialMetrics?: boolean; defaultMaxDurationRatio?: number } = {},
 ): { status: 'PASS' | 'FAIL' | 'BLOCKED'; reason: string; evidence?: RuntimeVerifyEvidence } {
   let parsed: RuntimeVerifyEvidence;
   try {
@@ -338,10 +416,163 @@ export function verifyRuntimeEvidenceContent(
       evidence: parsed,
     };
   }
+  if (
+    opts.requireFinancialMetrics &&
+    (typeof parsed.recordLevelDiffCount !== 'number' || typeof parsed.controlTotalDiff !== 'number')
+  ) {
+    return {
+      status: 'FAIL',
+      reason:
+        'Financial dual-run parity requires both recordLevelDiffCount and controlTotalDiff (control total alone cannot mask offsetting errors)',
+      evidence: parsed,
+    };
+  }
+  if (typeof parsed.recordLevelDiffCount === 'number' && parsed.recordLevelDiffCount > 0) {
+    return {
+      status: 'FAIL',
+      reason: `Record-level reconciliation failed with ${parsed.recordLevelDiffCount} mismatched transaction(s)`,
+      evidence: parsed,
+    };
+  }
+  if (typeof parsed.controlTotalDiff === 'number' && parsed.controlTotalDiff !== 0) {
+    return {
+      status: 'FAIL',
+      reason: `Control total mismatch detected (controlTotalDiff=${parsed.controlTotalDiff})`,
+      evidence: parsed,
+    };
+  }
+  if (
+    typeof parsed.legacyDurationMs === 'number' &&
+    typeof parsed.targetDurationMs === 'number' &&
+    parsed.legacyDurationMs > 0
+  ) {
+    const maxRatio = parsed.maxDurationRatio ?? opts.defaultMaxDurationRatio ?? 1.5;
+    const ratio = parsed.targetDurationMs / parsed.legacyDurationMs;
+    if (ratio > maxRatio) {
+      return {
+        status: 'FAIL',
+        reason: `Batch/runtime duration regression: target (${parsed.targetDurationMs}ms) is ${ratio.toFixed(2)}x legacy (${parsed.legacyDurationMs}ms), exceeding ${maxRatio}x threshold`,
+        evidence: parsed,
+      };
+    }
+  }
   return {
     status: 'PASS',
     reason: `${parsed.mode} passed (comparator=${parsed.comparatorVersion}, diffClusters=${parsed.diffClusters}, unexplained=0)`,
     evidence: parsed,
+  };
+}
+
+/**
+ * Verify wave-level 6-slot readiness card (`.factory/wave-gate.json`) owned by Wave Lead / DBA / Ops.
+ */
+export function verifyWaveGateContent(
+  content: string,
+  expectedWaveId?: string,
+): DeterministicCheckOutcome {
+  let parsed: Record<string, unknown>;
+  try {
+    const raw = JSON.parse(content) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, reason: 'wave-gate.json must be a JSON object' };
+    }
+    parsed = raw as Record<string, unknown>;
+  } catch {
+    return { ok: false, reason: 'wave-gate.json is not valid JSON' };
+  }
+
+  if (typeof parsed.waveId !== 'string' || !parsed.waveId.trim()) {
+    return { ok: false, reason: 'wave-gate.json missing waveId' };
+  }
+  if (expectedWaveId && parsed.waveId.toUpperCase() !== expectedWaveId.toUpperCase()) {
+    return {
+      ok: false,
+      reason: `waveId mismatch (manifest=${parsed.waveId}, expected=${expectedWaveId})`,
+    };
+  }
+
+  // Slot 1: Shared table single writer ownership
+  if (!Array.isArray(parsed.sharedTableWriters)) {
+    return { ok: false, reason: 'Slot 1 missing sharedTableWriters array' };
+  }
+  for (const item of parsed.sharedTableWriters) {
+    const row = item as Record<string, unknown>;
+    if (!row || typeof row.table !== 'string' || typeof row.singleWriterOwner !== 'string' || !row.singleWriterOwner.trim()) {
+      return { ok: false, reason: 'Slot 1 sharedTableWriters entries must specify table and singleWriterOwner' };
+    }
+  }
+
+  // Slot 2: Post-first-write rollback drill
+  const rollback = parsed.rollbackPlan as Record<string, unknown> | undefined;
+  if (!rollback || typeof rollback !== 'object') {
+    return { ok: false, reason: 'Slot 2 missing rollbackPlan' };
+  }
+  if (typeof rollback.preFirstWriteStrategy !== 'string' || !rollback.preFirstWriteStrategy.trim()) {
+    return { ok: false, reason: 'Slot 2 rollbackPlan missing preFirstWriteStrategy' };
+  }
+  if (typeof rollback.postFirstWriteStrategy !== 'string' || !rollback.postFirstWriteStrategy.trim()) {
+    return { ok: false, reason: 'Slot 2 rollbackPlan missing postFirstWriteStrategy' };
+  }
+  if (rollback.dryRunVerified !== true || typeof rollback.dryRunEvidenceRef !== 'string' || !rollback.dryRunEvidenceRef.trim()) {
+    return {
+      ok: false,
+      reason: 'Slot 2 rollbackPlan cannot be marked ready without dryRunVerified=true and dryRunEvidenceRef',
+    };
+  }
+  if (typeof rollback.dbaSignOff !== 'string' || !rollback.dbaSignOff.trim()) {
+    return { ok: false, reason: 'Slot 2 rollbackPlan missing dbaSignOff' };
+  }
+
+  // Slot 3: Batch window & rerun idempotency
+  const batch = parsed.batchWindow as Record<string, unknown> | undefined;
+  if (!batch || typeof batch !== 'object') {
+    return { ok: false, reason: 'Slot 3 missing batchWindow' };
+  }
+  if (typeof batch.deadlineTime !== 'string' || !batch.deadlineTime.trim()) {
+    return { ok: false, reason: 'Slot 3 batchWindow missing deadlineTime' };
+  }
+  if (batch.rerunIdempotencyVerified !== true) {
+    return { ok: false, reason: 'Slot 3 batchWindow requires rerunIdempotencyVerified=true' };
+  }
+
+  // Slot 4: External consumers outside 78-app list
+  if (!Array.isArray(parsed.externalConsumers)) {
+    return { ok: false, reason: 'Slot 4 missing externalConsumers array' };
+  }
+  for (const c of parsed.externalConsumers) {
+    const consumer = c as Record<string, unknown>;
+    if (!consumer || typeof consumer.name !== 'string' || typeof consumer.owner !== 'string' || consumer.sampleVerified !== true) {
+      return { ok: false, reason: 'Slot 4 externalConsumers entries require name, owner, and sampleVerified=true' };
+    }
+  }
+
+  // Slot 5: Test data & natural noise baseline
+  const data = parsed.testDataBaseline as Record<string, unknown> | undefined;
+  if (!data || typeof data !== 'object') {
+    return { ok: false, reason: 'Slot 5 missing testDataBaseline' };
+  }
+  if (typeof data.fixtureDatasetSha256 !== 'string' || !SHA256_HEX.test(data.fixtureDatasetSha256)) {
+    return { ok: false, reason: 'Slot 5 testDataBaseline missing valid fixtureDatasetSha256' };
+  }
+  if (data.crossTableIntegrityPreserved !== true) {
+    return { ok: false, reason: 'Slot 5 testDataBaseline requires crossTableIntegrityPreserved=true' };
+  }
+
+  // Slot 6: SME capacity & legacy decommission criteria
+  const gov = parsed.governance as Record<string, unknown> | undefined;
+  if (!gov || typeof gov !== 'object') {
+    return { ok: false, reason: 'Slot 6 missing governance' };
+  }
+  if (typeof gov.smeOwner !== 'string' || !gov.smeOwner.trim()) {
+    return { ok: false, reason: 'Slot 6 governance missing smeOwner' };
+  }
+  if (typeof gov.decommissionCriteria !== 'string' || !gov.decommissionCriteria.trim()) {
+    return { ok: false, reason: 'Slot 6 governance missing decommissionCriteria' };
+  }
+
+  return {
+    ok: true,
+    reason: `Wave ${parsed.waveId} readiness card verified (6/6 slots green, rollback drill=${String(rollback.dryRunEvidenceRef)})`,
   };
 }
 
