@@ -30,7 +30,7 @@ export async function runStatusCommand(dir: string | undefined, opts: { json?: b
     nextActions.push({ reason: 'Build a fact bundle from this checkout', argv: ['factory', 'scan', '.'] });
   } else {
     nextActions.push({ reason: 'Inspect this scan offline', argv: ['factory', 'graph', bundle.appId, '--local', '.factory/bundle', '--json'] });
-    nextActions.push({ reason: 'Export Graphify-compatible graph JSON from this scan', argv: ['factory', 'graph-export', '.factory/bundle'] });
+    nextActions.push({ reason: 'Export Graphify-compatible graph JSON from this scan', argv: ['factory', 'graph', 'export', '.factory/bundle'] });
   }
   const kitLockPresent = existsSync(resolveContainedPath(root, '.factory/agent-kit.lock.json'));
   if (!kitLockPresent) nextActions.push({ reason: 'Install repository agent instructions', argv: ['factory', 'kit', 'sync', '.'] });

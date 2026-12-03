@@ -11,6 +11,7 @@ import {
   runKitPrincipleCommand,
   runKitSyncCommand,
 } from './commands/kitSync.ts';
+import { registerHarnessCommands } from './commands/harness.ts';
 import { runOnboardCommand } from './commands/onboard.ts';
 import { runScanCommand } from './commands/scan.ts';
 import { runStatusCommand } from './commands/status.ts';
@@ -66,7 +67,96 @@ function cdpPortOption(): Option {
     .default('9222');
 }
 
+function registerPortalCommands(
+  parent: Command,
+  names: { prefill: string; recorder: string },
+  hidden: boolean,
+) {
+  const opts = hidden ? { hidden: true } : undefined;
+  const place = (cmd: Command) => (hidden ? cmd.helpGroup('Application delivery:') : cmd);
+
+  place(parent.command(`record <portal>`, opts))
+    .description(
+      'Record a live browser form fill via Chrome CDP into ~/.factory/recordings/<portal>.recorded.json',
+    )
+    .requiredOption(
+      '--app <appId>',
+      'Reference app ID used to auto-parameterize recorded values, e.g. APP-012',
+    )
+    .addOption(cdpPortOption())
+    .option('--target-id <id>', 'Explicit Chrome CDP target ID to record')
+    .option('--url-prefix <url>', 'Expected HTTPS origin/path prefix of target portal tab')
+    .option('--include-static', 'Preserve non-sensitive unmatched static field values', false)
+    .option('-o, --out <file>', 'Output path for generated recipe JSON')
+    .option('--dry-run', 'Print a sample recipe to stdout, or write it to --out', false)
+    .action(async (portal: string, commandOpts) => {
+      await runRecordPortalCommand(portal, commandOpts);
+    });
+
+  place(parent.command('inspect-form', opts))
+    .description(
+      'Extract visible non-sensitive form controls (labels, names, selectors, options) from a Chrome CDP tab',
+    )
+    .addOption(cdpPortOption())
+    .option('--target-id <id>', 'Explicit Chrome CDP target ID')
+    .option('--url-prefix <url>', 'Expected HTTPS origin/path prefix of target tab')
+    .option('-o, --out <file>', 'Optional output file for extracted form schema JSON')
+    .action(async (commandOpts) => {
+      await runInspectFormCommand(commandOpts);
+    });
+
+  place(parent.command('from-har <harFile>', opts))
+    .description(
+      'Export sanitized POST/PUT/PATCH payloads from a HAR capture as a *.har-payload.json report (incompatible with --recipe-file)',
+    )
+    .requiredOption(
+      '--app <appId>',
+      'Reference app ID used to parameterize payload values, e.g. APP-012',
+    )
+    .option(
+      '-o, --out <file>',
+      'Output path for the HAR payload report (default: <app>.har-payload.json)',
+    )
+    .action(async (harFile: string, commandOpts) => {
+      await runFromHarCommand(harFile, commandOpts);
+    });
+
+  place(parent.command(`${names.prefill} <appId>`, opts))
+    .description(
+      'Generate a ServiceNow Catalog Item deep-link with sysparm_variable_values prefilled (Zero-CDP T1)',
+    )
+    .option('--base-url <url>', 'ServiceNow instance HTTPS URL')
+    .option('--sys-id <id>', 'ServiceNow Catalog Item 32-char hex sys_id')
+    .action((appId: string, commandOpts) => {
+      runPrefillUrlCommand(appId, commandOpts);
+    });
+
+  place(parent.command('bookmarklet <appId>', opts))
+    .description('Generate a Zero-CDP autofill bookmarklet for locked-down Win11 browsers (T2)')
+    .addOption(
+      new Option('-p, --portal <portal>', 'Portal recipe')
+        .choices(['sailpoint', 'cyberark', 'servicenow'])
+        .default('sailpoint'),
+    )
+    .option('--sys-id <id>', 'ServiceNow catalog item sys_id (or SERVICENOW_CAT_ITEM_SYS_ID)')
+    .option('--recipe-file <file>', 'Standalone recorded portal recipe JSON file')
+    .option('--html <file>', 'Optional output HTML file with a properly escaped bookmark link')
+    .action((appId: string, commandOpts) => {
+      runBookmarkletCommand(appId, commandOpts);
+    });
+
+  place(parent.command(names.recorder, opts))
+    .description(
+      'Generate a Zero-CDP in-browser recorder bookmarklet that auto-parameterizes sanitized inputs (T2)',
+    )
+    .requiredOption('--app <appId>', 'Reference app ID for auto-parameterization, e.g. APP-012')
+    .action((commandOpts) => {
+      runBookmarkletRecorderCommand(commandOpts);
+    });
+}
+
 const program = new Command();
+registerHarnessCommands(program);
 
 program
   .name('factory')
@@ -77,6 +167,7 @@ program
 
 program
   .command('onboard <appId>')
+  .helpGroup('Application delivery:')
   .description(
     'Run cross-system onboarding (GHE API, Harness API, and local Chrome CDP Portal Autofill)',
   )
@@ -113,93 +204,27 @@ program
     await runOnboardCommand(appId, opts);
   });
 
-program
-  .command('record <portal>')
+const portal = program
+  .command('portal')
   .description(
-    'Record a live browser form fill via Chrome CDP into ~/.factory/recordings/<portal>.recorded.json',
+    'Record and prefill locked-down portal forms. The bookmarklet fills the form and does not submit it.',
   )
-  .requiredOption(
-    '--app <appId>',
-    'Reference app ID used to auto-parameterize recorded values, e.g. APP-012',
-  )
-  .addOption(cdpPortOption())
-  .option('--target-id <id>', 'Explicit Chrome CDP target ID to record')
-  .option('--url-prefix <url>', 'Expected HTTPS origin/path prefix of target portal tab')
-  .option('--include-static', 'Preserve non-sensitive unmatched static field values', false)
-  .option('-o, --out <file>', 'Output path for generated recipe JSON')
-  .option('--dry-run', 'Print a sample recipe to stdout, or write it to --out', false)
-  .action(async (portal: string, opts) => {
-    await runRecordPortalCommand(portal, opts);
-  });
-
-program
-  .command('inspect-form')
-  .description(
-    'Extract visible non-sensitive form controls (labels, names, selectors, options) from a Chrome CDP tab',
-  )
-  .addOption(cdpPortOption())
-  .option('--target-id <id>', 'Explicit Chrome CDP target ID')
-  .option('--url-prefix <url>', 'Expected HTTPS origin/path prefix of target tab')
-  .option('-o, --out <file>', 'Optional output file for extracted form schema JSON')
-  .action(async (opts) => {
-    await runInspectFormCommand(opts);
-  });
-
-program
-  .command('from-har <harFile>')
-  .description(
-    'Export sanitized POST/PUT/PATCH payloads from a HAR capture as a *.har-payload.json report (incompatible with --recipe-file)',
-  )
-  .requiredOption(
-    '--app <appId>',
-    'Reference app ID used to parameterize payload values, e.g. APP-012',
-  )
-  .option(
-    '-o, --out <file>',
-    'Output path for the HAR payload report (default: <app>.har-payload.json)',
-  )
-  .action(async (harFile: string, opts) => {
-    await runFromHarCommand(harFile, opts);
-  });
-
-program
-  .command('prefill-url <appId>')
-  .description(
-    'Generate a ServiceNow Catalog Item deep-link with sysparm_variable_values prefilled (Zero-CDP T1)',
-  )
-  .option('--base-url <url>', 'ServiceNow instance HTTPS URL')
-  .option('--sys-id <id>', 'ServiceNow Catalog Item 32-char hex sys_id')
-  .action((appId: string, opts) => {
-    runPrefillUrlCommand(appId, opts);
-  });
-
-program
-  .command('bookmarklet <appId>')
-  .description('Generate a Zero-CDP autofill bookmarklet for locked-down Win11 browsers (T2)')
-  .addOption(
-    new Option('-p, --portal <portal>', 'Portal recipe')
-      .choices(['sailpoint', 'cyberark', 'servicenow'])
-      .default('sailpoint'),
-  )
-  .option('--sys-id <id>', 'ServiceNow catalog item sys_id (or SERVICENOW_CAT_ITEM_SYS_ID)')
-  .option('--recipe-file <file>', 'Standalone recorded portal recipe JSON file')
-  .option('--html <file>', 'Optional output HTML file with a properly escaped bookmark link')
-  .action((appId: string, opts) => {
-    runBookmarkletCommand(appId, opts);
-  });
-
-program
-  .command('bookmarklet-recorder')
-  .description(
-    'Generate a Zero-CDP in-browser recorder bookmarklet that auto-parameterizes sanitized inputs (T2)',
-  )
-  .requiredOption('--app <appId>', 'Reference app ID for auto-parameterization, e.g. APP-012')
-  .action((opts) => {
-    runBookmarkletRecorderCommand(opts);
-  });
+  .helpGroup('Application delivery:');
+portal.addHelpText(
+  'after',
+  `
+Examples:
+  $ factory portal bookmarklet APP-014 --portal sailpoint
+  $ factory portal prefill APP-014
+  $ factory portal record sailpoint --app APP-012 --dry-run
+`,
+);
+registerPortalCommands(portal, { prefill: 'prefill', recorder: 'recorder' }, false);
+registerPortalCommands(program, { prefill: 'prefill-url', recorder: 'bookmarklet-recorder' }, true);
 
 program
   .command('batch-pr')
+  .helpGroup('Code migration:')
   .description(
     'Generate deterministic mechanical PRs across multiple repositories from @factory/agent-kit',
   )
@@ -228,6 +253,7 @@ program
 
 program
   .command('verify [dir]')
+  .helpGroup('Code migration:')
   .description('Run deterministic @factory/agent-kit Work Package checks (WP-00 ~ WP-04)')
   .option('--wp <wp>', 'Filter rules by Work Package, e.g. WP-00 or WP-01')
   .option('--app <appId>', 'Bind or verify application ownership (required for --init-baseline)')
@@ -256,6 +282,7 @@ program
 
 const kitCmd = program
   .command('kit')
+  .helpGroup('Code migration:')
   .description('Manage and project @factory/agent-kit into target repositories');
 
 kitCmd
@@ -301,6 +328,7 @@ kitCmd
 
 program
   .command('scan [dir]')
+  .helpGroup('Code migration:')
   .description('Scan NetCOBOL, ASE DDL and schedules into a versioned fact bundle')
   .option('--app-id <id>', 'Owning application identifier')
   .option(
@@ -317,8 +345,13 @@ program
   .option('--server <url>', 'factory-server URL', parseHttpServerUrl, DEFAULT_SERVER)
   .action(async (dir: string | undefined, opts) => runScanCommand(dir ?? '.', opts));
 
-program
+async function exportGraph(bundleDir?: string) {
+  await runGraphExportCommand(bundleDir ?? '.factory/bundle');
+}
+
+const graphCmd = program
   .command('graph <nodeId>')
+  .helpGroup('Code migration:')
   .description(
     'Query CodeGraph blast radius, Sybase shared locks, and OpenWiki claims from factory-server',
   )
@@ -329,22 +362,38 @@ program
     await runGraphCommand(nodeId, opts);
   });
 
+graphCmd
+  .command('export [bundleDir]')
+  .description(
+    'Export resolved dependencies from a scan bundle as Graphify node-link JSON on stdout',
+  )
+  .action(exportGraph);
+
 program
-  .command('graph-export [bundleDir]')
-  .description('Export resolved dependencies from a scan bundle as Graphify node-link JSON on stdout')
-  .action(async (bundleDir: string | undefined) => {
-    await runGraphExportCommand(bundleDir ?? '.factory/bundle');
-  });
+  .command('graph-export [bundleDir]', { hidden: true })
+  .helpGroup('Code migration:')
+  .description(
+    'Export resolved dependencies from a scan bundle as Graphify node-link JSON on stdout',
+  )
+  .action(exportGraph);
 
 program
   .command('status [dir]')
-  .description('Inspect the local scan bundle, Agent Kit lock, and WP-00 baseline; list next commands to run from the repository root (auto-detected in Git)')
+  .helpGroup('Application delivery:')
+  .description(
+    'Inspect the local scan bundle, Agent Kit lock, and WP-00 baseline; list next commands to run from the repository root (auto-detected in Git)',
+  )
   .option('--json', 'Print repository state, problems and nextActions with argument arrays as JSON')
-  .option('--server <url>', 'Also check Factory server health and MCP discovery', parseHttpServerUrl)
+  .option(
+    '--server <url>',
+    'Also check Factory server health and MCP discovery',
+    parseHttpServerUrl,
+  )
   .action(runStatusCommand);
 
 program
   .command('mcp-config')
+  .helpGroup('Local services:')
   .description(
     'Print ready-to-paste MCP client configuration for VS Code (.vscode/mcp.json), Cursor (.cursor/mcp.json), or Copilot (.mcp.json)',
   )
@@ -477,6 +526,7 @@ function attachChildLifecycle(child: ReturnType<typeof spawn>, label: string): v
 
 program
   .command('server')
+  .helpGroup('Local services:')
   .description(
     `Start the shared factory-server (loopback-bound Hono REST API + ${MCP_TOOL_COUNT} read-only MCP tools)`,
   )
@@ -507,6 +557,7 @@ program
 
 program
   .command('ui')
+  .helpGroup('Local services:')
   .description('Launch the factory Linear / Raycast web workspace (Vite dev server)')
   .option('-p, --port <port>', 'Port to listen on', parsePortString, '5173')
   .action((opts: { port: string }) => {
@@ -516,6 +567,19 @@ program
     });
     attachChildLifecycle(child, 'Vite UI');
   });
+
+program.addHelpText(
+  'after',
+  `
+Examples:
+  $ factory onboard APP-014
+  $ factory harness run APP-014 --flow full-onboard --dry-run
+  $ factory harness run APP-014 --pipeline dev-ci --watch
+  $ factory harness execution evidence <executionId> --project app_014_custody_recon
+  $ factory portal bookmarklet APP-014 --portal sailpoint
+  $ factory verify . --app APP-014 --write-evidence
+`,
+);
 
 try {
   await program.parseAsync(process.argv);

@@ -114,7 +114,7 @@ export function buildRecorderBookmarklet(appId: string): { appId: string; bookma
 
 export function runPrefillUrlCommand(appId: string, opts: ServiceNowUrlOptions): void {
   const { appId: validAppId, url, variables } = buildServiceNowPrefillUrl(appId, opts);
-  console.log(`\nfactory prefill-url · ${validAppId} (ServiceNow sysparm_variable_values)\n`);
+  console.log(`\nfactory portal prefill · ${validAppId} (ServiceNow sysparm_variable_values)\n`);
   console.log('Variables:');
   for (const [k, v] of Object.entries(variables)) {
     console.log(`  ${k}: ${v}`);
@@ -142,7 +142,9 @@ export function runBookmarkletCommand(
     return;
   }
 
-  console.log(`\nfactory bookmarklet · ${res.appId} (${res.label} · ${res.fieldCount} fields)\n`);
+  console.log(
+    `\nfactory portal bookmarklet · ${res.appId} (${res.label} · ${res.fieldCount} fields)\n`,
+  );
   console.log(res.bookmarklet);
   console.log(
     '\nPaste as a browser bookmark URL, open the matching portal form, and click once to autofill.\n',
@@ -152,7 +154,7 @@ export function runBookmarkletCommand(
 export function runBookmarkletRecorderCommand(opts: { app: string }): void {
   const res = buildRecorderBookmarklet(opts.app);
   console.log(
-    `\nfactory bookmarklet-recorder · reference=${res.appId} (Zero-CDP in-browser recorder)\n`,
+    `\nfactory portal recorder · reference=${res.appId} (Zero-CDP in-browser recorder)\n`,
   );
   console.log(res.bookmarklet);
   console.log(

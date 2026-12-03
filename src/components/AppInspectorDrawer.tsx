@@ -748,7 +748,7 @@ export function AppInspectorDrawer() {
                   onCopy={() => notifyCopied('wiki sync command')}
                 />
                 <CopyCommandBar
-                  command={`factory scan . --app-id ${unit.code} && factory graph-export > .factory/graph.json`}
+                  command={`factory scan . --app-id ${unit.code} && factory graph export > .factory/graph.json`}
                   onCopy={() => notifyCopied('graph extract command')}
                 />
                 {unit.localCommands.kitUpgrade && (
