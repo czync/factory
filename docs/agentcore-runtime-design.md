@@ -107,7 +107,7 @@ Web UI / CLI ──────►│  3. 生成确定性 runtimeSessionId      
 
 ### 4.1 输入与输出契约（`POST /invocations`）
 
-**输入 Payload（由 `factory-server` 组装）**：
+**输入 Payload（由 `factory-server` 组装，Webhook 派发时自动回填轮次与历史 Finding 处置态）**：
 
 ```json
 {
@@ -118,7 +118,22 @@ Web UI / CLI ──────►│  3. 生成确定性 runtimeSessionId      
   "baseSha": "a1b2c3d...",
   "headSha": "e4f5g6h...",
   "initiatorUser": "a.lin@bank.internal",
-  "mcpServerUrl": "http://factory-server.ecs.internal:4310/mcp"
+  "prTitle": "WP-01: migrate custody batch datasource to Vault",
+  "prBody": "## Intent\n...\n## Testing\n...\n## Rollback\n...",
+  "sourceTool": "copilot-squad",
+  "reviewRound": 2,
+  "previousReviewedHeadSha": "9988776...",
+  "priorFindings": [
+    {
+      "fingerprint": "a1b2c3d4e5f60718",
+      "severity": "HIGH",
+      "category": "MIGRATION_SEMANTICS",
+      "file": "sql/sp_post_nav.sql",
+      "line": 142,
+      "message": "...",
+      "status": "dismissed_fp"
+    }
+  ]
 }
 ```
 
@@ -128,9 +143,12 @@ Web UI / CLI ──────►│  3. 生成确定性 runtimeSessionId      
 {
   "jobId": "rev_20261130_app012_418",
   "verdict": "CHANGES_REQUESTED",
+  "reviewRound": 2,
+  "riskTier": "deep",
+  "escalatedToHuman": false,
   "stage1Deterministic": {
     "passed": true,
-    "agentKitVersion": "2.4.1",
+    "agentKitVersion": "3.0.0",
     "checks": [
       { "wp": "WP-01", "status": "PASS" },
       { "wp": "WP-02", "status": "PASS" },
@@ -139,11 +157,31 @@ Web UI / CLI ──────►│  3. 生成确定性 runtimeSessionId      
   },
   "stage2Semantic": {
     "modelId": "anthropic.claude-sonnet-4-...",
-    "mcpToolsCalled": ["knowledge_graph_impact", "factory_db_dependencies", "agentkit_rules"],
+    "riskTier": "deep",
+    "diffScope": "incremental",
+    "reviewRound": 2,
+    "repoGuideLoaded": ".factory/REVIEW.md",
+    "verifierInvoked": true,
+    "verifierRejectedCount": 1,
+    "explainer": [
+      "Updates sql/sp_post_nav.sql column projection on shared table dbo.NAV_VALUATION_DTL.",
+      "Affects downstream readers APP-014 and APP-022; revert via git revert before DB-Wave-3 cutover."
+    ],
+    "mcpToolsCalled": [
+      "knowledge_graph_impact",
+      "factory_db_dependencies",
+      "agentkit_rules",
+      "agentkit_playbook",
+      "pr_evidence_context",
+      "knowledge_index_read"
+    ],
     "findings": [
       {
+        "fingerprint": "8f31c0a9d2e7b401",
         "severity": "HIGH",
         "category": "SHARED_DB_RISK",
+        "origin": "introduced",
+        "actionability": "blocking",
         "file": "sql/sp_post_nav.sql",
         "line": 142,
         "message": "修改了共享表 dbo.NAV_VALUATION_DTL 的列序，影响 APP-014 与 APP-022（且 DB-Wave-3 尚未就绪）。",
@@ -156,16 +194,21 @@ Web UI / CLI ──────►│  3. 生成确定性 runtimeSessionId      
 }
 ```
 
-### 4.2 内部两阶段执行流程
+### 4.2 内部执行流程（确定性短路 + 3 轮收敛熔断 + 风险分档 + Deep 误报复核）
 
-1. **Workspace 准备**：在系统临时目录下检出目标仓，按 `baseSha` 与 `headSha` 计算变更。
+1. **Workspace 准备**：在系统临时目录下浅检出目标仓的 `baseSha`、`headSha`，若为第 2–3 轮增量重审则尽力补拉 `previousReviewedHeadSha`（force-push 丢失时优雅降级为全量 diff）。
 2. **Stage 1：确定性硬拦截（零 LLM 成本）**
-   - 直接调用 `@factory/agent-kit` 的校验规则：密钥/脏文件（`.mp4`、明文密码）、Dockerfile 非 root 与镜像白名单、Harness/Vault YAML Schema、Commit Trailer。
+   - 直接调用 `@factory/agent-kit` 的校验规则：`GUARD-SECRET`（仅拦本次新增 diff 行，不因老文件历史行误杀 As-Is PR）、Dockerfile 非 root 与健康检查、Harness/Vault YAML Schema、Commit Trailer、`evidence-manifest.json` SHA-256 防篡改。
    - **短路机制**：若 Stage 1 存在 `BLOCKER` 级别错误，直接返回 `verdict: "CHANGES_REQUESTED"`，跳过 Stage 2，节省 Token。
-3. **Stage 2：基于只读上下文的语义预审**
-   - 默认读取 REST 上下文。配置 `FACTORY_PREFER_MCP=1` 后改用只读 MCP 工具。
-   - 执行本地语义检查，并通过 Bedrock Converse 分析变更与上下文。
-4. **清理与返回**：清理临时检出目录，返回结构化 JSON。`factory-server` 保存审查摘要，PR 评论由调用方按需发布。
+3. **收敛保护（Convergence Guardrail）**：
+   - `reviewRound > 3` 时触发硬熔断，直接跳过 Stage 2 LLM 并返回 `escalatedToHuman: true` 与 `CONVERGENCE_LIMIT_REACHED`，防止 Agent 作者与 Review Bot 陷入无限拉锯循环。
+   - 第 2–3 轮自动切换为 **增量重审（`previousReviewedHeadSha..headSha`）**，仅验证上一轮未闭环问题与新改代码，并严格过滤历史已标记为 `dismissed_fp` / `intentional` / `pre_existing` 的 finding fingerprint。
+4. **Stage 2：按风险分档的只读语义与安全预审**
+   - 默认读取 REST 上下文（配置 `FACTORY_PREFER_MCP=1` 后改用只读 MCP 工具，包含全量 `agentkit_rules` 与 `agentkit_playbook`），同时读取目标仓可选 `.factory/REVIEW.md` 及 PR 意图（`prTitle` / `prBody`）。
+   - 对 diff 做**优先级排序与降噪裁剪**（忽略 lockfile / minified 产物，优先保留 `.github/workflows`、`.harness`、`Dockerfile`、COBOL/SQL/JIL）。
+   - 按变更特征自动分档：**`quick`**（小文档/低危配置）、**`standard`**（常规 As-Is）、**`deep`**（Blitzy PR、>1000 新增行、>25 文件、共享 Sybase 表或高危路径）；`deep` 档在主审产出 `HIGH`/`CRITICAL` 阻断项时自动触发独立 **False-Positive Verifier** 二次源码核验。
+   - 严格区分 `origin: "introduced"` 与 `"pre_existing"`：仅新引入的阻断项（`HIGH`/`CRITICAL` 或 `MEDIUM+` `SECURITY_REVIEW`）覆盖 verdict 为 `CHANGES_REQUESTED`，`pre_existing` 作为非阻断技术债提示。
+5. **噪声遥测与清理返回**：清理临时检出目录，返回结构化 JSON 与 30 秒 Change Explainer 摘要。`factory-server` 落库审查结果，并提供 `POST /api/agentcore/reviews/:reviewId/findings/:fingerprint/disposition` 与 `GET /api/agentcore/reviews/metrics` 跟踪误报率与平均收敛轮数（`averageRoundsPerPr`）。
 
 ---
 

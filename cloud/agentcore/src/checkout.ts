@@ -118,6 +118,27 @@ export async function withCheckout<T>(
       remote.url,
       ...new Set(base ? [head, base] : [head]),
     );
+    if (
+      job.workerMode === 'pr-reviewer' &&
+      job.previousReviewedHeadSha &&
+      job.previousReviewedHeadSha !== head &&
+      job.previousReviewedHeadSha !== base
+    ) {
+      try {
+        await git(
+          '-C',
+          root,
+          'fetch',
+          '--quiet',
+          '--no-tags',
+          '--depth=1',
+          remote.url,
+          job.previousReviewedHeadSha,
+        );
+      } catch {
+        // Force-pushed prior commit may no longer be reachable; fall back to full base..head diff.
+      }
+    }
     await git('-C', root, 'checkout', '--quiet', '--detach', head);
     const actual = await git('-C', root, 'rev-parse', 'HEAD');
     if (actual.stdout.trim() !== head) throw Error('Checkout commit mismatch');

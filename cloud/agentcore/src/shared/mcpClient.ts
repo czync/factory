@@ -7,6 +7,7 @@ export const READ_ONLY_MCP_TOOLS = [
   'knowledge_graph_impact',
   'factory_db_dependencies',
   'agentkit_rules',
+  'agentkit_playbook',
   'pr_evidence_context',
 ] as const;
 

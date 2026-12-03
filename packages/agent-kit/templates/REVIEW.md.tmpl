@@ -1,0 +1,17 @@
+# Repository Review Guide (`.factory/REVIEW.md`)
+# Keep this file under 50 lines. Loaded automatically by factory-pr-reviewer Stage 2.
+
+## What Counts as a Failure in This App
+- Any unapproved schema/column-order change to shared Sybase tables listed in `.factory/wp04-db-alignment.json`.
+- Any Solaris-specific path, charset, or AutoSys JIL behavior change without matching `WP-00` / `.factory/runtime-verify.json` parity proof.
+- Any credential, privilege escalation, or Vault/Harness template bypass.
+
+## Ignored / Low-Signal Paths
+- `pnpm-lock.yaml`, `package-lock.json`, generated snapshots, and fixture archives under `test-fixtures/`.
+
+## Reviewer Discipline
+- Do NOT file formatting, naming, or lint nitpicks already enforced by CI/Stage 1.
+- Separate newly `introduced` defects from `pre_existing` legacy code; never block an As-Is PR on untouched legacy lines.
+- Cite concrete `file:line` references only; never guess filenames or symbols.
+- Group recurring issues by defect class in a single finding so all occurrences can be fixed in one pass.
+- When clean, explicitly state "No blocking issues found" in the top-level summary.

@@ -6,6 +6,7 @@ permit (
     AgentCore::Action::"Factory___knowledge_graph_impact",
     AgentCore::Action::"Factory___factory_db_dependencies",
     AgentCore::Action::"Factory___agentkit_rules",
+    AgentCore::Action::"Factory___agentkit_playbook",
     AgentCore::Action::"Factory___pr_evidence_context"
   ],
   resource == AgentCore::Gateway::"${GATEWAY_ARN}"

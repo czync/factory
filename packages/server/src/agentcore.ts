@@ -1,9 +1,22 @@
 import { createHmac, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Invocation, KnowledgeJob, ReviewJob } from '../../../cloud/agentcore/src/contract.ts';
-import { invocationSchema } from '../../../cloud/agentcore/src/contract.ts';
+import type {
+  Invocation,
+  KnowledgeJob,
+  PriorFinding,
+  ReviewJob,
+  ReviewRiskTier,
+  ReviewSourceTool,
+} from '../../../cloud/agentcore/src/contract.ts';
+import {
+  invocationSchema,
+  priorFindingSchema,
+  reviewRiskTiers,
+  reviewSourceTools,
+} from '../../../cloud/agentcore/src/contract.ts';
 import { getPublishedSnapshotId } from './ledger.ts';
 import {
+  listPrReviewSummaries,
   recordAgentCoreDispatchWithStatus,
   recordPrReviewSummary,
   updateAgentCoreDispatch,
@@ -27,6 +40,13 @@ const RawDispatchSchema = z
     prNumber: z.number().int().positive().optional(),
     baseSha: z.string().trim().min(1).max(128).optional(),
     headSha: z.string().trim().min(1).max(128).optional(),
+    prTitle: z.string().trim().min(1).max(256).optional(),
+    prBody: z.string().max(4000).optional(),
+    sourceTool: reviewSourceTools.optional(),
+    reviewRound: z.number().int().min(1).max(20).optional(),
+    previousReviewedHeadSha: z.string().trim().min(1).max(128).optional(),
+    priorFindings: z.array(priorFindingSchema).max(50).optional(),
+    riskTierOverride: reviewRiskTiers.optional(),
     commitSha: z.string().trim().min(1).max(128).optional(),
     previousCommitSha: z.string().trim().min(1).max(128).optional(),
     expectedSnapshotId: z.string().trim().min(1).max(256).nullable().optional(),
@@ -112,6 +132,22 @@ export function normalizeDispatch(raw: unknown): { mode: DispatchMode; job: Invo
     ) {
       throw new Error('PR reviewer dispatch requires prNumber, baseSha, and headSha.');
     }
+    const prTitle = recordString(value('prTitle'));
+    const rawPrBody = value('prBody');
+    const prBody = typeof rawPrBody === 'string' && rawPrBody.length > 0 ? rawPrBody.slice(0, 4000) : undefined;
+    const sourceToolRaw = value('sourceTool');
+    const sourceTool =
+      typeof sourceToolRaw === 'string' ? reviewSourceTools.parse(sourceToolRaw) : undefined;
+    const reviewRoundRaw = value('reviewRound');
+    const reviewRound = typeof reviewRoundRaw === 'number' ? reviewRoundRaw : undefined;
+    const previousReviewedHeadSha = recordString(value('previousReviewedHeadSha'));
+    const priorFindingsRaw = value('priorFindings');
+    const priorFindings = Array.isArray(priorFindingsRaw)
+      ? z.array(priorFindingSchema).max(50).parse(priorFindingsRaw)
+      : undefined;
+    const riskTierRaw = value('riskTierOverride');
+    const riskTierOverride =
+      typeof riskTierRaw === 'string' ? reviewRiskTiers.parse(riskTierRaw) : undefined;
     const job = {
       mode,
       job: {
@@ -119,6 +155,13 @@ export function normalizeDispatch(raw: unknown): { mode: DispatchMode; job: Invo
         prNumber,
         baseSha,
         headSha,
+        ...(prTitle ? { prTitle } : {}),
+        ...(prBody ? { prBody } : {}),
+        ...(sourceTool ? { sourceTool } : {}),
+        ...(reviewRound !== undefined ? { reviewRound } : {}),
+        ...(previousReviewedHeadSha ? { previousReviewedHeadSha } : {}),
+        ...(priorFindings && priorFindings.length > 0 ? { priorFindings } : {}),
+        ...(riskTierOverride ? { riskTierOverride } : {}),
       } as ReviewJob,
     };
     const checked = invocationSchema.safeParse(job.job);
@@ -218,13 +261,123 @@ function summaryFromResult(
   if (returnedJobId !== job.jobId || !verdict || summary === undefined) {
     throw new Error('AgentCore reviewer returned an incomplete review summary.');
   }
+  const reviewRound =
+    typeof object.reviewRound === 'number' && Number.isInteger(object.reviewRound)
+      ? object.reviewRound
+      : job.reviewRound;
+  const rawTier = recordString(object.riskTier);
+  const riskTier: ReviewRiskTier | undefined =
+    rawTier === 'quick' || rawTier === 'standard' || rawTier === 'deep' ? rawTier : undefined;
+  const escalatedToHuman =
+    typeof object.escalatedToHuman === 'boolean' ? object.escalatedToHuman : undefined;
   return {
     jobId: job.jobId,
     appId: job.appId,
     prNumber: job.prNumber,
     headSha: job.headSha,
     verdict,
+    ...(reviewRound !== undefined ? { reviewRound } : {}),
+    ...(riskTier ? { riskTier } : {}),
+    ...(escalatedToHuman !== undefined ? { escalatedToHuman } : {}),
     summary: body,
+  };
+}
+
+function inferSourceTool(pullRequest: Record<string, unknown>): ReviewSourceTool | undefined {
+  const title = recordString(pullRequest.title)?.toLowerCase() ?? '';
+  const head = (pullRequest.head ?? {}) as Record<string, unknown>;
+  const branchRef = recordString(head.ref)?.toLowerCase() ?? '';
+  const labels = Array.isArray(pullRequest.labels)
+    ? pullRequest.labels
+        .map((label) =>
+          label && typeof label === 'object'
+            ? (recordString((label as Record<string, unknown>).name)?.toLowerCase() ?? '')
+            : '',
+        )
+        .join(' ')
+    : '';
+  const haystack = `${title} ${branchRef} ${labels}`;
+  if (haystack.includes('blitzy')) return 'blitzy';
+  if (haystack.includes('copilot')) return 'copilot-squad';
+  return undefined;
+}
+
+function collectConvergenceContext(
+  appId: string,
+  prNumber: number,
+  currentHeadSha: string,
+): {
+  reviewRound?: number;
+  previousReviewedHeadSha?: string;
+  priorFindings?: PriorFinding[];
+} {
+  const history = listPrReviewSummaries({ appId, prNumber, limit: 20 });
+  if (history.length === 0) return {};
+  const priorShas = new Set(history.map((item) => item.headSha));
+  const reviewRound = priorShas.has(currentHeadSha) ? priorShas.size : priorShas.size + 1;
+  const latestDifferent = history.find(
+    (item) => /^[0-9a-f]{40}$/.test(item.headSha) && item.headSha !== currentHeadSha,
+  );
+  const byFingerprint = new Map<string, PriorFinding>();
+  // Iterate oldest-to-newest so newer dispositions override older ones.
+  for (const row of [...history].reverse()) {
+    const dispositions = row.findingDispositions ?? {};
+    const summaryObj =
+      row.summary && typeof row.summary === 'object'
+        ? (row.summary as Record<string, unknown>)
+        : {};
+    const stage2 =
+      summaryObj.stage2Semantic && typeof summaryObj.stage2Semantic === 'object'
+        ? (summaryObj.stage2Semantic as Record<string, unknown>)
+        : {};
+    const rawFindings = Array.isArray(stage2.findings) ? stage2.findings : [];
+    for (const raw of rawFindings) {
+      if (!raw || typeof raw !== 'object') continue;
+      const f = raw as Record<string, unknown>;
+      const severity = recordString(f.severity)?.toUpperCase();
+      const category = recordString(f.category) ?? 'SEMANTIC_REVIEW';
+      const message = recordString(f.message);
+      if (
+        !message ||
+        !severity ||
+        !['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(severity)
+      ) {
+        continue;
+      }
+      const file = recordString(f.file);
+      const line = typeof f.line === 'number' && Number.isInteger(f.line) && f.line > 0 ? f.line : undefined;
+      const fingerprint =
+        recordString(f.fingerprint) ??
+        createHash('sha256')
+          .update(`${category}|${file ?? ''}|${message.slice(0, 120)}`)
+          .digest('hex')
+          .slice(0, 16);
+      const explicitOrigin = recordString(f.origin);
+      const disp = dispositions[fingerprint]?.status;
+      const status: PriorFinding['status'] =
+        disp ?? (explicitOrigin === 'pre_existing' ? 'pre_existing' : 'open');
+      byFingerprint.set(fingerprint, {
+        fingerprint,
+        severity: severity as PriorFinding['severity'],
+        category: category.slice(0, 64),
+        ...(file ? { file: file.slice(0, 512) } : {}),
+        ...(line !== undefined ? { line } : {}),
+        message: message.slice(0, 512),
+        status,
+      });
+    }
+    for (const [fp, disp] of Object.entries(dispositions)) {
+      const existing = byFingerprint.get(fp);
+      if (existing) {
+        existing.status = disp.status;
+      }
+    }
+  }
+  const priorFindings = [...byFingerprint.values()].slice(0, 50);
+  return {
+    reviewRound,
+    ...(latestDifferent ? { previousReviewedHeadSha: latestDifferent.headSha } : {}),
+    ...(priorFindings.length > 0 ? { priorFindings } : {}),
   };
 }
 
@@ -335,6 +488,13 @@ export async function parseAndDispatchWebhook(
       baseSha &&
       headSha
     ) {
+      const prTitle = recordString(pullRequest.title);
+      const prBody =
+        typeof pullRequest.body === 'string' && pullRequest.body.trim().length > 0
+          ? pullRequest.body.slice(0, 4000)
+          : undefined;
+      const sourceTool = inferSourceTool(pullRequest);
+      const convergence = collectConvergenceContext(appId, prNumber, headSha);
       dispatch = normalizeDispatch({
         workerMode: 'pr-reviewer',
         jobId: `rev_${appId}_${prNumber}_${headSha.slice(0, 12)}`,
@@ -344,6 +504,10 @@ export async function parseAndDispatchWebhook(
         baseSha,
         headSha,
         initiatorUser,
+        ...(prTitle ? { prTitle } : {}),
+        ...(prBody ? { prBody } : {}),
+        ...(sourceTool ? { sourceTool } : {}),
+        ...convergence,
       });
     } else if (action === 'closed' && pullRequest.merged === true && headSha) {
       const commitSha = recordString(pullRequest.merge_commit_sha) ?? headSha;

@@ -14,6 +14,8 @@ const previousSecret = process.env.GHE_WEBHOOK_SECRET;
 const previousLocal = process.env.AGENTCORE_LOCAL_URL;
 let stateDir: string;
 
+const dispatchedJobs: Array<Record<string, unknown>> = [];
+
 test.before(async () => {
   stateDir = await mkdtemp(join(tmpdir(), 'factory-agentcore-dispatch-'));
   process.env.FACTORY_STATE_FILE = join(stateDir, 'state.json');
@@ -23,11 +25,31 @@ test.before(async () => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith('/invocations')) {
-      const job = JSON.parse(String(init?.body)) as { jobId: string };
+      const job = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      dispatchedJobs.push(job);
       return new Response(
         JSON.stringify({
           jobId: job.jobId,
-          verdict: 'PASS',
+          verdict: job.reviewRound === 2 ? 'APPROVED' : 'CHANGES_REQUESTED',
+          reviewRound: typeof job.reviewRound === 'number' ? job.reviewRound : 1,
+          riskTier: 'standard',
+          stage2Semantic: {
+            findings:
+              job.reviewRound === 2
+                ? []
+                : [
+                    {
+                      fingerprint: 'fp_test_noise_01',
+                      severity: 'HIGH',
+                      category: 'MIGRATION_SEMANTICS',
+                      origin: 'introduced',
+                      file: 'src/app.ts',
+                      line: 12,
+                      message: 'Potential false positive finding',
+                      evidence: ['src/app.ts:12'],
+                    },
+                  ],
+          },
           summaryMarkdown: 'deterministic test summary',
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
@@ -129,5 +151,90 @@ test('verifies GHE signature, deduplicates target, and persists review summary',
   await new Promise((resolve) => setTimeout(resolve, 25));
   const reviews = await app.fetch(new Request('http://localhost/api/agentcore/reviews'));
   assert.equal(reviews.status, 200);
-  assert.equal((await reviews.json()).reviews.length, 1);
+  const firstReviewsBody = (await reviews.json()) as { reviews: Array<{ id: string }> };
+  assert.equal(firstReviewsBody.reviews.length, 1);
+
+  // Record a false-positive disposition on the Round 1 finding.
+  const reviewId = firstReviewsBody.reviews[0]!.id;
+  const dispRes = await app.fetch(
+    new Request(
+      `http://localhost/api/agentcore/reviews/${encodeURIComponent(reviewId)}/findings/fp_test_noise_01/disposition`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          status: 'dismissed_fp',
+          reason: 'Verified safe in local fixture',
+          updatedBy: 'engineer',
+        }),
+      },
+    ),
+  );
+  assert.equal(dispRes.status, 200);
+
+  // Round 2 synchronize webhook carries reviewRound=2, previousReviewedHeadSha, and dismissed_fp status.
+  const round2Payload = {
+    action: 'synchronize',
+    repository: {
+      name: 'APP-012',
+      full_name: 'custody/app-012',
+      default_branch: 'main',
+    },
+    pull_request: {
+      number: 418,
+      title: 'WP-01: migrate custody config',
+      body: '## Rollback\ngit revert',
+      draft: false,
+      base: { sha: 'b'.repeat(40) },
+      head: { sha: 'd'.repeat(40), ref: 'feat/copilot-wp01', user: { login: 'engineer' } },
+    },
+    sender: { login: 'engineer', type: 'User' },
+  };
+  const round2Body = JSON.stringify(round2Payload);
+  const round2Sig = `sha256=${createHmac('sha256', 'test-secret').update(round2Body).digest('hex')}`;
+  const round2Res = await app.fetch(
+    new Request('http://localhost/webhooks/ghe', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-github-event': 'pull_request',
+        'x-github-delivery': 'delivery-3',
+        'x-hub-signature-256': round2Sig,
+      },
+      body: round2Body,
+    }),
+  );
+  assert.equal(round2Res.status, 202);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const round2Job = dispatchedJobs.find((j) => j.headSha === 'd'.repeat(40));
+  assert.ok(round2Job);
+  assert.equal(round2Job.reviewRound, 2);
+  assert.equal(round2Job.previousReviewedHeadSha, 'c'.repeat(40));
+  assert.equal(round2Job.prTitle, 'WP-01: migrate custody config');
+  assert.equal(round2Job.sourceTool, 'copilot-squad');
+  assert.ok(
+    Array.isArray(round2Job.priorFindings) &&
+      round2Job.priorFindings.some(
+        (f: { fingerprint?: string; status?: string }) =>
+          f.fingerprint === 'fp_test_noise_01' && f.status === 'dismissed_fp',
+      ),
+  );
+
+  const metricsRes = await app.fetch(
+    new Request('http://localhost/api/agentcore/reviews/metrics?appId=APP-012'),
+  );
+  assert.equal(metricsRes.status, 200);
+  const metrics = (await metricsRes.json()) as {
+    totalReviews: number;
+    uniquePrs: number;
+    averageRoundsPerPr: number;
+    findingDispositions: { dismissed_fp: number };
+    falsePositiveRate: number;
+  };
+  assert.equal(metrics.totalReviews, 2);
+  assert.equal(metrics.uniquePrs, 1);
+  assert.equal(metrics.averageRoundsPerPr, 2);
+  assert.equal(metrics.findingDispositions.dismissed_fp, 1);
+  assert.equal(metrics.falsePositiveRate, 1);
 });

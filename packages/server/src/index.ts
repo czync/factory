@@ -31,6 +31,7 @@ import {
   getGraphSnapshot,
   getKnowledgeIndex,
   getPrEvidenceContext,
+  getPrReviewerMetrics,
   listBatchPrRuns,
   listFactEvidence,
   listOnboardingReceipts,
@@ -40,6 +41,7 @@ import {
   loadAgentKitRules,
   recordBatchPrRunWithStatus,
   recordOnboardingReceiptWithStatus,
+  recordPrFindingDisposition,
   listAgentCoreDispatches,
   listPrReviewSummaries,
 } from './state.ts';
@@ -423,6 +425,35 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
     return c.json({
       reviews: listPrReviewSummaries({ appId: c.req.query('appId'), prNumber }),
     });
+  });
+
+  app.get('/api/agentcore/reviews/metrics', (c) => {
+    return c.json(getPrReviewerMetrics({ appId: c.req.query('appId') }));
+  });
+
+  app.post('/api/agentcore/reviews/:reviewId/findings/:fingerprint/disposition', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON payload' }, 400);
+    }
+    const schema = z.object({
+      status: z.enum(['fixed', 'dismissed_fp', 'intentional', 'ignored']),
+      reason: z.string().trim().max(512).optional(),
+      updatedBy: z.string().trim().max(128).optional(),
+    });
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid finding disposition payload', detail: parsed.error.message }, 400);
+    }
+    const reviewId = c.req.param('reviewId');
+    const fingerprint = c.req.param('fingerprint');
+    const updated = recordPrFindingDisposition(reviewId, fingerprint, parsed.data);
+    if (!updated) {
+      return c.json({ error: `Review "${reviewId}" not found` }, 404);
+    }
+    return c.json({ review: updated });
   });
 
   app.get('/api/agent-kit', (c) => {

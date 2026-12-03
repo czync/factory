@@ -19,8 +19,9 @@ Invoked at the end of every code-changing playbook. All Custody migration PRs �
    ```
 4. **Generate evidence bound to the final PR commit SHA.** After committing, run `factory verify --app <appId> --write-evidence` against the final `HEAD` SHA so `.factory/evidence-manifest.json` (`gitCommit` and `evidence_sha256`) matches the exact commit under review. Attach or upload the manifest as the PR verification artifact (do not amend code after sealing evidence without re-running verify).
 5. **Push branch and open PR (never merge).** Push to a feature branch (never `main`/`master`/`release`) and open a PR with:
-   - Scope and affected Work Package (`WP-XX`)
-   - Summary of `factory verify` evidence (`evidence_sha256`, `gitCommit`) and `WP-00` parity status (if applicable)
-   - Graphify / Sybase shared-table blast radius check result
+   - **Intent & Scope:** Business intent, affected Work Package (`WP-XX`), and explicit non-goals
+   - **Testing & Evidence:** Summary of `factory verify` evidence (`evidence_sha256`, `gitCommit`) and `WP-00` / `.factory/runtime-verify.json` parity status
+   - **Risk & Blast Radius:** Graphify / Sybase shared-table blast radius check result and risk tier (`quick` / `standard` / `deep`)
+   - **How to Revert:** Explicit rollback path (commit revert, Harness rollback, or DB/batch recovery note)
    - Any open decisions or `blocked` verification items (never hide gaps)
-6. **Hand off for independent review.** Wait for AgentCore PR Auto Reviewer (Stage 1 + Stage 2) and an independent human reviewer (merger ≠ author ≠ agent initiator). Never auto-merge.
+6. **Hand off for risk-scaled independent human review.** Wait for AgentCore PR Auto Reviewer (Stage 1 + Stage 2) and independent human approval (Low/Medium = 1 human; High = 2 humans including SME/DBA; merger ≠ author ≠ agent initiator). GHE branch protection must dismiss stale approvals whenever new commits are pushed. Never auto-merge.

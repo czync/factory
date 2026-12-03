@@ -179,6 +179,13 @@ export interface AgentCoreDispatch {
   error?: string;
 }
 
+export interface PrFindingDisposition {
+  status: 'fixed' | 'dismissed_fp' | 'intentional' | 'ignored';
+  reason?: string;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
 export interface PrReviewSummary {
   id: string;
   jobId: string;
@@ -186,6 +193,10 @@ export interface PrReviewSummary {
   prNumber: number;
   headSha: string;
   verdict: string;
+  reviewRound?: number;
+  riskTier?: 'quick' | 'standard' | 'deep';
+  escalatedToHuman?: boolean;
+  findingDispositions?: Record<string, PrFindingDisposition>;
   summary: unknown;
   recordedAt: string;
 }
@@ -241,6 +252,20 @@ const PersistedStateSchema = z.object({
         prNumber: z.number().int().positive(),
         headSha: z.string().min(1).max(128),
         verdict: z.string().min(1).max(128),
+        reviewRound: z.number().int().min(1).max(20).optional(),
+        riskTier: z.enum(['quick', 'standard', 'deep']).optional(),
+        escalatedToHuman: z.boolean().optional(),
+        findingDispositions: z
+          .record(
+            z.string().min(1).max(128),
+            z.object({
+              status: z.enum(['fixed', 'dismissed_fp', 'intentional', 'ignored']),
+              reason: z.string().max(512).optional(),
+              updatedBy: z.string().max(128).optional(),
+              updatedAt: z.string().min(1).max(64),
+            }),
+          )
+          .optional(),
         summary: z.unknown(),
         recordedAt: z.string().min(1).max(64),
       }),
@@ -1693,4 +1718,86 @@ export function recordPrReviewSummary(input: Omit<PrReviewSummary, 'id' | 'recor
     rows.unshift(record);
     return { record, created: true };
   });
+}
+
+export function recordPrFindingDisposition(
+  reviewId: string,
+  fingerprint: string,
+  disposition: Omit<PrFindingDisposition, 'updatedAt'>,
+): PrReviewSummary | null {
+  return mutatePersistedState((draft) => {
+    const rows = draft.prReviewSummaries ?? [];
+    const target = rows.find((row) => row.id === reviewId || row.jobId === reviewId);
+    if (!target) return null;
+    const map = target.findingDispositions ?? (target.findingDispositions = {});
+    map[fingerprint] = {
+      ...disposition,
+      updatedAt: new Date().toISOString(),
+    };
+    return target;
+  });
+}
+
+export interface PrReviewerMetrics {
+  totalReviews: number;
+  uniquePrs: number;
+  approvedReviews: number;
+  changesRequestedReviews: number;
+  escalatedToHumanCount: number;
+  averageRoundsPerPr: number;
+  riskTierCounts: Record<'quick' | 'standard' | 'deep' | 'unspecified', number>;
+  findingDispositions: Record<'fixed' | 'dismissed_fp' | 'intentional' | 'ignored', number>;
+  falsePositiveRate: number | null;
+}
+
+export function getPrReviewerMetrics(opts?: { appId?: string }): PrReviewerMetrics {
+  const rows = listPrReviewSummaries({ appId: opts?.appId, limit: MAX_HISTORY_ITEMS });
+  const prMaxRound = new Map<string, number>();
+  const riskTierCounts: PrReviewerMetrics['riskTierCounts'] = {
+    quick: 0,
+    standard: 0,
+    deep: 0,
+    unspecified: 0,
+  };
+  const findingDispositions: PrReviewerMetrics['findingDispositions'] = {
+    fixed: 0,
+    dismissed_fp: 0,
+    intentional: 0,
+    ignored: 0,
+  };
+  let approvedReviews = 0;
+  let changesRequestedReviews = 0;
+  let escalatedToHumanCount = 0;
+
+  for (const row of rows) {
+    const prKey = `${row.appId}#${row.prNumber}`;
+    const round = row.reviewRound ?? 1;
+    prMaxRound.set(prKey, Math.max(prMaxRound.get(prKey) ?? 0, round));
+    if (row.verdict === 'APPROVED' || row.verdict === 'PASS') approvedReviews++;
+    else changesRequestedReviews++;
+    if (row.escalatedToHuman) escalatedToHumanCount++;
+    if (row.riskTier) riskTierCounts[row.riskTier]++;
+    else riskTierCounts.unspecified++;
+    for (const disp of Object.values(row.findingDispositions ?? {})) {
+      findingDispositions[disp.status]++;
+    }
+  }
+
+  const uniquePrs = prMaxRound.size;
+  const totalRounds = [...prMaxRound.values()].reduce((acc, value) => acc + value, 0);
+  const totalDispositions = Object.values(findingDispositions).reduce((acc, n) => acc + n, 0);
+  return {
+    totalReviews: rows.length,
+    uniquePrs,
+    approvedReviews,
+    changesRequestedReviews,
+    escalatedToHumanCount,
+    averageRoundsPerPr: uniquePrs > 0 ? Number((totalRounds / uniquePrs).toFixed(2)) : 0,
+    riskTierCounts,
+    findingDispositions,
+    falsePositiveRate:
+      totalDispositions > 0
+        ? Number((findingDispositions.dismissed_fp / totalDispositions).toFixed(4))
+        : null,
+  };
 }
