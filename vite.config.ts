@@ -11,6 +11,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:4310',
         changeOrigin: true,
       },
+      '/gateway': {
+        target: 'http://127.0.0.1:4310',
+        changeOrigin: true,
+      },
       '/health': {
         target: 'http://127.0.0.1:4310',
         changeOrigin: true,

@@ -10,6 +10,7 @@ import { cors } from 'hono/cors';
 import { z } from 'zod';
 import { MCP_TOOL_COUNT } from '../../shared/mcp.ts';
 import { handleMcpRequest } from './mcp.ts';
+import { createMockHarnessRouter } from './mockHarness.ts';
 import { createMockPortalsRouter } from './mockPortals.ts';
 import { dispatchInvocation, normalizeDispatch, parseAndDispatchWebhook } from './agentcore.ts';
 import {
@@ -270,8 +271,9 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
         const allowedOrigins = buildAllowedOrigins();
         return allowedOrigins.has(origin) ? origin : null;
       },
-      allowMethods: ['GET', 'HEAD', 'POST', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'Accept', 'Mcp-Protocol-Version'],
+      allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization', 'Accept', 'Mcp-Protocol-Version', 'x-api-key'],
+      credentials: true,
       maxAge: 600,
     }),
   );
@@ -743,6 +745,9 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
   // Mock enterprise portal APIs (ServiceNow / SailPoint / Jira Intake) for browser automation testing
   app.route('/api/mock-portals', createMockPortalsRouter());
 
+  // Mock Harness NextGen Gateway APIs (/gateway/pipeline/api/*, /gateway/ng/api/*, /gateway/log-service/*, /gateway/sto/*)
+  app.route('/gateway', createMockHarnessRouter());
+
   // Stateless JSON-RPC HTTP MCP Endpoint (POST only; 405 for standalone SSE GET/DELETE)
   app.use('/mcp', requireAuth('read'));
   app.post('/mcp', (c) => handleMcpRequest(c.req.raw));
@@ -765,6 +770,8 @@ export function createFactoryServer(options: FactoryServerOptions = {}) {
       if (
         c.req.path === '/api' ||
         c.req.path.startsWith('/api/') ||
+        c.req.path === '/gateway' ||
+        c.req.path.startsWith('/gateway/') ||
         c.req.path === '/mcp' ||
         c.req.path.startsWith('/mcp/') ||
         c.req.path === '/health'
