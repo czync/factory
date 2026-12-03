@@ -376,6 +376,7 @@ export function AppShell({ children }: AppShellProps) {
               { key: 'ob-sn', label: 'ServiceNow Portal', to: '/mock-portals/servicenow' },
               { key: 'ob-sp', label: 'SailPoint IdentityIQ', to: '/mock-portals/sailpoint' },
               { key: 'ob-jira', label: 'Jira Cloud Intake', to: '/mock-portals/jira-intake' },
+              { key: 'ob-harness', label: 'Harness CI/CD Sandbox', to: '/mock-portals/harness' },
             ],
           },
         ];
@@ -448,6 +449,12 @@ export function AppShell({ children }: AppShellProps) {
                 label: 'Jira Intake',
                 active: pathname === '/mock-portals/jira-intake',
                 to: '/mock-portals/jira-intake',
+              },
+              {
+                key: 'mp-harness',
+                label: 'Harness CI/CD',
+                active: pathname.startsWith('/ng/'),
+                to: '/mock-portals/harness',
               },
             ],
           },

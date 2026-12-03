@@ -55,6 +55,12 @@ const PORTAL_TABS: ReadonlyArray<{
     to: '/mock-portals/jira-intake',
     matches: ['jira-intake'],
   },
+  {
+    id: 'harness',
+    label: 'Harness CI/CD',
+    to: '/mock-portals/harness',
+    matches: [],
+  },
 ];
 
 const PORTAL_TITLES: Record<MockPortalTab, string> = {

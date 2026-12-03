@@ -25,7 +25,7 @@ function RoutePendingFallback() {
 
 function RootLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  if (pathname.startsWith('/mock-portals')) {
+  if (pathname.startsWith('/mock-portals') || pathname.startsWith('/ng/')) {
     return (
       <Suspense fallback={<RoutePendingFallback />}>
         <Outlet />
@@ -145,6 +145,102 @@ const mockJiraIntakeRoute = createRoute({
   ),
 });
 
+const mockHarnessRedirectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mock-portals/harness',
+  beforeLoad: () => {
+    throw redirect({
+      to: '/ng/account/$accountId/module/cd/orgs/$orgId/projects/$projectId/pipelines',
+      params: {
+        accountId: 'custody_bank_prod',
+        orgId: 'custody',
+        projectId: 'app_012_nav_valuation',
+      },
+    });
+  },
+});
+
+const mockHarnessPipelinesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/ng/account/$accountId/module/cd/orgs/$orgId/projects/$projectId/pipelines',
+  component: lazyRouteComponent(() =>
+    import('./components/mock-portals/HarnessMockPortal').then((m) => ({
+      default: function MockHarnessPipelinesRouteView() {
+        const params = mockHarnessPipelinesRoute.useParams();
+        return (
+          <m.HarnessMockPortal
+            accountId={params.accountId}
+            orgId={params.orgId}
+            projectId={params.projectId}
+          />
+        );
+      },
+    })),
+  ),
+});
+
+const mockHarnessPipelineStudioRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/ng/account/$accountId/module/cd/orgs/$orgId/projects/$projectId/pipelines/$pipelineId',
+  component: lazyRouteComponent(() =>
+    import('./components/mock-portals/HarnessMockPortal').then((m) => ({
+      default: function MockHarnessPipelineStudioRouteView() {
+        const params = mockHarnessPipelineStudioRoute.useParams();
+        return (
+          <m.HarnessMockPortal
+            accountId={params.accountId}
+            orgId={params.orgId}
+            projectId={params.projectId}
+            pipelineId={params.pipelineId}
+          />
+        );
+      },
+    })),
+  ),
+});
+
+const mockHarnessExecutionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/ng/account/$accountId/module/cd/orgs/$orgId/projects/$projectId/pipelines/$pipelineId/executions/$executionId',
+  component: lazyRouteComponent(() =>
+    import('./components/mock-portals/HarnessMockPortal').then((m) => ({
+      default: function MockHarnessExecutionRouteView() {
+        const params = mockHarnessExecutionRoute.useParams();
+        return (
+          <m.HarnessMockPortal
+            accountId={params.accountId}
+            orgId={params.orgId}
+            projectId={params.projectId}
+            pipelineId={params.pipelineId}
+            executionId={params.executionId}
+          />
+        );
+      },
+    })),
+  ),
+});
+
+const mockHarnessExecutionPipelineSuffixRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/ng/account/$accountId/module/cd/orgs/$orgId/projects/$projectId/pipelines/$pipelineId/executions/$executionId/pipeline',
+  component: lazyRouteComponent(() =>
+    import('./components/mock-portals/HarnessMockPortal').then((m) => ({
+      default: function MockHarnessExecutionPipelineSuffixRouteView() {
+        const params = mockHarnessExecutionPipelineSuffixRoute.useParams();
+        return (
+          <m.HarnessMockPortal
+            accountId={params.accountId}
+            orgId={params.orgId}
+            projectId={params.projectId}
+            pipelineId={params.pipelineId}
+            executionId={params.executionId}
+          />
+        );
+      },
+    })),
+  ),
+});
+
 // Legacy path redirects so bookmarked URLs land cleanly on the new workspace routes
 const legacyTraceRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -222,6 +318,11 @@ const routeTree = rootRoute.addChildren([
   mockSailPointRoute,
   mockSailPointApproveRoute,
   mockJiraIntakeRoute,
+  mockHarnessRedirectRoute,
+  mockHarnessPipelinesRoute,
+  mockHarnessPipelineStudioRoute,
+  mockHarnessExecutionRoute,
+  mockHarnessExecutionPipelineSuffixRoute,
   legacyTraceRoute,
   legacyKnowledgeRoute,
   legacyStandardsRoute,
