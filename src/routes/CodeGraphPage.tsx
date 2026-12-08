@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { animate, motion, useReducedMotion } from 'motion/react';
 import {
+  ArrowCounterClockwise,
   ArrowRight,
   ArrowUpRight,
   ArrowsClockwise,
@@ -17,9 +18,11 @@ import {
   ShieldCheck,
   Warning,
 } from '@phosphor-icons/react';
+import { SelectField } from '@/components/ui/Primitives';
 import { BlurCrossfade } from '@/components/uipros/blur-crossfade';
 import { NumberTicker } from '@/components/uipros/number-ticker';
 import { SegmentedControl } from '@/components/uipros/segmented-control-clean';
+import { Loading, Skeleton } from '@/components/uipros/skeleton-clean';
 import {
   CODEGRAPH_EDGES,
   CODEGRAPH_NODES,
@@ -42,28 +45,56 @@ import { EASE_CALM, SPRING_INDICATOR } from '@/lib/motion';
 
 type DependencyFilter = 'all' | 'sybase-only';
 
+interface ViewBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 // Fitted tight around node bounds (x: 34..824, y: 44..414) + 24px breathing margin
-const BASE_VIEWBOX = {
+const BASE_VIEWBOX: ViewBox = {
   x: 10,
   y: 20,
   w: 838,
   h: 418,
-} as const;
+};
 
-function getZoomedViewBox(
-  zoom: number,
-  base: { x: number; y: number; w: number; h: number } = BASE_VIEWBOX,
-) {
-  const cx = base.x + base.w / 2;
-  const cy = base.y + base.h / 2;
+const ZOOM_MIN = 0.7;
+const ZOOM_MAX = 1.35;
+const ZOOM_STEP = 0.15;
+const VIEW_PAD = 48;
+
+function clampNumber(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function clampViewBox(view: ViewBox, base: ViewBox): ViewBox {
+  const minX = base.x - VIEW_PAD;
+  const minY = base.y - VIEW_PAD;
+  const maxX = base.x + base.w + VIEW_PAD;
+  const maxY = base.y + base.h + VIEW_PAD;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const x =
+    view.w >= spanX ? minX + (spanX - view.w) / 2 : clampNumber(view.x, minX, Math.max(minX, maxX - view.w));
+  const y =
+    view.h >= spanY ? minY + (spanY - view.h) / 2 : clampNumber(view.y, minY, Math.max(minY, maxY - view.h));
+  return { x, y, w: view.w, h: view.h };
+}
+
+function zoomAround(current: ViewBox, nextZoom: number, anchorX: number, anchorY: number, base: ViewBox): ViewBox {
+  const zoom = clampNumber(nextZoom, ZOOM_MIN, ZOOM_MAX);
   const w = base.w / zoom;
   const h = base.h / zoom;
-  return {
-    x: cx - w / 2,
-    y: cy - h / 2,
-    w,
-    h,
-  };
+  const rx = current.w === 0 ? 0.5 : (anchorX - current.x) / current.w;
+  const ry = current.h === 0 ? 0.5 : (anchorY - current.y) / current.h;
+  return clampViewBox({ x: anchorX - rx * w, y: anchorY - ry * h, w, h }, base);
+}
+
+function nodeAnchor(node: CodeGraphNode | undefined, base: ViewBox) {
+  if (!node) return { x: base.x + base.w / 2, y: base.y + base.h / 2 };
+  return { x: node.x + node.width / 2, y: node.y + node.height / 2 };
 }
 
 function mapServerKind(kind: ServerGraphNode['kind']): CodeGraphNode['kind'] {
@@ -235,13 +266,64 @@ function mapServerGraphToCanvas(
   return { nodes, edges, viewBox };
 }
 
-function computeEdgePath(source: CodeGraphNode, target: CodeGraphNode): string {
+function edgeGeometry(source: CodeGraphNode, target: CodeGraphNode) {
   const sx = source.x + source.width;
   const sy = source.y + source.height / 2;
   const tx = target.x;
   const ty = target.y + target.height / 2;
   const dx = Math.max(48, (tx - sx) * 0.5);
-  return `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`;
+  const c1x = sx + dx;
+  const c1y = sy;
+  const c2x = tx - dx;
+  const c2y = ty;
+  const t = 0.5;
+  const u = 1 - t;
+  return {
+    d: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`,
+    mx: u * u * u * sx + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * tx,
+    my: u * u * u * sy + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ty,
+  };
+}
+
+function edgeVerb(edge: CodeGraphEdge): string {
+  for (const raw of edge.ops ?? []) {
+    const op = raw.toLowerCase();
+    if (op.includes('lock')) return 'Shared Lock';
+    if (op.startsWith('read') || op === 'select') return 'Reads';
+    if (op.startsWith('write') || op === 'insert' || op === 'update' || op === 'delete') return 'Writes';
+  }
+  const stripped = edge.label.replace(/^\[[^\]]+\]\s*/, '');
+  const head = stripped.split(/[\s·]/)[0]?.toLowerCase() ?? '';
+  if (head === 'writes' || head === 'write') return 'Writes';
+  if (head === 'reads' || head === 'read') return 'Reads';
+  if (head === 'bcp') return 'Loads';
+  if (head === 'dms') return 'Replicates';
+  if (head === 'form') return 'Joins';
+  if (/gate/.test(stripped.toLowerCase())) return 'Gates';
+  if (/trigger/.test(stripped.toLowerCase())) return 'Triggers';
+  if (edge.sybaseLock && edge.kind === 'blast_radius') return 'Shared Lock';
+  if (edge.kind === 'extracted') return 'Extracted';
+  if (edge.kind === 'runtime_audit') return 'Audits';
+  return 'Links';
+}
+
+function verbPillWidth(label: string) {
+  return Math.max(46, Math.round(label.length * 6.3 + 16));
+}
+
+function findGraphNode(nodes: readonly CodeGraphNode[], key: string | null | undefined) {
+  if (!key) return undefined;
+  const target = key.toUpperCase();
+  return nodes.find(
+    (node) =>
+      node.id.toUpperCase() === target ||
+      node.code.toUpperCase() === target ||
+      node.name.toUpperCase() === target,
+  );
+}
+
+function joinStatus(parts: Array<string | false | null | undefined>) {
+  return parts.filter((part): part is string => Boolean(part)).join(' · ');
 }
 
 function getNodeStatusColor(tone: CodeGraphNode['tone']): string {
@@ -384,7 +466,7 @@ function LinkRow({ direction, node, edge, onSelect }: LinkRowProps) {
     <button
       type="button"
       onClick={() => onSelect(node.id)}
-      className="card-link-row flex w-full cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-2 text-left"
+      className="card-link-row flex w-full cursor-pointer items-center justify-between rounded-[3px] px-2.5 py-2 text-left"
     >
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-[12px] font-medium">
@@ -412,7 +494,7 @@ function LinkRow({ direction, node, edge, onSelect }: LinkRowProps) {
         </div>
       </div>
       <span
-        className="ml-2 shrink-0 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+        className="ml-2 shrink-0 rounded-[2px] px-1.5 py-0.5 text-[11px] font-medium"
         style={{ color: badge.color, background: badge.background }}
       >
         {badge.label}
@@ -423,28 +505,55 @@ function LinkRow({ direction, node, edge, onSelect }: LinkRowProps) {
 
 export function CodeGraphPage() {
   const prefersReducedMotion = Boolean(useReducedMotion());
-  const navigate = useNavigate();
+  const search = useSearch({ from: '/codegraph' });
+  const navigate = useNavigate({ from: '/codegraph' });
   const {
     units,
     onboardingApps,
+    decisionQueue,
+    smeGroups,
     openInspector,
     selectedCodeGraphNodeId: selectedNodeId,
     setSelectedCodeGraphNodeId: setSelectedNodeId,
     setSelectedOnboardingAppId,
-    pushToast,
+    setActiveSignoffTab,
   } = useFactory();
 
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const [filter, setFilter] = useState<DependencyFilter>('all');
   const [zoom, setZoom] = useState<number>(1);
-  const [vb, setVb] = useState(() => getZoomedViewBox(1));
+  const [vb, setVb] = useState<ViewBox>(() => ({ ...BASE_VIEWBOX }));
+  const [isPanning, setIsPanning] = useState(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [newlyHighlightedEdges, setNewlyHighlightedEdges] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
 
   const vbRef = useRef(vb);
+  const zoomRef = useRef(zoom);
+  const baseViewBoxRef = useRef<ViewBox>(BASE_VIEWBOX);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const nodeRefs = useRef<Array<SVGGElement | null>>([]);
+  const refreshTimerRef = useRef<number | null>(null);
+  const zoomAnimRef = useRef<ReturnType<typeof animate> | null>(null);
+  const cameraEpochRef = useRef(0);
+  const panSessionRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    origin: ViewBox;
+  } | null>(null);
+  const adoptedSearchRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+      zoomAnimRef.current?.stop();
+    };
+  }, []);
 
   // Live factory-server /api/graph query — never backfill demo nodes/edges when server responds
   const graphQuery = useQuery({
@@ -454,7 +563,6 @@ export function CodeGraphPage() {
   });
 
   const isLiveGraph = Boolean(graphQuery.data);
-  const snapshotSource = graphQuery.data?.source ?? (isLiveGraph ? 'reference_fixture' : 'offline');
   const snapshotId = graphQuery.data?.snapshotId ?? 'offline';
 
   const { graphNodes, allEdges, baseViewBox } = useMemo(() => {
@@ -473,21 +581,46 @@ export function CodeGraphPage() {
     };
   }, [graphQuery.data]);
 
+  const baseKey = `${baseViewBox.x}|${baseViewBox.y}|${baseViewBox.w}|${baseViewBox.h}`;
+  const [trackedBaseKey, setTrackedBaseKey] = useState(baseKey);
+  if (trackedBaseKey !== baseKey) {
+    setTrackedBaseKey(baseKey);
+    setZoom(1);
+    setVb({ ...baseViewBox });
+  }
+
   useEffect(() => {
     vbRef.current = vb;
   }, [vb]);
 
-  // Smoothly animate SVG viewBox numbers on zoom (never CSS scale() clipping)
   useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    cameraEpochRef.current += 1;
+    zoomAnimRef.current?.stop();
+    baseViewBoxRef.current = baseViewBox;
+  }, [baseKey, baseViewBox]);
+
+  const commitView = (next: ViewBox) => {
+    vbRef.current = next;
+    setVb(next);
+  };
+
+  const animateViewTo = (next: ViewBox) => {
+    zoomAnimRef.current?.stop();
     if (prefersReducedMotion) {
+      commitView(next);
       return;
     }
-    const next = getZoomedViewBox(zoom, baseViewBox);
+    const epoch = cameraEpochRef.current;
     const from = vbRef.current;
     const controls = animate(0, 1, {
       ...SPRING_INDICATOR,
       onUpdate: (t) => {
-        setVb({
+        if (cameraEpochRef.current !== epoch) return;
+        commitView({
           x: from.x + (next.x - from.x) * t,
           y: from.y + (next.y - from.y) * t,
           w: from.w + (next.w - from.w) * t,
@@ -495,10 +628,8 @@ export function CodeGraphPage() {
         });
       },
     });
-    return () => controls.stop();
-  }, [zoom, prefersReducedMotion, baseViewBox]);
-
-  const effectiveVb = prefersReducedMotion ? getZoomedViewBox(zoom, baseViewBox) : vb;
+    zoomAnimRef.current = controls;
+  };
 
   const nodeMap = useMemo(() => {
     const map = new Map<string, CodeGraphNode>();
@@ -508,19 +639,43 @@ export function CodeGraphPage() {
     return map;
   }, [graphNodes]);
 
-  const selectedNode = useMemo(() => {
-    const direct = nodeMap.get(selectedNodeId);
-    if (direct) return direct;
-    const targetUpper = selectedNodeId.toUpperCase();
-    return (
-      graphNodes.find(
-        (n) =>
-          n.id.toUpperCase() === targetUpper ||
-          n.code.toUpperCase() === targetUpper ||
-          n.name.toUpperCase() === targetUpper,
-      ) ?? graphNodes[0]
-    );
-  }, [graphNodes, nodeMap, selectedNodeId]);
+  const selectedNode = useMemo(
+    () => findGraphNode(graphNodes, selectedNodeId) ?? graphNodes[0],
+    [graphNodes, selectedNodeId],
+  );
+
+  useEffect(() => {
+    const resolved = search.node ? findGraphNode(graphNodes, search.node) : undefined;
+    if (search.node && !resolved && (graphQuery.isPending || graphQuery.isFetching)) return;
+
+    if (resolved && adoptedSearchRef.current !== search.node) {
+      adoptedSearchRef.current = search.node ?? null;
+      if (resolved.id !== selectedNodeId) {
+        setSelectedNodeId(resolved.id);
+        return;
+      }
+    }
+
+    if (!selectedNode) return;
+    if (search.node === selectedNode.id) {
+      adoptedSearchRef.current = search.node;
+      return;
+    }
+    adoptedSearchRef.current = selectedNode.id;
+    void navigate({
+      search: (prev) => ({ ...prev, node: selectedNode.id }),
+      replace: true,
+    });
+  }, [
+    search.node,
+    selectedNode,
+    selectedNodeId,
+    graphNodes,
+    graphQuery.isPending,
+    graphQuery.isFetching,
+    navigate,
+    setSelectedNodeId,
+  ]);
 
   // Live factory-server /api/wiki/:appId query for selected app nodes
   const wikiQuery = useQuery({
@@ -590,15 +745,24 @@ export function CodeGraphPage() {
     [allEdges, filter],
   );
 
+  const isSnapshotBusy =
+    isManualRefreshing || graphQuery.isFetching || impactQuery.isFetching;
+
+  const traversableNodes = useMemo(
+    () => (filter === 'sybase-only' ? graphNodes.filter((node) => node.sybaseLock) : graphNodes),
+    [filter, graphNodes],
+  );
+
   const { upstreamLinks, downstreamLinks } = useMemo(
     () => computeNeighborhood(selectedNode, visibleEdges, nodeMap),
     [selectedNode, visibleEdges, nodeMap],
   );
 
-  const canvasAnchorNode = useMemo(
-    () => (hoveredNodeId ? (nodeMap.get(hoveredNodeId) ?? selectedNode) : selectedNode),
-    [hoveredNodeId, nodeMap, selectedNode],
-  );
+  const canvasAnchorNode = useMemo(() => {
+    const previewId = hoveredNodeId ?? focusedNodeId;
+    if (previewId) return nodeMap.get(previewId) ?? selectedNode;
+    return selectedNode;
+  }, [hoveredNodeId, focusedNodeId, nodeMap, selectedNode]);
 
   const { connectedEdgeIds, connectedNodeIds } = useMemo(
     () => computeNeighborhood(canvasAnchorNode, visibleEdges, nodeMap),
@@ -622,27 +786,41 @@ export function CodeGraphPage() {
   const selectNode = (nodeId: string) => {
     updateEdgeDrawIn(nodeId, filter);
     setSelectedNodeId(nodeId);
+    void navigate({
+      search: (prev) => ({ ...prev, node: nodeId }),
+      replace: true,
+    });
   };
 
   const handleFilterChange = (nextFilter: DependencyFilter) => {
-    updateEdgeDrawIn(hoveredNodeId ?? selectedNodeId, nextFilter);
+    updateEdgeDrawIn(hoveredNodeId ?? focusedNodeId ?? selectedNodeId, nextFilter);
     setFilter(nextFilter);
   };
 
+  const resolveUnit = (node: CodeGraphNode) =>
+    units.find(
+      (unit) =>
+        unit.id === node.code ||
+        unit.code === node.code ||
+        unit.appId === node.code ||
+        unit.id === node.id ||
+        unit.slug === node.name,
+    ) ?? null;
+
   const handleInspectSelectedApp = (node: CodeGraphNode) => {
-    const matchedUnit = units.find((u) => u.id === node.code || u.code === node.code);
-    if (matchedUnit) {
-      openInspector(matchedUnit.id, 'deps');
-      return;
-    }
-    const matchedOnboarding = onboardingApps.find((o) => o.id === node.code);
-    if (matchedOnboarding) {
-      setSelectedOnboardingAppId(matchedOnboarding.id);
-      void navigate({ to: '/onboarding' });
-      pushToast('info', `Opened ${node.code} in Onboarding`, node.name);
-      return;
-    }
-    pushToast('info', `${node.code} · ${node.name}`, 'Tracked in CodeGraph dependency index');
+    const matchedUnit = resolveUnit(node);
+    if (!matchedUnit) return;
+    openInspector(matchedUnit.id, 'deps');
+  };
+
+  const openInOnboarding = (appId: string) => {
+    setSelectedOnboardingAppId(appId);
+    void navigate({ to: '/onboarding', search: { app: appId } });
+  };
+
+  const resolveInSignOff = (itemId: string) => {
+    setActiveSignoffTab('signoff');
+    void navigate({ to: '/signoff', search: { tab: 'signoff', item: itemId } });
   };
 
   const sybaseEdgeCount = useMemo(
@@ -650,49 +828,181 @@ export function CodeGraphPage() {
     [allEdges],
   );
 
-  const handleZoomIn = () => setZoom((prev) => Math.min(1.35, Number((prev + 0.15).toFixed(2))));
-  const handleZoomOut = () => setZoom((prev) => Math.max(0.7, Number((prev - 0.15).toFixed(2))));
-  const handleReset = () => {
-    const firstId = graphNodes[0]?.id ?? '';
-    setZoom(1);
-    updateEdgeDrawIn(firstId, 'all');
-    setFilter('all');
-    setSelectedNodeId(firstId);
+  const applyZoom = (nextZoom: number, anchorX: number, anchorY: number) => {
+    const clamped = clampNumber(Number(nextZoom.toFixed(2)), ZOOM_MIN, ZOOM_MAX);
+    if (clamped === zoomRef.current) return;
+    zoomRef.current = clamped;
+    setZoom(clamped);
+    animateViewTo(zoomAround(vbRef.current, clamped, anchorX, anchorY, baseViewBoxRef.current));
   };
 
-  const handleNodeKeyDown = (e: React.KeyboardEvent<SVGGElement>, idx: number, nodeId: string) => {
-    const total = graphNodes.length;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      selectNode(nodeId);
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      const nextIdx = (idx + 1) % total;
-      nodeRefs.current[nextIdx]?.focus();
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      const prevIdx = (idx - 1 + total) % total;
-      nodeRefs.current[prevIdx]?.focus();
+  const handleZoomIn = () => {
+    const anchor = nodeAnchor(selectedNode, baseViewBox);
+    applyZoom(zoomRef.current + ZOOM_STEP, anchor.x, anchor.y);
+  };
+  const handleZoomOut = () => {
+    const anchor = nodeAnchor(selectedNode, baseViewBox);
+    applyZoom(zoomRef.current - ZOOM_STEP, anchor.x, anchor.y);
+  };
+  const handleResetView = () => {
+    zoomRef.current = 1;
+    setZoom(1);
+    animateViewTo({ ...baseViewBox });
+  };
+
+  const refreshSnapshot = async () => {
+    setIsManualRefreshing(true);
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    const minVisualSweep = new Promise<void>((resolve) => {
+      refreshTimerRef.current = window.setTimeout(resolve, prefersReducedMotion ? 80 : 420);
+    });
+    try {
+      const [refreshed] = await Promise.all([graphQuery.refetch(), minVisualSweep]);
+      if (refreshed.data?.snapshotId === snapshotId && isLiveGraph) {
+        void impactQuery.refetch();
+        void evidenceQuery.refetch();
+        if (selectedNode?.kind === 'app') void wikiQuery.refetch();
+      }
+    } finally {
+      setIsManualRefreshing(false);
     }
   };
 
+  const handleNodeKeyDown = (event: React.KeyboardEvent<SVGGElement>, nodeId: string) => {
+    const order = traversableNodes;
+    if (order.length === 0) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      selectNode(nodeId);
+      return;
+    }
+    const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+    const backward = event.key === 'ArrowUp' || event.key === 'ArrowLeft';
+    if (!forward && !backward) return;
+    event.preventDefault();
+    const current = order.findIndex((node) => node.id === nodeId);
+    const nextIndex =
+      current === -1 ? 0 : (current + (forward ? 1 : -1) + order.length) % order.length;
+    const next = order[nextIndex];
+    if (!next) return;
+    const domIndex = graphNodes.findIndex((node) => node.id === next.id);
+    nodeRefs.current[domIndex]?.focus();
+  };
+
+  const endPan = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (panSessionRef.current?.pointerId !== event.pointerId) return;
+    panSessionRef.current = null;
+    setIsPanning(false);
+  };
+
+  const onCanvasPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('[data-graph-node]')) return;
+    zoomAnimRef.current?.stop();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panSessionRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      origin: vbRef.current,
+    };
+    setIsPanning(true);
+  };
+
+  const onCanvasPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    const session = panSessionRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const dx = ((event.clientX - session.x) / rect.width) * session.origin.w;
+    const dy = ((event.clientY - session.y) / rect.height) * session.origin.h;
+    commitView(
+      clampViewBox(
+        {
+          x: session.origin.x - dx,
+          y: session.origin.y - dy,
+          w: session.origin.w,
+          h: session.origin.h,
+        },
+        baseViewBoxRef.current,
+      ),
+    );
+  };
+
+  const canvasReady = Boolean(selectedNode);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      zoomAnimRef.current?.stop();
+      const rect = svg.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const current = vbRef.current;
+      const anchorX = current.x + ((event.clientX - rect.left) / rect.width) * current.w;
+      const anchorY = current.y + ((event.clientY - rect.top) / rect.height) * current.h;
+      const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      const nextZoom = clampNumber(
+        Number((zoomRef.current * Math.exp(-pixels * 0.002)).toFixed(3)),
+        ZOOM_MIN,
+        ZOOM_MAX,
+      );
+      if (nextZoom === zoomRef.current) return;
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+      commitView(zoomAround(current, nextZoom, anchorX, anchorY, baseViewBoxRef.current));
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, [canvasReady]);
+
+  const liveStatus = joinStatus([
+    isSnapshotBusy && 'Refreshing graph snapshot',
+    Boolean(isLiveGraph && selectedNode && evidenceQuery.isPending) && 'Loading statement-level evidence',
+    Boolean(isLiveGraph && selectedNode?.kind === 'app' && wikiQuery.isFetching) &&
+      'Loading grounded claims',
+    graphQuery.isRefetchError && 'Refresh failed · showing previous snapshot',
+    impactQuery.isError && 'Impact unavailable. Refresh the snapshot to retry.',
+    evidenceQuery.isError && 'Evidence unavailable. Refresh the snapshot to retry.',
+    wikiQuery.isError && 'Wiki unavailable. Refresh the snapshot to retry.',
+  ]);
+
   if (!selectedNode) {
     return (
-      <section className="marlow-page" aria-label="Empty CodeGraph Snapshot">
-        <div className="marlow-card max-w-lg p-6">
-          <div className="mb-1.5 font-mono text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-            {snapshotSource === 'published_snapshot'
-              ? `snapshot · ${snapshotId}`
-              : 'factory-server · empty'}
+      <section className="field-page" aria-label="Empty CodeGraph Snapshot">
+        <div className="p-8 max-w-xl">
+          <div className="mb-1.5 font-mono-tabular text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+            {isLiveGraph ? 'Live graph' : 'Local snapshot · static dependency map'}
           </div>
-          <h2 className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>
-            Published snapshot has 0 nodes
-          </h2>
-          <p className="mt-1.5 text-[13.5px]" style={{ color: 'var(--text-secondary)' }}>
+          <h1 className="field-h1">Published snapshot has 0 nodes</h1>
+          <p className="field-lead">
             No entities or dependency edges are present in this snapshot. Run{' '}
-            <code className="font-mono">factory scan --push</code> or ingest a fact bundle to
-            populate the ledger.
+            <code className="font-mono-tabular">factory scan --push</code> or ingest a fact bundle
+            to populate the ledger.
           </p>
+          <button
+            type="button"
+            className="btn-secondary mt-4"
+            disabled={graphQuery.isFetching || isManualRefreshing}
+            onClick={() => void refreshSnapshot()}
+          >
+            <ArrowsClockwise
+              size={14}
+              className={graphQuery.isFetching || isManualRefreshing ? 'animate-spin' : undefined}
+            />
+            <span>Refresh snapshot</span>
+          </button>
+          {liveStatus ? (
+            <Loading label={liveStatus} immediate className="mt-3 text-[12px]">
+              <span style={{ color: 'var(--text-secondary)' }}>{liveStatus}</span>
+            </Loading>
+          ) : null}
         </div>
       </section>
     );
@@ -700,44 +1010,68 @@ export function CodeGraphPage() {
 
   const unverifiedCount = activeClaims.filter((c) => !c.fresh).length;
   const activeEvidence = isLiveGraph ? (evidenceQuery.data?.pages.flatMap((page) => page.items) ?? []) : [];
-  const statusChipLabel = !isLiveGraph
-    ? (graphQuery.isPending ? 'Loading · reference fixture' : 'Offline · reference fixture')
-    : snapshotSource === 'published_snapshot'
-      ? `Snapshot · ${snapshotId}`
-      : 'Server · reference fixture';
+  const sybaseTableNodes = graphNodes.filter((n) => n.kind === 'sybase_table');
+  const nodeSelectOptions = graphNodes.map((node) => ({
+    value: node.id,
+    label: node.kind === 'sybase_table' ? node.name : `${node.code} · ${node.name}`,
+  }));
+  const graphLead = isLiveGraph ? 'Live graph' : 'Local snapshot · static dependency map';
+  const rovingNodeId = traversableNodes.some((node) => node.id === (focusedNodeId ?? selectedNode.id))
+    ? (focusedNodeId ?? selectedNode.id)
+    : traversableNodes[0]?.id;
+  const matchedUnit = resolveUnit(selectedNode);
+  const matchedOnboarding =
+    onboardingApps.find((app) => app.id === selectedNode.code || app.name === selectedNode.name) ?? null;
+  const signoffItemId = (() => {
+    const ids = new Set(
+      [selectedNode.id, selectedNode.code, matchedUnit?.id, matchedUnit?.code].filter(
+        (id): id is string => Boolean(id),
+      ),
+    );
+    const decision = decisionQueue.find(
+      (item) => item.status === 'PENDING' && (ids.has(item.unitId) || ids.has(item.unitCode)),
+    );
+    if (decision) return decision.id;
+    const group = smeGroups.find(
+      (entry) => ids.has(entry.unitId) && entry.rules.some((rule) => rule.status === 'PENDING'),
+    );
+    return group?.id ?? null;
+  })();
 
   return (
-    <section className="marlow-page" aria-label="CodeGraph and OpenWiki Inspector">
-      {/* Marlow Breadcrumbs */}
-      <div className="marlow-crumbs">
-        <Link to="/">Workspace</Link>
-        <span className="marlow-crumbs-sep">›</span>
-        <span>CodeGraph</span>
-        <span className="marlow-crumbs-sep">›</span>
-        <span className="marlow-crumbs-cur">AST &amp; Sybase Audit</span>
-      </div>
+    <section className="field-page" aria-label="CodeGraph and OpenWiki Inspector">
+      {/* Architectural Header Band */}
+      <header className="field-header-band">
+        <div>
+          <h1 className="field-h1">
+            <span>CodeGraph</span>
+            <span className="field-h1-sub font-mono-tabular">
+              {selectedNode.kind === 'sybase_table' ? selectedNode.name : selectedNode.code}
+            </span>
+          </h1>
+          <p className="field-lead">
+            {graphLead} · {graphNodes.length} entities · {allEdges.length} edges · {sybaseEdgeCount}{' '}
+            Sybase lock edges · {selectedNode.runtimeAudit}
+          </p>
+        </div>
 
-      {/* Marlow Title + Actions Row */}
-      <div className="marlow-title-row">
-        <h1 className="marlow-h1">
-          <span>CodeGraph Audit:</span>
-          <span className="marlow-h1-scope">
-            {selectedNode.kind === 'sybase_table' ? selectedNode.name : selectedNode.code}
-          </span>
-        </h1>
+        <div className="field-actions">
+          <SelectField
+            ariaLabel="Select graph node"
+            value={selectedNode.id}
+            onChange={selectNode}
+            options={nodeSelectOptions}
+            mono
+            size="md"
+            className="w-[292px] max-w-full"
+          />
 
-        <div className="marlow-actions">
-          <select aria-label="Select graph node" value={selectedNode.id}
-            className="max-w-52 rounded border px-2 text-sm"
-            onChange={(event) => selectNode(event.currentTarget.value)}>
-            {graphNodes.map((node) => <option key={node.id} value={node.id}>{node.code}</option>)}
-          </select>
           {/* Unified 34px Zoom & Reset Control Group */}
           <div
-            className="inline-flex h-[34px] items-center rounded-[6px] border overflow-hidden"
+            className="inline-flex h-[34px] items-center rounded-[3px] border overflow-hidden"
             style={{
               background: 'var(--bg-surface)',
-              borderColor: 'var(--border-hairline)',
+              borderColor: 'var(--border-strong)',
             }}
           >
             <button
@@ -751,7 +1085,7 @@ export function CodeGraphPage() {
               <Minus size={14} />
             </button>
             <span
-              className="inline-flex h-full min-w-[46px] items-center justify-center border-x px-2 font-mono text-[12px] tabular-nums"
+              className="inline-flex h-full min-w-[46px] items-center justify-center border-x px-2 font-mono-tabular text-[12px]"
               style={{
                 borderColor: 'var(--border-hairline)',
                 color: 'var(--text-secondary)',
@@ -771,363 +1105,462 @@ export function CodeGraphPage() {
             </button>
             <button
               type="button"
-              onClick={handleReset}
-              aria-label="Reset zoom and selection"
-              className="inline-flex h-full items-center gap-1.5 border-0 border-l bg-transparent px-2.5 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+              onClick={handleResetView}
+              aria-label="Reset view"
+              title="Reset zoom and pan"
+              className="inline-flex h-full items-center gap-1.5 border-0 border-l bg-transparent px-2.5 text-[12.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
               style={{
                 borderColor: 'var(--border-hairline)',
                 color: 'var(--text-primary)',
               }}
             >
-              <ArrowsClockwise size={13} />
-              <span>Reset</span>
+              <ArrowCounterClockwise size={13} />
+              <span>Reset View</span>
             </button>
           </div>
 
-          {selectedNode.kind === 'app' && (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={graphQuery.isFetching || isManualRefreshing}
+            onClick={() => void refreshSnapshot()}
+          >
+            <ArrowsClockwise
+              size={14}
+              className={graphQuery.isFetching || isManualRefreshing ? 'animate-spin' : undefined}
+            />
+            <span>Refresh Data</span>
+          </button>
+
+          {selectedNode.kind === 'app' && matchedUnit && (
             <button
               type="button"
               className="btn-primary"
               onClick={() => handleInspectSelectedApp(selectedNode)}
             >
               <span>Inspect {selectedNode.code}</span>
-              <ArrowUpRight size={15} weight="bold" />
+              <ArrowUpRight size={14} weight="bold" />
             </button>
+          )}
+        </div>
+      </header>
+
+      {/* Filter & Sybase Quick-Jump Sub-bar */}
+      <div className="field-subbar">
+        <div className="min-w-0">
+          <SegmentedControl<DependencyFilter>
+            variant="underline"
+            kind="tabs"
+            size="md"
+            value={filter}
+            onChange={handleFilterChange}
+            aria-label="Dependency filter"
+            options={[
+              { value: 'all', label: 'All Dependencies', count: allEdges.length },
+              { value: 'sybase-only', label: 'Sybase Shared Locks', count: sybaseEdgeCount },
+            ]}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          {liveStatus ? (
+            <Loading label={liveStatus} immediate className="text-[12px]">
+              <span
+                style={{
+                  color: /failed|unavailable/i.test(liveStatus)
+                    ? 'var(--rose-text)'
+                    : 'var(--text-secondary)',
+                }}
+              >
+                {liveStatus}
+              </span>
+            </Loading>
+          ) : null}
+          {sybaseTableNodes.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
+                Shared locks:
+              </span>
+              {sybaseTableNodes.map((tbl) => {
+                const isSelectedTable = selectedNode.id === tbl.id;
+                return (
+                  <button
+                    key={tbl.id}
+                    type="button"
+                    onClick={() => selectNode(tbl.id)}
+                    data-active={isSelectedTable || undefined}
+                    className="chip h-6 px-2 font-mono-tabular text-[11.5px] cursor-pointer"
+                  >
+                    {tbl.name}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       </div>
 
-      {/* Marlow Metadata Strip */}
-      <div className="marlow-meta">
-        <span className="marlow-meta-strong">
-          <span className={isLiveGraph ? 'dot-live' : 'dot-offline'} aria-hidden="true" />
-          {statusChipLabel}
-        </span>
-        <button type="button" className="btn-ghost" disabled={graphQuery.isFetching}
-          onClick={async () => {
-            const refreshed = await graphQuery.refetch();
-            if (refreshed.data?.snapshotId !== snapshotId || !isLiveGraph) return;
-            void impactQuery.refetch();
-            void evidenceQuery.refetch();
-            if (selectedNode.kind === 'app') void wikiQuery.refetch();
-          }}>
-          Refresh snapshot
-        </button>
-        {graphQuery.isRefetchError && <span role="status">Refresh failed · showing previous snapshot</span>}
-        <span>Entities: {graphNodes.length}</span>
-        <span>Edges: {allEdges.length}</span>
-        <span>Sybase Lock Edges: {sybaseEdgeCount}</span>
-        <span>Runtime Audit: {selectedNode.runtimeAudit}</span>
-      </div>
-
-      {/* Marlow Underline Filter Tabs (gliding spring indicator) */}
-      <div className="mt-4">
-        <SegmentedControl<DependencyFilter>
-          variant="underline"
-          kind="tabs"
-          size="md"
-          value={filter}
-          onChange={handleFilterChange}
-          aria-label="Dependency filter"
-          options={[
-            { value: 'all', label: 'All Dependencies', count: allEdges.length },
-            { value: 'sybase-only', label: 'Sybase Shared Locks', count: sybaseEdgeCount },
-          ]}
-        />
-      </div>
-
-      {/* Crisp Marlow Card Hosting Interactive Graph + Node Inspector */}
-      <div className="marlow-card mt-4 grid min-h-[560px] flex-1 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_372px]">
+      {/* Edge-to-Edge Split Architectural Canvas + Right Entity Inspector */}
+      <div className="grid min-h-[580px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_396px]">
         {/* Left Interactive SVG CodeGraph Canvas */}
         <div
-          className="relative flex min-h-[440px] items-center justify-center overflow-hidden"
+          className="relative flex min-h-[460px] items-center justify-center overflow-hidden"
           style={{
-            backgroundColor: 'var(--bg-subtle)',
+            backgroundColor: 'var(--bg-paper)',
             backgroundImage: 'radial-gradient(var(--graph-grid) 1px, transparent 1px)',
             backgroundSize: '20px 20px',
           }}
         >
-          {/* Interactive SVG Graph — zoomed cleanly via viewBox without CSS transform clipping */}
-          <div className="flex h-full w-full items-center justify-center overflow-auto px-5 py-10">
-          <svg
-            viewBox={`${effectiveVb.x.toFixed(1)} ${effectiveVb.y.toFixed(1)} ${effectiveVb.w.toFixed(1)} ${effectiveVb.h.toFixed(1)}`}
-            className="h-full max-h-[520px] w-full"
-            role="group"
-            aria-label="Application and Sybase dependency graph"
-          >
-            <defs>
-              <marker
-                id="arrow-default"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="5"
-                markerHeight="5"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--graph-edge)" />
-              </marker>
-              <marker
-                id="arrow-accent"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="5.5"
-                markerHeight="5.5"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
-              </marker>
-              <marker
-                id="arrow-amber"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="5.5"
-                markerHeight="5.5"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--amber)" />
-              </marker>
-            </defs>
-
-            {/* Edges */}
-            {visibleEdges.map((edge) => {
-              const source = nodeMap.get(edge.source);
-              const target = nodeMap.get(edge.target);
-              if (!source || !target) return null;
-
-              const isHighlighted = connectedEdgeIds.has(edge.id);
-              const isDirectSelected =
-                edge.source === canvasAnchorNode?.id || edge.target === canvasAnchorNode?.id;
-              const isBlast = edge.kind === 'blast_radius';
-
-              const stroke = isHighlighted
-                ? isBlast
-                  ? 'var(--amber)'
-                  : isDirectSelected
-                    ? 'var(--accent)'
-                    : 'var(--amber)'
-                : 'var(--graph-edge)';
-
-              const markerEnd = isHighlighted
-                ? isBlast
-                  ? 'url(#arrow-amber)'
-                  : isDirectSelected
-                    ? 'url(#arrow-accent)'
-                    : 'url(#arrow-amber)'
-                : 'url(#arrow-default)';
-
-              const shouldDrawIn =
-                isHighlighted && newlyHighlightedEdges.has(edge.id) && !prefersReducedMotion;
-
-              return (
-                <motion.path
-                  key={shouldDrawIn ? `${edge.id}-${canvasAnchorNode?.id ?? ''}` : edge.id}
-                  d={computeEdgePath(source, target)}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={isHighlighted ? 2 : 1.35}
-                  strokeDasharray={isBlast ? '5 4' : undefined}
-                  markerEnd={markerEnd}
-                  initial={shouldDrawIn ? { pathLength: 0, opacity: 0.4 } : false}
-                  animate={{ pathLength: 1, opacity: isHighlighted ? 1 : 0.35 }}
-                  transition={
-                    shouldDrawIn
-                      ? { duration: 0.24, ease: EASE_CALM }
-                      : { duration: 0.14, ease: EASE_CALM }
-                  }
-                />
-              );
-            })}
-
-            {/* Nodes — opaque fills with contrast-safe muted tokens (never group opacity: 0.55) */}
-            {graphNodes.map((node, idx) => {
-              const isSelected = node.id === selectedNode.id;
-              const isHovered = hoveredNodeId === node.id;
-              const isFocused = focusedNodeId === node.id;
-              const isInBlast = connectedNodeIds.has(node.id);
-              const isDimmedByFilter = filter === 'sybase-only' && !node.sybaseLock;
-              const isDbNode = node.kind === 'sybase_table';
-
-              const strokeColor =
-                isSelected || isHovered
-                  ? 'var(--accent)'
-                  : isDbNode && isInBlast
-                    ? 'color-mix(in srgb, var(--amber) 58%, transparent)'
-                    : isInBlast
-                      ? 'var(--border-strong)'
-                      : 'var(--border-hairline)';
-
-              const primaryFill = isInBlast ? 'var(--text-primary)' : 'var(--text-secondary)';
-              const secondaryFill = isInBlast
-                ? node.kind === 'target_db'
-                  ? 'var(--emerald-text)'
-                  : 'var(--text-secondary)'
-                : 'var(--text-tertiary)';
-
-              return (
-                <g
-                  key={node.id}
-                  ref={(el) => {
-                    nodeRefs.current[idx] = el;
-                  }}
-                  transform={`translate(${node.x}, ${node.y})`}
-                  onClick={() => selectNode(node.id)}
-                  onMouseEnter={() => {
-                    updateEdgeDrawIn(node.id, filter);
-                    setHoveredNodeId(node.id);
-                  }}
-                  onMouseLeave={() => {
-                    if (hoveredNodeId === node.id) {
-                      updateEdgeDrawIn(selectedNodeId, filter);
-                    }
-                    setHoveredNodeId((curr) => (curr === node.id ? null : curr));
-                  }}
-                  onFocus={() => setFocusedNodeId(node.id)}
-                  onBlur={() => setFocusedNodeId((curr) => (curr === node.id ? null : curr))}
-                  role="button"
-                  tabIndex={node.id === (focusedNodeId ?? selectedNode.id) ? 0 : -1}
-                  aria-pressed={isSelected}
-                  aria-label={`${node.code} ${node.name}`}
-                  onKeyDown={(event) => handleNodeKeyDown(event, idx, node.id)}
-                  className="outline-none"
-                  style={{
-                    cursor: 'pointer',
-                    opacity: isDimmedByFilter ? 0.35 : 1,
-                    transition: 'opacity 140ms var(--ease-calm)',
-                  }}
+          <div className="flex h-full w-full items-center justify-center overflow-hidden">
+            <svg
+              ref={svgRef}
+              viewBox={`${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`}
+              className="h-full min-h-[460px] w-full touch-none select-none"
+              role="group"
+              aria-label="Application and Sybase dependency graph"
+              onPointerDown={onCanvasPointerDown}
+              onPointerMove={onCanvasPointerMove}
+              onPointerUp={endPan}
+              onPointerCancel={endPan}
+              style={{ cursor: isPanning ? 'grabbing' : 'grab' }}
+            >
+              <defs>
+                <marker
+                  id="arrow-default"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="5"
+                  markerHeight="5"
+                  orient="auto-start-reverse"
                 >
-                  {isFocused && (
-                    <rect
-                      x={-3}
-                      y={-3}
-                      width={node.width + 6}
-                      height={node.height + 6}
-                      rx={10}
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--graph-edge)" />
+                </marker>
+                <marker
+                  id="arrow-accent"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
+                </marker>
+                <marker
+                  id="arrow-amber"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--vermilion)" />
+                </marker>
+              </defs>
+
+              {/* Edges */}
+              {visibleEdges.map((edge) => {
+                const source = nodeMap.get(edge.source);
+                const target = nodeMap.get(edge.target);
+                if (!source || !target) return null;
+
+                const isHighlighted = connectedEdgeIds.has(edge.id);
+                const isDirectSelected =
+                  edge.source === canvasAnchorNode?.id || edge.target === canvasAnchorNode?.id;
+                const isBlast = edge.kind === 'blast_radius';
+
+                const stroke = isHighlighted
+                  ? isBlast
+                    ? 'var(--vermilion)'
+                    : isDirectSelected
+                      ? 'var(--accent)'
+                      : 'var(--vermilion)'
+                  : 'var(--graph-edge)';
+
+                const markerEnd = isHighlighted
+                  ? isBlast
+                    ? 'url(#arrow-amber)'
+                    : isDirectSelected
+                      ? 'url(#arrow-accent)'
+                      : 'url(#arrow-amber)'
+                  : 'url(#arrow-default)';
+
+                const shouldDrawIn =
+                  !isBlast &&
+                  isHighlighted &&
+                  newlyHighlightedEdges.has(edge.id) &&
+                  !prefersReducedMotion;
+                const geometry = edgeGeometry(source, target);
+                const verb = edgeVerb(edge);
+                const pillWidth = verbPillWidth(verb);
+
+                return (
+                  <g key={shouldDrawIn ? `${edge.id}-${canvasAnchorNode?.id ?? ''}` : edge.id}>
+                    <motion.path
+                      d={geometry.d}
                       fill="none"
-                      stroke="var(--accent)"
-                      strokeWidth={2}
-                      strokeDasharray="4 2"
+                      stroke={stroke}
+                      strokeWidth={isHighlighted ? 2 : 1.25}
+                      strokeDasharray={isBlast ? '5 4' : undefined}
+                      markerEnd={markerEnd}
+                      initial={
+                        isBlast
+                          ? false
+                          : shouldDrawIn
+                            ? { pathLength: 0, opacity: 0.4 }
+                            : false
+                      }
+                      animate={
+                        isBlast
+                          ? { opacity: isHighlighted ? 1 : 0.35 }
+                          : { pathLength: 1, opacity: isHighlighted ? 1 : 0.35 }
+                      }
+                      transition={
+                        shouldDrawIn
+                          ? { duration: 0.24, ease: EASE_CALM }
+                          : { duration: 0.14, ease: EASE_CALM }
+                      }
                     />
-                  )}
+                    {isDirectSelected && (
+                      <g
+                        transform={`translate(${geometry.mx}, ${geometry.my})`}
+                        pointerEvents="none"
+                      >
+                        <rect
+                          x={-pillWidth / 2}
+                          y={-9}
+                          width={pillWidth}
+                          height={18}
+                          rx={9}
+                          fill="var(--bg-surface)"
+                          stroke={isBlast ? 'var(--vermilion)' : 'var(--border-strong)'}
+                          strokeWidth={1}
+                        />
+                        <text
+                          textAnchor="middle"
+                          y={3.5}
+                          fill="var(--text-primary)"
+                          fontFamily="var(--font-sans)"
+                          fontSize={10}
+                          fontWeight={600}
+                        >
+                          {verb}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
 
-                  <rect
-                    width={node.width}
-                    height={node.height}
-                    rx={7}
-                    fill="var(--graph-node-bg)"
-                    stroke={strokeColor}
-                    strokeWidth={isSelected ? 1.8 : 1.1}
-                  />
+              {/* Crisp Architectural Node Plates */}
+              {graphNodes.map((node, idx) => {
+                const isSelected = node.id === selectedNode.id;
+                const isHovered = hoveredNodeId === node.id;
+                const isFocused = focusedNodeId === node.id;
+                const isInBlast = connectedNodeIds.has(node.id);
+                const isDimmedByFilter = filter === 'sybase-only' && !node.sybaseLock;
+                const isDbNode = node.kind === 'sybase_table';
 
-                  {isDbNode ? (
-                    <>
-                      <text
-                        x={14}
-                        y={25}
-                        fill={isInBlast ? 'var(--amber-text)' : 'var(--text-tertiary)'}
-                        fontFamily="var(--font-sans)"
-                        fontSize={11}
-                        fontWeight={500}
-                      >
-                        Sybase · Shared Lock
-                      </text>
-                      <text
-                        x={14}
-                        y={46}
-                        fill={primaryFill}
-                        fontFamily="var(--font-mono)"
-                        fontSize={12}
-                        fontWeight={600}
-                      >
-                        {node.name}
-                      </text>
-                    </>
-                  ) : (
-                    <>
-                      <text
-                        x={14}
-                        y={26}
-                        fill={primaryFill}
-                        fontFamily={node.kind === 'app' ? 'var(--font-mono)' : 'var(--font-sans)'}
-                        fontSize={12.5}
-                        fontWeight={600}
-                      >
-                        {node.code}
-                      </text>
-                      <text
-                        x={14}
-                        y={44}
-                        fill={secondaryFill}
-                        fontFamily="var(--font-sans)"
-                        fontSize={11.5}
-                      >
-                        {node.name}
-                      </text>
-                      <circle
-                        cx={node.width - 16}
-                        cy={20}
-                        r={3.5}
-                        fill={isInBlast ? getNodeStatusColor(node.tone) : 'var(--text-tertiary)'}
+                const strokeColor = isSelected
+                  ? 'var(--text-primary)'
+                  : isHovered
+                    ? 'var(--border-ink)'
+                    : isDbNode && isInBlast
+                      ? 'var(--vermilion)'
+                      : isInBlast
+                        ? 'var(--border-strong)'
+                        : 'var(--border-hairline)';
+
+                const primaryFill = isInBlast ? 'var(--text-primary)' : 'var(--text-secondary)';
+                const secondaryFill = isInBlast
+                  ? node.kind === 'target_db'
+                    ? 'var(--emerald-text)'
+                    : 'var(--text-secondary)'
+                  : 'var(--text-tertiary)';
+
+                return (
+                  <g
+                    key={node.id}
+                    data-graph-node=""
+                    ref={(el) => {
+                      nodeRefs.current[idx] = el;
+                    }}
+                    transform={`translate(${node.x}, ${node.y})`}
+                    onClick={() => selectNode(node.id)}
+                    onMouseEnter={() => {
+                      updateEdgeDrawIn(node.id, filter);
+                      setHoveredNodeId(node.id);
+                    }}
+                    onMouseLeave={() => {
+                      if (hoveredNodeId === node.id) {
+                        updateEdgeDrawIn(focusedNodeId ?? selectedNodeId, filter);
+                      }
+                      setHoveredNodeId((curr) => (curr === node.id ? null : curr));
+                    }}
+                    onFocus={() => {
+                      updateEdgeDrawIn(node.id, filter);
+                      setFocusedNodeId(node.id);
+                    }}
+                    onBlur={() => setFocusedNodeId((curr) => (curr === node.id ? null : curr))}
+                    role="button"
+                    tabIndex={isDimmedByFilter ? -1 : node.id === rovingNodeId ? 0 : -1}
+                    aria-pressed={isSelected}
+                    aria-label={`${node.code} ${node.name}`}
+                    onKeyDown={(event) => handleNodeKeyDown(event, node.id)}
+                    className="outline-none"
+                    style={{
+                      cursor: 'pointer',
+                      opacity: isDimmedByFilter ? 0.35 : 1,
+                      transition: 'opacity 140ms var(--ease-calm)',
+                    }}
+                  >
+                    {isSelected && (
+                      <rect
+                        x={-6}
+                        y={-6}
+                        width={node.width + 12}
+                        height={node.height + 12}
+                        rx={7}
+                        fill="var(--text-primary)"
+                        opacity={0.08}
                       />
-                    </>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
+                    )}
+                    {isFocused && (
+                      <rect
+                        x={-3}
+                        y={-3}
+                        width={node.width + 6}
+                        height={node.height + 6}
+                        rx={4}
+                        fill="none"
+                        stroke="var(--accent)"
+                        strokeWidth={2}
+                        strokeDasharray="4 2"
+                      />
+                    )}
+
+                    <rect
+                      width={node.width}
+                      height={node.height}
+                      rx={3}
+                      fill="var(--graph-node-bg)"
+                      stroke={strokeColor}
+                      strokeWidth={isSelected ? 2 : 1.1}
+                    />
+                    {isSelected && (
+                      <rect
+                        x={0}
+                        y={8}
+                        width={3}
+                        height={node.height - 16}
+                        rx={1}
+                        fill="var(--text-primary)"
+                      />
+                    )}
+
+                    {isDbNode ? (
+                      <>
+                        <text
+                          x={14}
+                          y={25}
+                          fill={isInBlast ? 'var(--rose-text)' : 'var(--text-tertiary)'}
+                          fontFamily="var(--font-sans)"
+                          fontSize={11}
+                          fontWeight={600}
+                        >
+                          Sybase · Shared Lock
+                        </text>
+                        <text
+                          x={14}
+                          y={46}
+                          fill={primaryFill}
+                          fontFamily="var(--font-mono)"
+                          fontSize={12}
+                          fontWeight={600}
+                        >
+                          {node.name}
+                        </text>
+                      </>
+                    ) : (
+                      <>
+                        <text
+                          x={14}
+                          y={26}
+                          fill={primaryFill}
+                          fontFamily={node.kind === 'app' ? 'var(--font-mono)' : 'var(--font-sans)'}
+                          fontSize={12.5}
+                          fontWeight={600}
+                        >
+                          {node.code}
+                        </text>
+                        <text
+                          x={14}
+                          y={44}
+                          fill={secondaryFill}
+                          fontFamily="var(--font-sans)"
+                          fontSize={11.5}
+                        >
+                          {node.name}
+                        </text>
+                        <circle
+                          cx={node.width - 16}
+                          cy={20}
+                          r={3.5}
+                          fill={isInBlast ? getNodeStatusColor(node.tone) : 'var(--text-tertiary)'}
+                        />
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          {/* Bottom-left compact edge legend */}
+          <div
+            className="absolute bottom-4 left-6 flex items-center gap-4 rounded-[3px] border px-3 py-1.5 text-[11.5px]"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-0.5 w-3.5" style={{ background: 'var(--accent)' }} />
+              Direct
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                className="inline-block h-0.5 w-3.5"
+                style={{ borderTop: '2px dashed var(--vermilion)' }}
+              />
+              Blast Radius
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-0.5 w-3.5" style={{ background: 'var(--graph-edge)' }} />
+              Extracted
+            </span>
+          </div>
         </div>
 
-        {/* Bottom-left compact edge legend */}
-        <div
-          className="absolute bottom-3.5 left-4 flex items-center gap-4 rounded-[7px] border px-3 py-1.5 text-[11px]"
+        {/* Right 396px Flush Entity Inspector Pane */}
+        <aside
+          className="flex flex-col min-h-0 overflow-y-auto border-t lg:border-t-0 lg:border-l"
           style={{
-            background: 'var(--bg-surface)',
             borderColor: 'var(--border-hairline)',
-            color: 'var(--text-secondary)',
+            background: 'var(--bg-surface)',
           }}
+          aria-label="Node Inspector"
         >
-          <span className="flex items-center gap-1.5">
-            <span
-              className="inline-block h-0.5 w-3.5 rounded"
-              style={{ background: 'var(--accent)' }}
-            />
-            Direct
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span
-              className="inline-block h-0.5 w-3.5"
-              style={{ borderTop: '2px dashed var(--amber)' }}
-            />
-            Blast Radius
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span
-              className="inline-block h-0.5 w-3.5 rounded"
-              style={{ background: 'var(--graph-edge)' }}
-            />
-            Extracted
-          </span>
-        </div>
-      </div>
-
-      {/* Right 372px Inspector Pane */}
-      <aside
-        className="flex flex-col min-h-0 overflow-y-auto border-t xl:border-t-0 xl:border-l"
-        style={{
-          borderColor: 'var(--border-hairline)',
-          background: 'var(--bg-surface)',
-        }}
-        aria-label="Node Inspector"
-      >
         <BlurCrossfade id={selectedNode.id} duration={140} blur={2} morph="none">
           {/* Selected Node Header & Metadata */}
           <div className="border-b px-4.5 py-4" style={{ borderColor: 'var(--border-hairline)' }}>
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span
-                  className="inline-flex items-center gap-1.5 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] px-1.5 py-0.5 text-[11px] font-medium"
                   style={{
                     background:
                       selectedNode.kind === 'sybase_table'
@@ -1159,15 +1592,27 @@ export function CodeGraphPage() {
                 </span>
               </div>
 
-              {selectedNode.kind === 'app' && (
-                <button
-                  type="button"
-                  onClick={() => handleInspectSelectedApp(selectedNode)}
-                  className="btn-ghost h-6 px-2 text-[11.5px]"
-                >
-                  <span>Inspect</span>
-                  <ArrowUpRight size={12} />
-                </button>
+              {(matchedOnboarding || signoffItemId) && (
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  {matchedOnboarding && (
+                    <button
+                      type="button"
+                      onClick={() => openInOnboarding(matchedOnboarding.id)}
+                      className="btn-ghost h-6 px-2 text-[11.5px]"
+                    >
+                      Open in Onboarding →
+                    </button>
+                  )}
+                  {signoffItemId && (
+                    <button
+                      type="button"
+                      onClick={() => resolveInSignOff(signoffItemId)}
+                      className="btn-ghost h-6 px-2 text-[11.5px]"
+                    >
+                      Resolve in Sign-Off →
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1194,11 +1639,11 @@ export function CodeGraphPage() {
                   <p>Affected apps · {impactQuery.data.blastRadiusApps.join(', ') || 'None in snapshot'}</p>
                 </div>
               )}
-              {impactQuery.isError && <p role="status">Impact unavailable. Refresh the snapshot to retry.</p>}
+              {impactQuery.isError && <p>Impact unavailable. Refresh the snapshot to retry.</p>}
               <div className="flex items-center justify-between gap-2">
                 <span style={{ color: 'var(--text-secondary)' }}>MCP Tool</span>
                 <span
-                  className="rounded-[5px] px-1.5 py-0.5 font-mono text-[11px]"
+                  className="rounded-[2px] px-1.5 py-0.5 font-mono text-[11px]"
                   style={{
                     background: 'var(--accent-soft)',
                     color: 'var(--accent-text)',
@@ -1247,39 +1692,60 @@ export function CodeGraphPage() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              {upstreamLinks.map(({ node, edge }) => (
-                <LinkRow
-                  key={`up-${edge.id}`}
-                  direction="up"
-                  node={node}
-                  edge={edge}
-                  onSelect={selectNode}
-                />
-              ))}
+            {isSnapshotBusy ? (
+              <div className="flex flex-col gap-2" aria-hidden="true">
+                {[82, 74].map((w, i) => (
+                  <div
+                    key={i}
+                    className="rounded-[3px] border px-2.5 py-2.5 flex items-center justify-between gap-3"
+                    style={{
+                      borderColor: 'var(--border-hairline)',
+                      background: 'var(--bg-paper)',
+                    }}
+                  >
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <Skeleton width={`${w}%`} height={11} radius={2} />
+                      <Skeleton width="55%" height={9} radius={2} />
+                    </div>
+                    <Skeleton width={68} height={18} radius={2} />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {upstreamLinks.map(({ node, edge }) => (
+                  <LinkRow
+                    key={`up-${edge.id}`}
+                    direction="up"
+                    node={node}
+                    edge={edge}
+                    onSelect={selectNode}
+                  />
+                ))}
 
-              {downstreamLinks.map(({ node, edge }) => (
-                <LinkRow
-                  key={`down-${edge.id}`}
-                  direction="down"
-                  node={node}
-                  edge={edge}
-                  onSelect={selectNode}
-                />
-              ))}
+                {downstreamLinks.map(({ node, edge }) => (
+                  <LinkRow
+                    key={`down-${edge.id}`}
+                    direction="down"
+                    node={node}
+                    edge={edge}
+                    onSelect={selectNode}
+                  />
+                ))}
 
-              {upstreamLinks.length === 0 && downstreamLinks.length === 0 && (
-                <div
-                  className="rounded-[5px] border px-3 py-2.5 text-[11.5px]"
-                  style={{
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-tertiary)',
-                  }}
-                >
-                  No edges match the active filter for this node.
-                </div>
-              )}
-            </div>
+                {upstreamLinks.length === 0 && downstreamLinks.length === 0 && (
+                  <div
+                    className="rounded-[3px] border px-3 py-2.5 text-[11.5px]"
+                    style={{
+                      borderColor: 'var(--border-hairline)',
+                      color: 'var(--text-tertiary)',
+                    }}
+                  >
+                    No edges match the active filter for this node.
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Fact Evidence Drilldown */}
@@ -1296,10 +1762,29 @@ export function CodeGraphPage() {
                   {activeEvidence.length} / {evidenceQuery.data?.pages[0]?.total ?? '…'} records
                 </span>
               </div>
-              {evidenceQuery.isError && <p role="status">Evidence unavailable. Refresh the snapshot to retry.</p>}
-              {evidenceQuery.isPending ? <p>Loading evidence…</p> : activeEvidence.length === 0 && !evidenceQuery.isError ? (
+              {evidenceQuery.isError && <p>Evidence unavailable. Refresh the snapshot to retry.</p>}
+              {isLiveGraph && evidenceQuery.isPending ? (
+                <div className="flex flex-col gap-2" aria-hidden="true">
+                  {[0, 1].map((i) => (
+                    <div
+                      key={i}
+                      className="rounded-[3px] border px-2.5 py-2.5 space-y-2"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        background: 'var(--bg-subtle)',
+                      }}
+                    >
+                      <div className="flex justify-between gap-2">
+                        <Skeleton width={140} height={10} radius={2} />
+                        <Skeleton width={48} height={10} radius={2} />
+                      </div>
+                      <Skeleton width="78%" height={10} radius={2} />
+                    </div>
+                  ))}
+                </div>
+              ) : activeEvidence.length === 0 && !evidenceQuery.isError ? (
                 <div
-                  className="rounded-[5px] border px-3 py-2 text-[11.5px]"
+                  className="rounded-[3px] border px-3 py-2 text-[11.5px]"
                   style={{
                     borderColor: 'var(--border-hairline)',
                     color: 'var(--text-tertiary)',
@@ -1312,7 +1797,7 @@ export function CodeGraphPage() {
                   {activeEvidence.map((ev) => (
                     <div
                       key={ev.id}
-                      className="rounded-[5px] border px-2.5 py-2 text-[11.5px]"
+                      className="rounded-[3px] border px-2.5 py-2 text-[11.5px]"
                       style={{
                         borderColor: 'var(--border-hairline)',
                         background: 'var(--bg-subtle)',
@@ -1369,22 +1854,41 @@ export function CodeGraphPage() {
                   style={{ color: 'var(--emerald-text)' }}
                 >
                   <ShieldCheck size={12} weight="fill" color="var(--emerald-text)" />
-                  {isLiveGraph ? 'SHA-256 Verified' : 'Reference fixture'}
+                  {isLiveGraph ? 'SHA-256 Verified' : 'Local snapshot'}
                 </span>
               )}
             </div>
 
-            {activeClaims.length === 0 ? (
+            {isManualRefreshing ||
+            graphQuery.isFetching ||
+            (isLiveGraph && selectedNode.kind === 'app' && wikiQuery.isFetching) ? (
+              <div className="mt-3 space-y-4" aria-hidden="true">
+                {[0, 1].map((i) => (
+                  <div
+                    key={i}
+                    className="space-y-2 pb-3"
+                    style={{ borderBottom: i === 0 ? '1px solid var(--border-hairline)' : 'none' }}
+                  >
+                    <Skeleton line width="95%" height={11} radius={2} />
+                    <Skeleton line width="74%" height={11} radius={2} />
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <Skeleton width={132} height={10} radius={2} />
+                      <Skeleton width={52} height={10} radius={2} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : activeClaims.length === 0 ? (
               <div
-                className="mt-2.5 rounded-[5px] border px-3 py-2.5 text-[11.5px]"
+                className="mt-2.5 rounded-[3px] border px-3 py-2.5 text-[11.5px]"
                 style={{
                   borderColor: 'var(--border-hairline)',
                   color: 'var(--text-tertiary)',
                 }}
               >
-                {wikiQuery.isError ? 'Wiki unavailable. Refresh the snapshot to retry.' :
-                  isLiveGraph && selectedNode.kind === 'app' && wikiQuery.isPending ? 'Loading claims…' :
-                  'No grounded claims recorded for this node in the active snapshot.'}
+                {wikiQuery.isError
+                  ? 'Wiki unavailable. Refresh the snapshot to retry.'
+                  : 'No grounded claims recorded for this node in the active snapshot.'}
               </div>
             ) : (
               <div
