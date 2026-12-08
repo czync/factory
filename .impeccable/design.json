@@ -1,0 +1,994 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T11:55:00Z",
+  "title": "Design System: FACTORY — Architectural Field Instrument",
+  "extensions": {
+    "colorMeta": {
+      "machined-obsidian": {
+        "role": "primary",
+        "displayName": "Machined Obsidian",
+        "canonical": "oklch(19.6% 0.0062 271.1)",
+        "tonalRamp": [
+          "oklch(15% 0.0022 271.1)",
+          "oklch(26% 0.004 271.1)",
+          "oklch(38% 0.0055 271.1)",
+          "oklch(50% 0.0062 271.1)",
+          "oklch(62% 0.0059 271.1)",
+          "oklch(74% 0.0046 271.1)",
+          "oklch(85% 0.0028 271.1)",
+          "oklch(95% 0.0011 271.1)"
+        ]
+      },
+      "obsidian-hover": {
+        "role": "primary",
+        "displayName": "Obsidian Hover",
+        "canonical": "oklch(28.2% 0.0132 272.9)",
+        "tonalRamp": [
+          "oklch(15% 0.0046 272.9)",
+          "oklch(26% 0.0086 272.9)",
+          "oklch(38% 0.0116 272.9)",
+          "oklch(50% 0.0132 272.9)",
+          "oklch(62% 0.0125 272.9)",
+          "oklch(74% 0.0099 272.9)",
+          "oklch(85% 0.0059 272.9)",
+          "oklch(95% 0.0024 272.9)"
+        ]
+      },
+      "mineral-canvas": {
+        "role": "neutral",
+        "displayName": "Mineral Canvas",
+        "canonical": "oklch(96.4% 0.0054 95.1)",
+        "tonalRamp": [
+          "oklch(15% 0.0019 95.1)",
+          "oklch(26% 0.0035 95.1)",
+          "oklch(38% 0.0048 95.1)",
+          "oklch(50% 0.0054 95.1)",
+          "oklch(62% 0.0051 95.1)",
+          "oklch(74% 0.004 95.1)",
+          "oklch(85% 0.0024 95.1)",
+          "oklch(95% 0.001 95.1)"
+        ]
+      },
+      "mineral-paper": {
+        "role": "neutral",
+        "displayName": "Mineral Paper",
+        "canonical": "oklch(98.2% 0.0041 91.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0014 91.4)",
+          "oklch(26% 0.0027 91.4)",
+          "oklch(38% 0.0036 91.4)",
+          "oklch(50% 0.0041 91.4)",
+          "oklch(62% 0.0039 91.4)",
+          "oklch(74% 0.0031 91.4)",
+          "oklch(85% 0.0018 91.4)",
+          "oklch(95% 0.0007 91.4)"
+        ]
+      },
+      "focal-white": {
+        "role": "neutral",
+        "displayName": "Focal White",
+        "canonical": "oklch(100% 0 0)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(62% 0 0)",
+          "oklch(74% 0 0)",
+          "oklch(85% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "mineral-subtle": {
+        "role": "neutral",
+        "displayName": "Mineral Subtle",
+        "canonical": "oklch(94.8% 0.0067 97.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0023 97.4)",
+          "oklch(26% 0.0044 97.4)",
+          "oklch(38% 0.0059 97.4)",
+          "oklch(50% 0.0067 97.4)",
+          "oklch(62% 0.0064 97.4)",
+          "oklch(74% 0.005 97.4)",
+          "oklch(85% 0.003 97.4)",
+          "oklch(95% 0.0012 97.4)"
+        ]
+      },
+      "mineral-active": {
+        "role": "neutral",
+        "displayName": "Mineral Active",
+        "canonical": "oklch(92.2% 0.0096 93.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0034 93.6)",
+          "oklch(26% 0.0062 93.6)",
+          "oklch(38% 0.0084 93.6)",
+          "oklch(50% 0.0096 93.6)",
+          "oklch(62% 0.0091 93.6)",
+          "oklch(74% 0.0072 93.6)",
+          "oklch(85% 0.0043 93.6)",
+          "oklch(95% 0.0017 93.6)"
+        ]
+      },
+      "hairline-rule": {
+        "role": "neutral",
+        "displayName": "Hairline Rule",
+        "canonical": "oklch(89.7% 0.0097 93.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0034 93.6)",
+          "oklch(26% 0.0063 93.6)",
+          "oklch(38% 0.0085 93.6)",
+          "oklch(50% 0.0097 93.6)",
+          "oklch(62% 0.0092 93.6)",
+          "oklch(74% 0.0073 93.6)",
+          "oklch(85% 0.0044 93.6)",
+          "oklch(95% 0.0017 93.6)"
+        ]
+      },
+      "rule-subtle": {
+        "role": "neutral",
+        "displayName": "Subtle Rule",
+        "canonical": "oklch(93.4% 0.0096 93.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0034 93.6)",
+          "oklch(26% 0.0062 93.6)",
+          "oklch(38% 0.0084 93.6)",
+          "oklch(50% 0.0096 93.6)",
+          "oklch(62% 0.0091 93.6)",
+          "oklch(74% 0.0072 93.6)",
+          "oklch(85% 0.0043 93.6)",
+          "oklch(95% 0.0017 93.6)"
+        ]
+      },
+      "strong-rule": {
+        "role": "neutral",
+        "displayName": "Strong Rule",
+        "canonical": "oklch(81.1% 0.0142 93)",
+        "tonalRamp": [
+          "oklch(15% 0.005 93)",
+          "oklch(26% 0.0092 93)",
+          "oklch(38% 0.0125 93)",
+          "oklch(50% 0.0142 93)",
+          "oklch(62% 0.0135 93)",
+          "oklch(74% 0.0106 93)",
+          "oklch(85% 0.0064 93)",
+          "oklch(95% 0.0026 93)"
+        ]
+      },
+      "slate-secondary": {
+        "role": "neutral",
+        "displayName": "Slate Secondary",
+        "canonical": "oklch(44.2% 0.0121 267.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0042 267.2)",
+          "oklch(26% 0.0079 267.2)",
+          "oklch(38% 0.0106 267.2)",
+          "oklch(50% 0.0121 267.2)",
+          "oklch(62% 0.0115 267.2)",
+          "oklch(74% 0.0091 267.2)",
+          "oklch(85% 0.0054 267.2)",
+          "oklch(95% 0.0022 267.2)"
+        ]
+      },
+      "slate-tertiary": {
+        "role": "neutral",
+        "displayName": "Slate Tertiary",
+        "canonical": "oklch(50.3% 0.0132 269.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0046 269.4)",
+          "oklch(26% 0.0086 269.4)",
+          "oklch(38% 0.0116 269.4)",
+          "oklch(50% 0.0132 269.4)",
+          "oklch(62% 0.0125 269.4)",
+          "oklch(74% 0.0099 269.4)",
+          "oklch(85% 0.0059 269.4)",
+          "oklch(95% 0.0024 269.4)"
+        ]
+      },
+      "cobalt-signal": {
+        "role": "secondary",
+        "displayName": "Cobalt Signal",
+        "canonical": "oklch(46.8% 0.1931 262.5)",
+        "tonalRamp": [
+          "oklch(15% 0.0676 262.5)",
+          "oklch(26% 0.1255 262.5)",
+          "oklch(38% 0.1699 262.5)",
+          "oklch(50% 0.1931 262.5)",
+          "oklch(62% 0.1834 262.5)",
+          "oklch(74% 0.1448 262.5)",
+          "oklch(85% 0.0869 262.5)",
+          "oklch(95% 0.0348 262.5)"
+        ]
+      },
+      "cobalt-soft": {
+        "role": "secondary",
+        "displayName": "Cobalt Soft Wash",
+        "canonical": "oklch(96.3% 0.0132 262.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0046 262.4)",
+          "oklch(26% 0.0086 262.4)",
+          "oklch(38% 0.0116 262.4)",
+          "oklch(50% 0.0132 262.4)",
+          "oklch(62% 0.0125 262.4)",
+          "oklch(74% 0.0099 262.4)",
+          "oklch(85% 0.0059 262.4)",
+          "oklch(95% 0.0024 262.4)"
+        ]
+      },
+      "vermilion-signal": {
+        "role": "tertiary",
+        "displayName": "Vermilion Signal",
+        "canonical": "oklch(52.3% 0.1745 30.7)",
+        "tonalRamp": [
+          "oklch(15% 0.0611 30.7)",
+          "oklch(26% 0.1134 30.7)",
+          "oklch(38% 0.1536 30.7)",
+          "oklch(50% 0.1745 30.7)",
+          "oklch(62% 0.1658 30.7)",
+          "oklch(74% 0.1309 30.7)",
+          "oklch(85% 0.0785 30.7)",
+          "oklch(95% 0.0314 30.7)"
+        ]
+      },
+      "vermilion-ink": {
+        "role": "tertiary",
+        "displayName": "Vermilion Ink",
+        "canonical": "oklch(46.3% 0.1546 30.8)",
+        "tonalRamp": [
+          "oklch(15% 0.0541 30.8)",
+          "oklch(26% 0.1005 30.8)",
+          "oklch(38% 0.136 30.8)",
+          "oklch(50% 0.1546 30.8)",
+          "oklch(62% 0.1469 30.8)",
+          "oklch(74% 0.1159 30.8)",
+          "oklch(85% 0.0696 30.8)",
+          "oklch(95% 0.0278 30.8)"
+        ]
+      },
+      "vermilion-soft": {
+        "role": "tertiary",
+        "displayName": "Vermilion Soft Wash",
+        "canonical": "oklch(96.7% 0.0133 28.9)",
+        "tonalRamp": [
+          "oklch(15% 0.0047 28.9)",
+          "oklch(26% 0.0086 28.9)",
+          "oklch(38% 0.0117 28.9)",
+          "oklch(50% 0.0133 28.9)",
+          "oklch(62% 0.0126 28.9)",
+          "oklch(74% 0.01 28.9)",
+          "oklch(85% 0.006 28.9)",
+          "oklch(95% 0.0024 28.9)"
+        ]
+      },
+      "pine-parity": {
+        "role": "tertiary",
+        "displayName": "Pine Parity",
+        "canonical": "oklch(47.1% 0.1038 157.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0363 157.2)",
+          "oklch(26% 0.0675 157.2)",
+          "oklch(38% 0.0913 157.2)",
+          "oklch(50% 0.1038 157.2)",
+          "oklch(62% 0.0986 157.2)",
+          "oklch(74% 0.0779 157.2)",
+          "oklch(85% 0.0467 157.2)",
+          "oklch(95% 0.0187 157.2)"
+        ]
+      },
+      "pine-ink": {
+        "role": "tertiary",
+        "displayName": "Pine Ink",
+        "canonical": "oklch(42.1% 0.0917 157.5)",
+        "tonalRamp": [
+          "oklch(15% 0.0321 157.5)",
+          "oklch(26% 0.0596 157.5)",
+          "oklch(38% 0.0807 157.5)",
+          "oklch(50% 0.0917 157.5)",
+          "oklch(62% 0.0871 157.5)",
+          "oklch(74% 0.0688 157.5)",
+          "oklch(85% 0.0413 157.5)",
+          "oklch(95% 0.0165 157.5)"
+        ]
+      },
+      "pine-soft": {
+        "role": "tertiary",
+        "displayName": "Pine Soft Wash",
+        "canonical": "oklch(96.4% 0.0125 164.8)",
+        "tonalRamp": [
+          "oklch(15% 0.0044 164.8)",
+          "oklch(26% 0.0081 164.8)",
+          "oklch(38% 0.011 164.8)",
+          "oklch(50% 0.0125 164.8)",
+          "oklch(62% 0.0119 164.8)",
+          "oklch(74% 0.0094 164.8)",
+          "oklch(85% 0.0056 164.8)",
+          "oklch(95% 0.0022 164.8)"
+        ]
+      },
+      "ochre-gate": {
+        "role": "tertiary",
+        "displayName": "Muted Ochre Gate",
+        "canonical": "oklch(52% 0.1202 59.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0421 59.6)",
+          "oklch(26% 0.0781 59.6)",
+          "oklch(38% 0.1058 59.6)",
+          "oklch(50% 0.1202 59.6)",
+          "oklch(62% 0.1142 59.6)",
+          "oklch(74% 0.0902 59.6)",
+          "oklch(85% 0.0541 59.6)",
+          "oklch(95% 0.0216 59.6)"
+        ]
+      },
+      "ochre-ink": {
+        "role": "tertiary",
+        "displayName": "Ochre Gate Ink",
+        "canonical": "oklch(46.8% 0.1076 59.9)",
+        "tonalRamp": [
+          "oklch(15% 0.0377 59.9)",
+          "oklch(26% 0.0699 59.9)",
+          "oklch(38% 0.0947 59.9)",
+          "oklch(50% 0.1076 59.9)",
+          "oklch(62% 0.1022 59.9)",
+          "oklch(74% 0.0807 59.9)",
+          "oklch(85% 0.0484 59.9)",
+          "oklch(95% 0.0194 59.9)"
+        ]
+      },
+      "ochre-soft": {
+        "role": "tertiary",
+        "displayName": "Ochre Soft Wash",
+        "canonical": "oklch(96.9% 0.0176 81.3)",
+        "tonalRamp": [
+          "oklch(15% 0.0062 81.3)",
+          "oklch(26% 0.0114 81.3)",
+          "oklch(38% 0.0155 81.3)",
+          "oklch(50% 0.0176 81.3)",
+          "oklch(62% 0.0167 81.3)",
+          "oklch(74% 0.0132 81.3)",
+          "oklch(85% 0.0079 81.3)",
+          "oklch(95% 0.0032 81.3)"
+        ]
+      },
+      "oled-border": {
+        "role": "neutral",
+        "displayName": "OLED Steel Border",
+        "canonical": "oklch(29.7% 0.0151 269.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0053 269.2)",
+          "oklch(26% 0.0098 269.2)",
+          "oklch(38% 0.0133 269.2)",
+          "oklch(50% 0.0151 269.2)",
+          "oklch(62% 0.0143 269.2)",
+          "oklch(74% 0.0113 269.2)",
+          "oklch(85% 0.0068 269.2)",
+          "oklch(95% 0.0027 269.2)"
+        ]
+      },
+      "oled-ink": {
+        "role": "neutral",
+        "displayName": "OLED Bone Ink",
+        "canonical": "oklch(95.2% 0.0083 91.5)",
+        "tonalRamp": [
+          "oklch(15% 0.0029 91.5)",
+          "oklch(26% 0.0054 91.5)",
+          "oklch(38% 0.0073 91.5)",
+          "oklch(50% 0.0083 91.5)",
+          "oklch(62% 0.0079 91.5)",
+          "oklch(74% 0.0062 91.5)",
+          "oklch(85% 0.0037 91.5)",
+          "oklch(95% 0.0015 91.5)"
+        ]
+      },
+      "oled-muted": {
+        "role": "neutral",
+        "displayName": "OLED Muted Ink",
+        "canonical": "oklch(71.2% 0.0183 267.7)",
+        "tonalRamp": [
+          "oklch(15% 0.0064 267.7)",
+          "oklch(26% 0.0119 267.7)",
+          "oklch(38% 0.0161 267.7)",
+          "oklch(50% 0.0183 267.7)",
+          "oklch(62% 0.0174 267.7)",
+          "oklch(74% 0.0137 267.7)",
+          "oklch(85% 0.0082 267.7)",
+          "oklch(95% 0.0033 267.7)"
+        ]
+      },
+      "oled-emerald": {
+        "role": "tertiary",
+        "displayName": "OLED Emerald / Dark Pine Parity",
+        "canonical": "oklch(74.5% 0.1536 157.8)",
+        "tonalRamp": [
+          "oklch(15% 0.0538 157.8)",
+          "oklch(26% 0.0998 157.8)",
+          "oklch(38% 0.1352 157.8)",
+          "oklch(50% 0.1536 157.8)",
+          "oklch(62% 0.1459 157.8)",
+          "oklch(74% 0.1152 157.8)",
+          "oklch(85% 0.0691 157.8)",
+          "oklch(95% 0.0276 157.8)"
+        ]
+      },
+      "dark-canvas": {
+        "role": "neutral",
+        "displayName": "Dark Canvas",
+        "canonical": "oklch(16.3% 0.0071 258.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0025 258.4)",
+          "oklch(26% 0.0046 258.4)",
+          "oklch(38% 0.0062 258.4)",
+          "oklch(50% 0.0071 258.4)",
+          "oklch(62% 0.0067 258.4)",
+          "oklch(74% 0.0053 258.4)",
+          "oklch(85% 0.0032 258.4)",
+          "oklch(95% 0.0013 258.4)"
+        ]
+      },
+      "dark-paper": {
+        "role": "neutral",
+        "displayName": "Dark Paper",
+        "canonical": "oklch(19% 0.0094 255.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0033 255.6)",
+          "oklch(26% 0.0061 255.6)",
+          "oklch(38% 0.0083 255.6)",
+          "oklch(50% 0.0094 255.6)",
+          "oklch(62% 0.0089 255.6)",
+          "oklch(74% 0.0071 255.6)",
+          "oklch(85% 0.0042 255.6)",
+          "oklch(95% 0.0017 255.6)"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Surface",
+        "canonical": "oklch(20.9% 0.0128 264.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0045 264.2)",
+          "oklch(26% 0.0083 264.2)",
+          "oklch(38% 0.0113 264.2)",
+          "oklch(50% 0.0128 264.2)",
+          "oklch(62% 0.0122 264.2)",
+          "oklch(74% 0.0096 264.2)",
+          "oklch(85% 0.0058 264.2)",
+          "oklch(95% 0.0023 264.2)"
+        ]
+      },
+      "dark-elevated": {
+        "role": "neutral",
+        "displayName": "Dark Elevated",
+        "canonical": "oklch(23% 0.0167 264.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0058 264.2)",
+          "oklch(26% 0.0109 264.2)",
+          "oklch(38% 0.0147 264.2)",
+          "oklch(50% 0.0167 264.2)",
+          "oklch(62% 0.0159 264.2)",
+          "oklch(74% 0.0125 264.2)",
+          "oklch(85% 0.0075 264.2)",
+          "oklch(95% 0.003 264.2)"
+        ]
+      },
+      "dark-hover": {
+        "role": "neutral",
+        "displayName": "Dark Hover",
+        "canonical": "oklch(25.1% 0.0186 262.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0065 262.2)",
+          "oklch(26% 0.0121 262.2)",
+          "oklch(38% 0.0164 262.2)",
+          "oklch(50% 0.0186 262.2)",
+          "oklch(62% 0.0177 262.2)",
+          "oklch(74% 0.0139 262.2)",
+          "oklch(85% 0.0084 262.2)",
+          "oklch(95% 0.0033 262.2)"
+        ]
+      },
+      "dark-active": {
+        "role": "neutral",
+        "displayName": "Dark Active",
+        "canonical": "oklch(28.4% 0.022 262.5)",
+        "tonalRamp": [
+          "oklch(15% 0.0077 262.5)",
+          "oklch(26% 0.0143 262.5)",
+          "oklch(38% 0.0194 262.5)",
+          "oklch(50% 0.022 262.5)",
+          "oklch(62% 0.0209 262.5)",
+          "oklch(74% 0.0165 262.5)",
+          "oklch(85% 0.0099 262.5)",
+          "oklch(95% 0.004 262.5)"
+        ]
+      },
+      "dark-hairline": {
+        "role": "neutral",
+        "displayName": "Dark Hairline Rule",
+        "canonical": "oklch(28% 0.0198 264.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0069 264.2)",
+          "oklch(26% 0.0129 264.2)",
+          "oklch(38% 0.0174 264.2)",
+          "oklch(50% 0.0198 264.2)",
+          "oklch(62% 0.0188 264.2)",
+          "oklch(74% 0.0149 264.2)",
+          "oklch(85% 0.0089 264.2)",
+          "oklch(95% 0.0036 264.2)"
+        ]
+      },
+      "dark-strong-rule": {
+        "role": "neutral",
+        "displayName": "Dark Strong Rule",
+        "canonical": "oklch(35.5% 0.0262 264.2)",
+        "tonalRamp": [
+          "oklch(15% 0.0092 264.2)",
+          "oklch(26% 0.017 264.2)",
+          "oklch(38% 0.0231 264.2)",
+          "oklch(50% 0.0262 264.2)",
+          "oklch(62% 0.0249 264.2)",
+          "oklch(74% 0.0197 264.2)",
+          "oklch(85% 0.0118 264.2)",
+          "oklch(95% 0.0047 264.2)"
+        ]
+      },
+      "dark-oled-bg": {
+        "role": "neutral",
+        "displayName": "Dark OLED Background",
+        "canonical": "oklch(14% 0.0069 269.7)",
+        "tonalRamp": [
+          "oklch(15% 0.0024 269.7)",
+          "oklch(26% 0.0045 269.7)",
+          "oklch(38% 0.0061 269.7)",
+          "oklch(50% 0.0069 269.7)",
+          "oklch(62% 0.0066 269.7)",
+          "oklch(74% 0.0052 269.7)",
+          "oklch(85% 0.0031 269.7)",
+          "oklch(95% 0.0012 269.7)"
+        ]
+      },
+      "dark-bone-ink": {
+        "role": "primary",
+        "displayName": "Dark Bone Ink",
+        "canonical": "oklch(93.7% 0.0112 89.7)",
+        "tonalRamp": [
+          "oklch(15% 0.0039 89.7)",
+          "oklch(26% 0.0073 89.7)",
+          "oklch(38% 0.0099 89.7)",
+          "oklch(50% 0.0112 89.7)",
+          "oklch(62% 0.0106 89.7)",
+          "oklch(74% 0.0084 89.7)",
+          "oklch(85% 0.005 89.7)",
+          "oklch(95% 0.002 89.7)"
+        ]
+      },
+      "dark-btn-ink": {
+        "role": "primary",
+        "displayName": "Dark Button Ink",
+        "canonical": "oklch(17.2% 0.007 258.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0024 258.4)",
+          "oklch(26% 0.0046 258.4)",
+          "oklch(38% 0.0062 258.4)",
+          "oklch(50% 0.007 258.4)",
+          "oklch(62% 0.0066 258.4)",
+          "oklch(74% 0.0053 258.4)",
+          "oklch(85% 0.0032 258.4)",
+          "oklch(95% 0.0013 258.4)"
+        ]
+      },
+      "dark-slate-secondary": {
+        "role": "neutral",
+        "displayName": "Dark Slate Secondary",
+        "canonical": "oklch(73.4% 0.0155 264.5)",
+        "tonalRamp": [
+          "oklch(15% 0.0054 264.5)",
+          "oklch(26% 0.0101 264.5)",
+          "oklch(38% 0.0136 264.5)",
+          "oklch(50% 0.0155 264.5)",
+          "oklch(62% 0.0147 264.5)",
+          "oklch(74% 0.0116 264.5)",
+          "oklch(85% 0.007 264.5)",
+          "oklch(95% 0.0028 264.5)"
+        ]
+      },
+      "dark-slate-tertiary": {
+        "role": "neutral",
+        "displayName": "Dark Slate Tertiary",
+        "canonical": "oklch(66.3% 0.0205 265.9)",
+        "tonalRamp": [
+          "oklch(15% 0.0072 265.9)",
+          "oklch(26% 0.0133 265.9)",
+          "oklch(38% 0.018 265.9)",
+          "oklch(50% 0.0205 265.9)",
+          "oklch(62% 0.0195 265.9)",
+          "oklch(74% 0.0154 265.9)",
+          "oklch(85% 0.0092 265.9)",
+          "oklch(95% 0.0037 265.9)"
+        ]
+      },
+      "dark-cobalt-signal": {
+        "role": "secondary",
+        "displayName": "Dark Cobalt Signal",
+        "canonical": "oklch(68.6% 0.1651 261.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0578 261.4)",
+          "oklch(26% 0.1073 261.4)",
+          "oklch(38% 0.1453 261.4)",
+          "oklch(50% 0.1651 261.4)",
+          "oklch(62% 0.1568 261.4)",
+          "oklch(74% 0.1238 261.4)",
+          "oklch(85% 0.0743 261.4)",
+          "oklch(95% 0.0297 261.4)"
+        ]
+      },
+      "dark-cobalt-ink": {
+        "role": "secondary",
+        "displayName": "Dark Cobalt Ink",
+        "canonical": "oklch(75.5% 0.1261 259.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0441 259.6)",
+          "oklch(26% 0.082 259.6)",
+          "oklch(38% 0.111 259.6)",
+          "oklch(50% 0.1261 259.6)",
+          "oklch(62% 0.1198 259.6)",
+          "oklch(74% 0.0946 259.6)",
+          "oklch(85% 0.0567 259.6)",
+          "oklch(95% 0.0227 259.6)"
+        ]
+      },
+      "dark-vermilion-signal": {
+        "role": "tertiary",
+        "displayName": "Dark Vermilion Signal",
+        "canonical": "oklch(68.5% 0.1688 29.4)",
+        "tonalRamp": [
+          "oklch(15% 0.0591 29.4)",
+          "oklch(26% 0.1097 29.4)",
+          "oklch(38% 0.1485 29.4)",
+          "oklch(50% 0.1688 29.4)",
+          "oklch(62% 0.1604 29.4)",
+          "oklch(74% 0.1266 29.4)",
+          "oklch(85% 0.076 29.4)",
+          "oklch(95% 0.0304 29.4)"
+        ]
+      },
+      "dark-vermilion-ink": {
+        "role": "tertiary",
+        "displayName": "Dark Vermilion Ink",
+        "canonical": "oklch(74.7% 0.1337 27.9)",
+        "tonalRamp": [
+          "oklch(15% 0.0468 27.9)",
+          "oklch(26% 0.0869 27.9)",
+          "oklch(38% 0.1177 27.9)",
+          "oklch(50% 0.1337 27.9)",
+          "oklch(62% 0.127 27.9)",
+          "oklch(74% 0.1003 27.9)",
+          "oklch(85% 0.0602 27.9)",
+          "oklch(95% 0.0241 27.9)"
+        ]
+      },
+      "dark-pine-ink": {
+        "role": "tertiary",
+        "displayName": "Dark Pine Parity Ink",
+        "canonical": "oklch(79.6% 0.1413 159.5)",
+        "tonalRamp": [
+          "oklch(15% 0.0495 159.5)",
+          "oklch(26% 0.0918 159.5)",
+          "oklch(38% 0.1243 159.5)",
+          "oklch(50% 0.1413 159.5)",
+          "oklch(62% 0.1342 159.5)",
+          "oklch(74% 0.106 159.5)",
+          "oklch(85% 0.0636 159.5)",
+          "oklch(95% 0.0254 159.5)"
+        ]
+      },
+      "dark-ochre-gate": {
+        "role": "tertiary",
+        "displayName": "Dark Muted Ochre Gate",
+        "canonical": "oklch(65.7% 0.1258 64.2)",
+        "tonalRamp": [
+          "oklch(15% 0.044 64.2)",
+          "oklch(26% 0.0818 64.2)",
+          "oklch(38% 0.1107 64.2)",
+          "oklch(50% 0.1258 64.2)",
+          "oklch(62% 0.1195 64.2)",
+          "oklch(74% 0.0943 64.2)",
+          "oklch(85% 0.0566 64.2)",
+          "oklch(95% 0.0226 64.2)"
+        ]
+      },
+      "dark-ochre-ink": {
+        "role": "tertiary",
+        "displayName": "Dark Ochre Gate Ink",
+        "canonical": "oklch(75.4% 0.1133 67.6)",
+        "tonalRamp": [
+          "oklch(15% 0.0397 67.6)",
+          "oklch(26% 0.0736 67.6)",
+          "oklch(38% 0.0997 67.6)",
+          "oklch(50% 0.1133 67.6)",
+          "oklch(62% 0.1076 67.6)",
+          "oklch(74% 0.085 67.6)",
+          "oklch(85% 0.051 67.6)",
+          "oklch(95% 0.0204 67.6)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display Telemetry Readout",
+        "purpose": "Sculptural 38px light-weight (300) tabular numerals inside hairline-divided ledger cells and audit matrix totals."
+      },
+      "headline": {
+        "displayName": "Workspace Headline",
+        "purpose": "Single-line 26px page title anchored left inside flush Mineral Paper header bands."
+      },
+      "title": {
+        "displayName": "Section & Panel Title",
+        "purpose": "14px–17px semibold analytical section titles, workbench headers, drawer headers, and modal titles."
+      },
+      "body": {
+        "displayName": "Body Prose",
+        "purpose": "Default 14px UI prose, 13px lead paragraphs (max 88ch), rule specifications, and table cells."
+      },
+      "label": {
+        "displayName": "Control & Navigation Label",
+        "purpose": "13px–13.5px masthead links, button labels, segmented controls, row titles, and column headers."
+      },
+      "mono": {
+        "displayName": "Monospace Telemetry",
+        "purpose": "11px–12.5px tabular-nums identifiers, app codes, SHA-256 hashes, CLI commands, diffs, and chart axes."
+      },
+      "brand": {
+        "displayName": "Brand Wordmark",
+        "purpose": "Tracked 13.5px uppercase FACTORY masthead wordmark paired with the 22px emblem."
+      }
+    },
+    "shadows": [
+      {
+        "name": "surface-rest",
+        "value": "none",
+        "purpose": "All static workspace planes, telemetry ledgers, tables, and plates remain completely flat at rest."
+      },
+      {
+        "name": "popover-light",
+        "value": "0 18px 40px -14px rgba(20, 21, 24, 0.18), 0 2px 6px rgba(20, 21, 24, 0.06)",
+        "purpose": "Transient floating command palette, select popups, audit dialogs, and toasts in Mineral Daylight."
+      },
+      {
+        "name": "popover-dark",
+        "value": "0 24px 56px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05)",
+        "purpose": "Transient floating overlays in Obsidian Dark with a crisp 5% edge highlight."
+      },
+      {
+        "name": "drawer-light",
+        "value": "-14px 0 36px -8px rgba(20, 21, 24, 0.14)",
+        "purpose": "Leading-edge elevation on the right slide-over App Inspector drawer in Mineral Daylight."
+      },
+      {
+        "name": "drawer-dark",
+        "value": "-16px 0 42px rgba(0, 0, 0, 0.62)",
+        "purpose": "Leading-edge elevation on the right slide-over App Inspector drawer in Obsidian Dark."
+      },
+      {
+        "name": "kbd-light",
+        "value": "0 1px 0 rgba(20, 21, 24, 0.08)",
+        "purpose": "Subtle 1px mechanical keycap underside bezel in Mineral Daylight."
+      },
+      {
+        "name": "kbd-dark",
+        "value": "0 1px 0 rgba(0, 0, 0, 0.45)",
+        "purpose": "Subtle 1px mechanical keycap underside bezel in Obsidian Dark."
+      },
+      {
+        "name": "row-datum",
+        "value": "inset 2px 0 0 var(--text-primary)",
+        "purpose": "Flush 2px inner left datum indicator marking the selected queue or repository row."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Crisp deceleration for button active scales, select popups, and tooltips."
+      },
+      {
+        "name": "ease-fast",
+        "value": "cubic-bezier(0, 0, 0.2, 1)",
+        "purpose": "Fast 110ms–140ms hover, color, border, and route cross-fade transitions."
+      },
+      {
+        "name": "ease-calm",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Calm 170ms–180ms overlay, collapsible disclosure, and Gantt wave row reveals."
+      },
+      {
+        "name": "dur-fast",
+        "value": "140ms",
+        "purpose": "Standard CSS interactive control transition duration (110ms in Motion primitives)."
+      },
+      {
+        "name": "dur-overlay",
+        "value": "180ms",
+        "purpose": "Modal, backdrop, toast, and collapsible panel transition duration (170ms in Motion primitives)."
+      },
+      {
+        "name": "spring-tactile",
+        "value": "spring(stiffness: 520, damping: 36, mass: 0.7)",
+        "purpose": "Micro-press detent (scale 0.975) on tactile buttons and checkboxes."
+      },
+      {
+        "name": "spring-indicator",
+        "value": "spring(stiffness: 460, damping: 34)",
+        "purpose": "Layout-animated 2px active underline datum across masthead navigation and hairline tabs."
+      },
+      {
+        "name": "spring-check",
+        "value": "spring(bounce: 0, duration: 0.24s)",
+        "purpose": "Zero-overshoot SVG checkmark path draw on checkbox and step completion states."
+      },
+      {
+        "name": "spring-drawer",
+        "value": "spring(stiffness: 420, damping: 38, mass: 0.85)",
+        "purpose": "Slide-over entrance and exit physics for AppInspectorDrawer and mobile navigation drawer."
+      },
+      {
+        "name": "hold-to-confirm",
+        "value": "1.05s linear clip-path sweep",
+        "purpose": "Deliberate press-and-hold Pine Parity fill sweep guarding irreversible SME approvals (0.35s under reduced motion)."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "masthead",
+        "value": "960px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "ledger",
+        "value": "1120px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single high-contrast machined obsidian CTA (34px height, 3px radius) anchoring each page header band.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><span>Inspect APP-012</span><svg width=\"14\" height=\"14\" viewBox=\"0 0 256 256\" fill=\"none\" aria-hidden=\"true\"><path d=\"M64 192L192 64M88 64H192V168\" stroke=\"currentColor\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 15px; border-radius: var(--radius-sm, 3px); border: 1px solid var(--btn-primary-bg, #141518); background: var(--btn-primary-bg, #141518); color: var(--btn-primary-ink, #faf9f6); font-family: var(--font-sans, 'Geist Variable', sans-serif); font-size: 13px; font-weight: 500; letter-spacing: -0.005em; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, border-color 140ms ease, transform 140ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-btn-primary:hover { background: var(--btn-primary-hover, #272930); border-color: var(--btn-primary-hover, #272930); } .ds-btn-primary:active { transform: scale(0.975); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent, #164ec4); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary & Danger Action Controls",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Flat 1px-bordered secondary action paired with a compact vermilion danger button for rejection and destructive confirmation.",
+      "html": "<div class=\"ds-btn-row\"><button type=\"button\" class=\"ds-btn-secondary\"><span>Audit Ledger</span><span class=\"ds-btn-count\">18</span></button><button type=\"button\" class=\"ds-btn-danger\">Confirm Reject</button></div>",
+      "css": ".ds-btn-row { display: inline-flex; align-items: center; gap: 8px; } .ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: var(--radius-sm, 3px); border: 1px solid var(--border-strong, #c4c1b7); background: var(--bg-surface, #ffffff); color: var(--text-primary, #141518); font-family: var(--font-sans, 'Geist Variable', sans-serif); font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, transform 140ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-btn-secondary:hover { background: var(--bg-hover, #efeee9); border-color: var(--text-tertiary, #61646c); } .ds-btn-secondary:active { transform: scale(0.975); } .ds-btn-secondary:focus-visible, .ds-btn-danger:focus-visible { outline: 2px solid var(--accent, #164ec4); outline-offset: 2px; } .ds-btn-count { font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--text-tertiary, #61646c); } .ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; border-radius: var(--radius-sm, 3px); border: 1px solid var(--signal-danger-line, rgba(185, 50, 33, 0.3)); background: var(--rose-soft, #fdf1ef); color: var(--rose-text, #9d291a); font-family: var(--font-sans, 'Geist Variable', sans-serif); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-btn-danger:hover { background: var(--rose, #b93221); border-color: var(--rose, #b93221); color: #ffffff; } .ds-btn-danger:active { transform: scale(0.97); }"
+    },
+    {
+      "name": "52px Single-Row Masthead",
+      "kind": "nav",
+      "refersTo": "masthead-nav",
+      "description": "Zero-sidebar 3-zone top masthead with FACTORY mark, 5 workspace links, 2px active datum, quiet ochre Sign-Off count, and ⌘K trigger.",
+      "html": "<header class=\"ds-masthead\"><a href=\"#\" class=\"ds-brand\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"3\" fill=\"var(--btn-primary-bg, #141518)\"/><path d=\"M6.5 6.5H17.5V9.25H9.5V11.75H15.25V14.25H9.5V17.5H6.5V6.5Z\" fill=\"var(--btn-primary-ink, #faf9f6)\"/><rect x=\"14.75\" y=\"14.75\" width=\"3\" height=\"3\" rx=\"0.5\" fill=\"var(--vermilion, #b93221)\"/></svg><span>FACTORY</span></a><nav class=\"ds-nav\" aria-label=\"Primary workspaces\"><a href=\"#\" class=\"ds-nav-link\" aria-current=\"page\">Roadmap</a><a href=\"#\" class=\"ds-nav-link\">CodeGraph</a><a href=\"#\" class=\"ds-nav-link\">Onboarding</a><a href=\"#\" class=\"ds-nav-link\">Batch PRs</a><a href=\"#\" class=\"ds-nav-link\"><span>Sign-Off</span><span class=\"ds-nav-count\">5</span></a></nav><div class=\"ds-mast-right\"><button type=\"button\" class=\"ds-cmd-btn\" aria-label=\"Search workspace\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 256 256\" fill=\"none\" aria-hidden=\"true\"><circle cx=\"112\" cy=\"112\" r=\"72\" stroke=\"currentColor\" stroke-width=\"18\"/><path d=\"M164 164L216 216\" stroke=\"currentColor\" stroke-width=\"18\" stroke-linecap=\"round\"/></svg><kbd class=\"ds-kbd\">⌘K</kbd></button><span class=\"ds-avatar\" aria-label=\"Signed in engineer\">A</span></div></header>",
+      "css": ".ds-masthead { height: 52px; background: var(--bg-surface, #ffffff); border-bottom: 1px solid var(--border-hairline, #dfddd6); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 0 20px; font-family: var(--font-sans, 'Geist Variable', sans-serif); } .ds-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 13.5px; letter-spacing: 0.14em; color: var(--text-primary, #141518); text-decoration: none; } .ds-nav { display: flex; align-items: stretch; gap: 22px; height: 100%; } .ds-nav-link { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 100%; font-size: 13.5px; font-weight: 500; color: var(--text-secondary, #50535a); text-decoration: none; transition: color 140ms cubic-bezier(0, 0, 0.2, 1); } .ds-nav-link:hover { color: var(--text-primary, #141518); } .ds-nav-link[aria-current='page'] { color: var(--text-primary, #141518); font-weight: 600; } .ds-nav-link[aria-current='page']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--text-primary, #141518); } .ds-nav-count { font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 600; color: var(--amber-text, #854905); } .ds-mast-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; } .ds-cmd-btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border-radius: var(--radius-sm, 3px); border: 1px solid var(--border-hairline, #dfddd6); background: var(--bg-paper, #faf9f6); color: var(--text-secondary, #50535a); cursor: pointer; transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease; } .ds-cmd-btn:hover { border-color: var(--border-strong, #c4c1b7); color: var(--text-primary, #141518); background: var(--bg-surface, #ffffff); } .ds-cmd-btn:focus-visible, .ds-nav-link:focus-visible { outline: 2px solid var(--accent, #164ec4); outline-offset: 2px; border-radius: 2px; } .ds-kbd { display: inline-flex; align-items: center; justify-content: center; height: 19px; padding: 0 5px; font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-size: 11px; font-weight: 500; color: var(--text-secondary, #50535a); background: var(--kbd-bg, #f4f3ef); border: 1px solid var(--kbd-border, #cbc8bf); border-radius: 2px; box-shadow: var(--kbd-shadow, 0 1px 0 rgba(20, 21, 24, 0.08)); } .ds-avatar { width: 28px; height: 28px; border-radius: var(--radius-sm, 3px); background: var(--bg-subtle, #efeee9); border: 1px solid var(--border-strong, #c4c1b7); color: var(--text-primary, #141518); font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }"
+    },
+    {
+      "name": "Hairline Telemetry Ledger",
+      "kind": "card",
+      "refersTo": "ledger-cell",
+      "description": "Flush hairline-divided metric band featuring sculptural 38px weight-300 tabular numerals with zero boxed KPI cards.",
+      "html": "<section class=\"ds-ledger\" aria-label=\"Program telemetry\"><div class=\"ds-ledger-cell\"><div class=\"ds-ledger-head\"><span class=\"ds-ledger-label\"><span class=\"ds-dot ds-dot-vermilion\"></span>Schedule horizon</span><span class=\"ds-ledger-delta ds-ink-vermilion\">+2 mo vs M22</span></div><div class=\"ds-ledger-val\"><span class=\"ds-stat-num\">M04</span><span class=\"ds-stat-unit\">/ M24 target</span></div><p class=\"ds-ledger-note\">Baseline M22 extended by shared Sybase write locks</p></div><div class=\"ds-ledger-cell\"><div class=\"ds-ledger-head\"><span class=\"ds-ledger-label\"><span class=\"ds-dot ds-dot-pine\"></span>Portfolio migrated</span><span class=\"ds-ledger-delta ds-ink-pine\">37%</span></div><div class=\"ds-ledger-val\"><span class=\"ds-stat-num\">29</span><span class=\"ds-stat-unit\">/ 78 apps</span></div><p class=\"ds-ledger-note\">Plan at M4: 33 apps (−4 variance)</p></div></section>",
+      "css": ".ds-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--bg-surface, #ffffff); border-top: 1px solid var(--border-ink, #141518); border-bottom: 1px solid var(--border-hairline, #dfddd6); font-family: var(--font-sans, 'Geist Variable', sans-serif); } .ds-ledger-cell { padding: 18px 24px; border-right: 1px solid var(--border-hairline, #dfddd6); display: flex; flex-direction: column; justify-content: space-between; } .ds-ledger-cell:last-child { border-right: 0; } .ds-ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; } .ds-ledger-label { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary, #50535a); } .ds-dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; } .ds-dot-vermilion { background: var(--vermilion, #b93221); } .ds-dot-pine { background: var(--emerald, #146c43); } .ds-ledger-delta { font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; } .ds-ink-vermilion { color: var(--rose-text, #9d291a); } .ds-ink-pine { color: var(--emerald-text, #115c39); } .ds-ledger-val { margin-top: 10px; display: flex; align-items: baseline; } .ds-stat-num { font-size: 38px; font-weight: 300; letter-spacing: -0.035em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text-primary, #141518); } .ds-stat-unit { font-size: 13.5px; font-weight: 400; color: var(--text-tertiary, #61646c); margin-left: 5px; } .ds-ledger-note { margin: 8px 0 0; font-size: 12.5px; color: var(--text-secondary, #50535a); }"
+    },
+    {
+      "name": "Recessed OLED Telemetry Capsule",
+      "kind": "custom",
+      "refersTo": "oled-capsule",
+      "description": "30px machined obsidian hardware readout displaying live dry-run status, CDP ports, or open/merged PR counts.",
+      "html": "<div class=\"ds-oled-row\"><div class=\"ds-oled\"><span class=\"ds-oled-dot\"></span><span>DRY-RUN</span><span class=\"ds-oled-muted\">CDP :9222</span></div><div class=\"ds-oled\"><span>2 OPEN</span><span class=\"ds-oled-sep\">/</span><span class=\"ds-oled-ok\">4 MERGED</span></div></div>",
+      "css": ".ds-oled-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; } .ds-oled { display: inline-flex; align-items: center; gap: 10px; height: 30px; padding: 0 11px; border-radius: var(--radius-sm, 3px); background: var(--oled-bg, #141518); border: 1px solid var(--oled-border, #2a2d35); color: var(--oled-ink, #f1efe9); font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 11.5px; white-space: nowrap; } .ds-oled-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--oled-emerald, #3ec986); flex-shrink: 0; } .ds-oled-muted { color: var(--oled-muted, #9da2ae); } .ds-oled-sep { opacity: 0.35; } .ds-oled-ok { color: var(--oled-emerald, #3ec986); }"
+    },
+    {
+      "name": "Selectable Queue Row & Filter Chips",
+      "kind": "chip",
+      "refersTo": "row-item-selected",
+      "description": "2px-radius mono filter chips paired with flush queue rows marked by a 2px inset left datum line on active selection.",
+      "html": "<div class=\"ds-queue-box\"><div class=\"ds-chip-bar\"><button type=\"button\" class=\"ds-chip\" data-active=\"true\">All</button><button type=\"button\" class=\"ds-chip\">W0</button><button type=\"button\" class=\"ds-chip\">W1</button><button type=\"button\" class=\"ds-chip\">W2</button></div><button type=\"button\" class=\"ds-queue-row\" data-selected=\"true\"><div><div class=\"ds-queue-title\"><span class=\"ds-mono-id\">APP-012</span> · Custody Position Ledger</div><div class=\"ds-queue-meta\">3/5 · SailPoint ready</div></div><span class=\"ds-queue-count ds-queue-count-active\">3/5</span></button><button type=\"button\" class=\"ds-queue-row\"><div><div class=\"ds-queue-title\"><span class=\"ds-mono-id\">APP-019</span> · NAV Daily Snapshot</div><div class=\"ds-queue-meta\">2/5 · Harness API</div></div><span class=\"ds-queue-count\">2/5</span></button></div>",
+      "css": ".ds-queue-box { border: 1px solid var(--border-hairline, #dfddd6); background: var(--bg-paper, #faf9f6); font-family: var(--font-sans, 'Geist Variable', sans-serif); } .ds-chip-bar { display: flex; align-items: center; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--border-hairline, #dfddd6); } .ds-chip { height: 24px; padding: 0 8px; border-radius: var(--radius-xs, 2px); border: 1px solid transparent; background: transparent; color: var(--text-secondary, #50535a); font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-size: 11.5px; cursor: pointer; transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease; } .ds-chip:hover:not([data-active]) { background: var(--bg-hover, #efeee9); color: var(--text-primary, #141518); } .ds-chip[data-active] { background: var(--bg-surface, #ffffff); color: var(--text-primary, #141518); border-color: var(--border-strong, #c4c1b7); font-weight: 600; } .ds-queue-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--border-hairline, #dfddd6); background: transparent; text-align: left; cursor: pointer; transition: background-color 130ms cubic-bezier(0, 0, 0.2, 1); } .ds-queue-row:last-child { border-bottom: 0; } .ds-queue-row:hover:not([data-selected]) { background: var(--bg-hover, #efeee9); } .ds-queue-row[data-selected] { background: var(--bg-active, #e7e5de); box-shadow: inset 2px 0 0 var(--text-primary, #141518); } .ds-queue-row:focus-visible, .ds-chip:focus-visible { outline: 2px solid var(--accent, #164ec4); outline-offset: -2px; } .ds-queue-title { font-size: 13px; font-weight: 600; color: var(--text-primary, #141518); } .ds-mono-id { font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; } .ds-queue-meta { margin-top: 2px; font-size: 12px; color: var(--text-secondary, #50535a); } .ds-queue-count { font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 11.5px; font-weight: 600; color: var(--text-tertiary, #61646c); } .ds-queue-count-active { color: var(--accent-text, #164ec4); }"
+    },
+    {
+      "name": "Text Input & Tactile Checkbox",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "32px architectural text input with vermilion caret and cobalt focus ring paired with a 16px obsidian-filled 2px-radius checkbox.",
+      "html": "<div class=\"ds-form-group\"><label class=\"ds-check-label\"><span class=\"ds-checkbox\" role=\"checkbox\" aria-checked=\"true\" tabindex=\"0\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2.25 6.25L4.75 8.75L9.75 3.5\"/></svg></span><span>Select all pending rules (3/3)</span></label><input type=\"text\" class=\"ds-input\" placeholder=\"Explain why extracted rule diverges from production logic...\" aria-label=\"Rejection rationale\"/></div>",
+      "css": ".ds-form-group { display: flex; flex-direction: column; gap: 10px; font-family: var(--font-sans, 'Geist Variable', sans-serif); } .ds-check-label { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--text-secondary, #50535a); cursor: pointer; } .ds-checkbox { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--radius-xs, 2px); border: 1px solid var(--btn-primary-bg, #141518); background: var(--btn-primary-bg, #141518); color: var(--btn-primary-ink, #faf9f6); transition: transform 130ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-checkbox:active { transform: scale(0.9); } .ds-checkbox:focus-visible { outline: 2px solid var(--accent, #164ec4); outline-offset: 2px; } .ds-input { width: 100%; height: 32px; padding: 0 10px; border-radius: var(--radius-sm, 3px); border: 1px solid var(--border-strong, #c4c1b7); background: var(--bg-surface, #ffffff); color: var(--text-primary, #141518); caret-color: var(--vermilion, #b93221); font-family: var(--font-sans, 'Geist Variable', sans-serif); font-size: 12.5px; transition: border-color 140ms ease; } .ds-input::placeholder { color: var(--text-tertiary, #61646c); } .ds-input:hover { border-color: var(--text-tertiary, #61646c); } .ds-input:focus-visible { outline: 2px solid var(--accent, #164ec4); outline-offset: 2px; border-color: var(--accent, #164ec4); }"
+    },
+    {
+      "name": "Sybase-Blocked Hatched Wave Bar",
+      "kind": "custom",
+      "refersTo": "badge-semantic",
+      "description": "Roadmap Gantt signature bar contrasting 45-degree vermilion SVG diagonal hatching for DB-locked waves against solid active cobalt bars.",
+      "html": "<div class=\"ds-wave-stack\"><div class=\"ds-wave-bar ds-wave-blocked\"><svg class=\"ds-hatch-svg\" aria-hidden=\"true\"><defs><pattern id=\"ds-sybase-hatch\" width=\"8\" height=\"8\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"8\" stroke=\"var(--vermilion, #b93221)\" stroke-width=\"2.4\" stroke-opacity=\"0.45\"/></pattern></defs><rect width=\"100%\" height=\"100%\" fill=\"url(#ds-sybase-hatch)\"/></svg><span class=\"ds-wave-title-blocked\">W2 · Sybase Co-Located</span><span class=\"ds-wave-metric-blocked\">DB Lock · 14 apps</span></div><div class=\"ds-wave-bar ds-wave-active\"><span>W1 · As-Is Lift Batch</span><span class=\"ds-wave-metric-active\">68% · 24 apps</span><span class=\"ds-wave-progress\"></span></div></div>",
+      "css": ".ds-wave-stack { display: flex; flex-direction: column; gap: 10px; font-family: var(--font-sans, 'Geist Variable', sans-serif); } .ds-wave-bar { position: relative; display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 10px; border-radius: var(--radius-xs, 2px); overflow: hidden; font-size: 12px; font-weight: 500; transition: opacity 140ms ease; } .ds-wave-bar:hover { opacity: 0.92; } .ds-wave-blocked { background: var(--bg-surface, #ffffff); border: 1px solid var(--vermilion, #b93221); } .ds-hatch-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .ds-wave-title-blocked { position: relative; padding: 0 4px; background: var(--bg-surface, #ffffff); color: var(--rose-text, #9d291a); font-weight: 600; } .ds-wave-metric-blocked { position: relative; padding: 0 4px; background: var(--bg-surface, #ffffff); color: var(--text-primary, #141518); font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 11px; } .ds-wave-active { background: var(--accent, #164ec4); border: 1px solid transparent; color: #ffffff; } .ds-wave-metric-active { font-family: var(--font-mono, 'Geist Mono Variable', monospace); font-variant-numeric: tabular-nums; font-size: 11px; opacity: 0.9; } .ds-wave-progress { position: absolute; left: 0; bottom: 0; width: 68%; height: 2px; background: rgba(255, 255, 255, 0.65); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Architectural Field Instrument",
+    "overview": "FACTORY operates as a continuous, full-width engineering instrument sheet rather than a boxed enterprise dashboard. Across all five Migration Factory control-plane workspaces (`Roadmap`, `CodeGraph`, `Onboarding`, `Batch PRs`, and `Sign-Off`), every page unfolds across warm mineral paper plates divided strictly by crisp `1px` structural hairlines and grounded by a single `1px` ink rule beneath the page header. Visual hierarchy is earned through sculptural light-weight (`300`) `38px` tabular telemetry numerals, disciplined monochrome negative space, and surgical single-hue operational signals — never through decorative containers or chrome weight.\n\nThe system explicitly rejects double-sidebar enterprise navigation chrome, rounded KPI cards floating over gray backgrounds, decorative eyebrow kickers, and marketing pills. A single airy `52px` top masthead carries the entire shell, yielding 100% horizontal viewport width to synchronized wave timelines, AST/Sybase dependency canvases, onboarding pipelines, unified code diffs, and human governance gates. Dual themes share exact structural geometry and contrast discipline: **Mineral Daylight** is the default light surface, paired with an **Obsidian Dark** twin activated via `[data-theme=\"dark\"]` or the `?theme=dark` URL parameter and persisted in `localStorage`.\n\nStatic architectural planes remain completely matte, flat, and still. Kinetic feedback is reserved strictly for physical state changes — spring-detent indicators on navigation and segmented controls, spring-drawn checkmarks, interactive burn-up and caliper scrubbers, press-and-hold confirmation sweeps for irreversible SME approvals, and smooth slide-over drawer transitions. Legacy external-portal sandboxes (`/mock-portals/*`, `/ng/*`) remain outside this design system.",
+    "keyCharacteristics": [
+      "Full-width no-sidebar shell anchored by a single-row `52px` masthead and flush `28px` desktop horizontal gutters.",
+      "Dual-theme monochrome foundation: **Mineral Daylight** (`#f4f3ef` canvas / `#faf9f6` paper / `#ffffff` focal plane) and **Obsidian Dark** (`#0c0e11` / `#111418` / `#15181e`).",
+      "Sculptural `38px` light-weight (`300`) Geist Variable tabular numerals set directly inside hairline-divided ledger cells with zero boxed KPI chrome.",
+      "Four strict operational inks — Cobalt execution, Vermilion Sybase lock and `NOW` cursor, Pine WP-00 parity, and Muted Ochre pending gates — with zero bright signal yellow.",
+      "Signature instrument hardware touches: recessed obsidian OLED status capsules, `45°` vermilion diagonal SVG hatching on Sybase-blocked waves, `2px` flush left datum active row selection, and vernier graduation calipers."
+    ],
+    "rules": [
+      {
+        "name": "The 95% Monochrome Architecture Rule",
+        "body": "Primary surfaces, borders, headers, and action buttons stay strictly within warm mineral neutrals and obsidian ink (or obsidian slate and bone ink in dark mode). Color never fills whole panels or decorates chrome; it appears only as surgical dots, thin strokes, hatched lock patterns, and small semantic text readouts.",
+        "section": "colors"
+      },
+      {
+        "name": "The Zero Signal-Yellow Rule",
+        "body": "Warning and pending-gate states use Muted Ochre (`#9a5506` light / `#c67f32` dark) rather than bright or saturated signal yellow (`#eab308` / `#fbbf24`), preserving architectural warmth and ≥ 4.5:1 text contrast on both daylight paper and obsidian dark planes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Four-Ink Instrument Rule",
+        "body": "Each chromatic hue owns a single unambiguous operational meaning: Cobalt = active execution, Vermilion = `NOW` cursor or Sybase/danger block, Pine = verified parity or live health, Ochre = human sign-off gate. Never reassign or invent a fifth accent hue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sculptural Readout Rule",
+        "body": "Primary operational metrics are always rendered at `38px` in Geist Variable weight `300` with `tabular-nums` directly on hairline-divided ledger planes — never bolded (`700`) and never boxed inside floating KPI cards.",
+        "section": "typography"
+      },
+      {
+        "name": "The Monospace Telemetry Rule",
+        "body": "Geist Mono Variable with `tabular-nums` is reserved exclusively for machine identifiers, counts, percentages, code diffs, CLI snippets, timestamps, and chart scales; natural-language headings, labels, and explanatory copy remain strictly in Geist Variable.",
+        "section": "typography"
+      },
+      {
+        "name": "The Matte-Plane Rule",
+        "body": "Static workspace planes, ledgers, tables, and panels stay completely matte and shadowless at rest (`box-shadow: none`). Shadows appear exclusively on transient floating surfaces (dialogs, command palette, popovers, drawers, toasts) that layer above a scrim or viewport edge.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Sharp-Datum Rule",
+        "body": "Structural planes and interactive controls never exceed `4px` corner radius (`0px` for bands and ledgers, `2px–3px` for controls and plates, `4px` for floating overlays). Full `999px` rounding is limited strictly to `6px–7px` status dots — never pills, tags, or buttons.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do build every workspace as a full-width continuous architectural sheet divided by `1px` hairline rules (`#dfddd6` light / `#242933` dark) and anchored by a `1px` ink header boundary (`#141518` light / `#ebe8e0` dark).",
+      "Do render primary KPI and telemetry numerals at `38px` in Geist Variable weight `300` with `tabular-nums` directly inside hairline-divided ledger cells.",
+      "Do use Muted Ochre (`#9a5506` light / `#c67f32` dark) for pending human gates and warning telemetry, keeping all semantic inks ≥ 4.5:1 WCAG AA across both Mineral Daylight and Obsidian Dark.",
+      "Do reserve recessed obsidian OLED capsules (`#141518` light / `#08090c` dark) for hardware-like operational readouts (dry-run mode, CDP ports, live PR counters, and execution trace consoles).",
+      "Do mark Sybase-blocked migration waves with `45°` vermilion diagonal SVG hatching and mark selected queue rows with a flush `inset 2px 0 0` left datum line.",
+      "Do guard irreversible human sign-off approvals with the `1.05s` Hold-to-Confirm sweep control and clearly label all simulated onboarding and batch PR runs as dry-run previews."
+    ],
+    "donts": [
+      "Don't introduce external product rails, collapsible navigation sidebars, or nested floating KPI cards with drop shadows on resting workspace planes.",
+      "Don't add eyebrow kickers above page headings, uppercase subtitle pills, or decorative status badges that repeat text already stated in the row.",
+      "Don't use bright or neon signal yellow (`#eab308`, `#fbbf24`, `#facc15`) anywhere in light or dark themes — use Muted Ochre tokens instead.",
+      "Don't exceed `4px` corner radius on buttons, inputs, plates, or overlays, or apply `999px` pill rounding to anything other than `6px–7px` status dots.",
+      "Don't apply continuous idle animations, floating hover lifts, or ambient shadows to static architectural planes; restrict motion to real state transitions and always respect `prefers-reduced-motion`.",
+      "Don't leak real employer names or internal corporate domains into examples, tokens, or prose; keep all identifiers strictly on `Migration Factory` / `custody.internal`."
+    ]
+  }
+}
