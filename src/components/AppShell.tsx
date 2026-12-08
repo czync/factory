@@ -3,30 +3,17 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
-  Browser,
-  CaretDoubleLeft,
-  GitPullRequest,
-  Graph,
-  Lightning,
   List,
   MagnifyingGlass,
-  MapTrifold,
   Moon,
-  ShieldCheck,
   Sun,
   X,
-  type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
-import {
-  CODEGRAPH_NODES,
-  MIGRATION_WAVES,
-} from '@/data/factoryWorkspaceData';
 import {
   useLiveBatchRecipes,
   useLiveDecisions,
   useLiveOnboardingApps,
   useLiveSmeGroups,
-  useLiveUnits,
 } from '@/data/factoryDb';
 import { useFactory } from '@/data/store';
 import { useFactoryUi } from '@/data/uiStore';
@@ -35,11 +22,10 @@ import { factoryQueryKeys, fetchHealth } from '@/lib/factoryApi';
 import { SPRING_INDICATOR, TRANSITION_FAST, TRANSITION_OVERLAY } from '@/lib/motion';
 import { CommandPalette } from './CommandPalette';
 import { FactoryLogo } from './FactoryLogo';
-import { Kbd, TooltipProvider } from './ui/Primitives';
+import { Kbd, Tooltip, TooltipProvider } from './ui/Primitives';
 import { SlideDrawer } from './ui/SlideDrawer';
-import { MultiStateBadge } from './uipros/multi-state-badge';
-import { NumberTicker } from './uipros/number-ticker';
 import { RunningNow, type RunningTask } from './uipros/running-now-clean';
+import { Loading, Skeleton } from './uipros/skeleton-clean';
 
 const LazyAppInspectorDrawer = lazy(() =>
   import('./AppInspectorDrawer').then((m) => ({ default: m.AppInspectorDrawer })),
@@ -51,81 +37,45 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-type ProductRailId = 'roadmap' | 'codegraph' | 'onboarding' | 'batch-prs' | 'signoff' | 'portals';
+type WorkspaceNavId = 'roadmap' | 'codegraph' | 'onboarding' | 'batch-prs' | 'signoff';
 
-interface ProductRailItem {
-  id: ProductRailId;
+interface WorkspaceNavItem {
+  id: WorkspaceNavId;
   to: string;
   label: string;
-  sectionTitle: string;
-  icon: PhosphorIcon;
   match: (pathname: string) => boolean;
 }
 
-interface SidebarActionLink {
-  key: string;
-  label: string;
-  count?: React.ReactNode;
-  active?: boolean;
-  to?: string;
-  onClick?: () => void;
-}
-
-interface SidebarGroup {
-  heading?: string;
-  items: SidebarActionLink[];
-}
-
-const SYBASE_TABLES = CODEGRAPH_NODES.filter((n) => n.kind === 'sybase_table');
-
-const PRODUCT_RAIL_ITEMS: readonly ProductRailItem[] = [
+const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
   {
     id: 'roadmap',
     to: '/',
     label: 'Roadmap',
-    sectionTitle: 'Roadmap',
-    icon: MapTrifold,
     match: (p) => p === '/',
   },
   {
     id: 'codegraph',
     to: '/codegraph',
     label: 'CodeGraph',
-    sectionTitle: 'CodeGraph',
-    icon: Graph,
     match: (p) => p.startsWith('/codegraph'),
   },
   {
     id: 'onboarding',
     to: '/onboarding',
-    label: 'Onboard',
-    sectionTitle: 'Onboarding',
-    icon: Lightning,
+    label: 'Onboarding',
     match: (p) => p.startsWith('/onboarding'),
   },
   {
     id: 'batch-prs',
     to: '/batch-prs',
     label: 'Batch PRs',
-    sectionTitle: 'Batch PRs',
-    icon: GitPullRequest,
     match: (p) => p.startsWith('/batch-prs'),
   },
   {
     id: 'signoff',
     to: '/signoff',
     label: 'Sign-Off',
-    sectionTitle: 'Governance',
-    icon: ShieldCheck,
     match: (p) => p.startsWith('/signoff'),
-  },
-  {
-    id: 'portals',
-    to: '/mock-portals/servicenow',
-    label: 'Portals',
-    sectionTitle: 'Portals',
-    icon: Browser,
-    match: (p) => p.startsWith('/mock-portals'),
   },
 ];
 
@@ -133,35 +83,25 @@ export function AppShell({ children }: AppShellProps) {
   const {
     theme,
     toggleTheme,
-    units: fallbackUnits,
-    setFocusedRoadmapWaveId,
     setActiveSignoffTab,
-    setSelectedCodeGraphNodeId,
+    setSelectedOnboardingAppId,
+    setActiveBatchRecipeId,
     onboardingApps: fallbackOnboardingApps,
     batchRecipes: fallbackBatchRecipes,
     decisionQueue: fallbackDecisionQueue,
     smeGroups: fallbackSmeGroups,
-    verificationRules,
-    openInspector,
     setCmdPaletteOpen,
     dismissToast,
   } = useFactory();
 
-  // Fine-grained UI subscriptions via @tanstack/react-store
-  const focusedRoadmapWaveId = useFactoryUi((s) => s.focusedRoadmapWaveId);
-  const activeSignoffTab = useFactoryUi((s) => s.activeSignoffTab);
-  const selectedCodeGraphNodeId = useFactoryUi((s) => s.selectedCodeGraphNodeId);
   const inspectorUnitId = useFactoryUi((s) => s.inspectorUnitId);
   const toasts = useFactoryUi((s) => s.toasts);
 
-  // Live incremental relational queries via @tanstack/react-db
-  const { data: liveUnits } = useLiveUnits();
   const { data: liveDecisions } = useLiveDecisions();
   const { data: liveSmeGroups } = useLiveSmeGroups();
   const { data: liveOnboardingApps } = useLiveOnboardingApps();
   const { data: liveBatchRecipes } = useLiveBatchRecipes();
 
-  const units = liveUnits.length > 0 ? liveUnits : fallbackUnits;
   const decisionQueue = liveDecisions.length > 0 ? liveDecisions : fallbackDecisionQueue;
   const smeGroups = liveSmeGroups.length > 0 ? liveSmeGroups : fallbackSmeGroups;
   const onboardingApps = liveOnboardingApps.length > 0 ? liveOnboardingApps : fallbackOnboardingApps;
@@ -169,7 +109,6 @@ export function AppShell({ children }: AppShellProps) {
 
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [inspectorMounted, setInspectorMounted] = useState(false);
 
@@ -186,379 +125,105 @@ export function AppShell({ children }: AppShellProps) {
 
   const isServerLive = healthQuery.isSuccess && healthQuery.data.status === 'ok';
 
-  const activeOnboardingCount = useMemo(
-    () =>
-      onboardingApps.filter((app) => app.steps.some((step) => step.status !== 'completed')).length,
-    [onboardingApps],
-  );
-
-  const openBatchPrsCount = useMemo(
-    () =>
-      batchRecipes.reduce(
-        (sum, recipe) => sum + recipe.repos.filter((repo) => repo.status === 'pr-open').length,
-        0,
-      ),
-    [batchRecipes],
-  );
-
-  const pendingReviewCount = useMemo(() => {
-    const pendingDecisions = decisionQueue.filter((item) => item.status === 'PENDING').length;
-    const pendingRules = smeGroups
-      .flatMap((group) => group.rules)
-      .filter((rule) => rule.status === 'PENDING').length;
-    return pendingDecisions + pendingRules;
-  }, [decisionQueue, smeGroups]);
-
-  const [pausedTaskIds, setPausedTaskIds] = useState<Record<string, boolean>>({});
+  const pendingDecisionsCount = decisionQueue.filter((item) => item.status === 'PENDING').length;
+  const ruleItems = smeGroups.flatMap((group) => group.rules);
+  const pendingRulesCount = ruleItems.filter((rule) => rule.status === 'PENDING').length;
+  const pendingReviewCount = pendingDecisionsCount + pendingRulesCount;
 
   const runningTasks = useMemo<RunningTask[]>(() => {
     const tasks: RunningTask[] = [];
-    for (const app of onboardingApps.slice(0, 2)) {
-      const done = app.steps.filter((s) => s.status === 'completed').length;
-      const total = app.steps.length;
-      const nextStep = app.steps.find((s) => s.status !== 'completed');
-      const id = `onboard:${app.id}`;
-      const isPaused = Boolean(pausedTaskIds[id]);
+    for (const item of decisionQueue) {
+      if (item.status !== 'PENDING') continue;
       tasks.push({
-        id,
-        title: `${app.id} · ${app.name}`,
-        step: nextStep ? nextStep.title : 'All onboarding steps simulated',
-        done,
-        total,
-        state: done >= total ? 'done' : isPaused ? 'paused' : 'running',
-      });
-    }
-    const openRecipe = batchRecipes.find((r) => r.repos.some((repo) => repo.status === 'ready'));
-    if (openRecipe) {
-      const done = openRecipe.repos.filter((r) => r.status !== 'ready').length;
-      const total = openRecipe.repos.length;
-      const id = `batch:${openRecipe.id}`;
-      const isPaused = Boolean(pausedTaskIds[id]);
-      tasks.push({
-        id,
-        title: `Batch PR · ${openRecipe.name}`,
-        step: `${total - done} repos ready for deterministic PRs`,
-        done,
-        total,
-        state: done >= total ? 'done' : isPaused ? 'paused' : 'running',
-      });
-    }
-    if (pendingReviewCount > 0) {
-      tasks.push({
-        id: 'signoff:gates',
-        title: 'Governance Sign-Off Gates',
-        step: `${pendingReviewCount} pending SME rules & approval gates`,
-        done: Math.max(0, decisionQueue.length - pendingReviewCount),
-        total: Math.max(decisionQueue.length, pendingReviewCount),
+        id: `signoff:decision:${item.id}`,
+        title: `${item.unitCode} · ${item.title}`,
+        step: item.subtitle,
+        done: 0,
+        total: 1,
         state: 'needs-you',
       });
     }
+    for (const group of smeGroups) {
+      const groupTotal = group.rules.length;
+      const groupDone = group.rules.filter((rule) => rule.status !== 'PENDING').length;
+      for (const rule of group.rules) {
+        if (rule.status !== 'PENDING') continue;
+        tasks.push({
+          id: `signoff:sme:${group.id}:${rule.id}`,
+          title: `${group.unitId} · ${rule.id}`,
+          step: `${group.unitName} · SME rule sign-off`,
+          done: groupDone,
+          total: groupTotal,
+          state: 'needs-you',
+        });
+      }
+    }
+    for (const app of onboardingApps) {
+      const done = app.steps.filter((step) => step.status === 'completed').length;
+      const total = app.steps.length;
+      if (total === 0 || done >= total) continue;
+      const nextReady = app.steps.find((step) => step.status === 'ready');
+      const nextBlocked = app.steps.find((step) => step.status === 'blocked');
+      const next = nextReady ?? nextBlocked;
+      if (!next) continue;
+      tasks.push({
+        id: `onboard:${app.id}`,
+        title: `${app.id} · ${app.name}`,
+        step: next.title,
+        done,
+        total,
+        state: 'paused',
+      });
+    }
+    for (const recipe of batchRecipes) {
+      const readyCount = recipe.repos.filter((repo) => repo.status === 'ready').length;
+      if (readyCount === 0) continue;
+      const done = recipe.repos.filter((repo) => repo.status !== 'ready').length;
+      tasks.push({
+        id: `batch:${recipe.id}`,
+        title: `Batch PR · ${recipe.name}`,
+        step: `${readyCount} ${readyCount === 1 ? 'repo' : 'repos'} ready`,
+        done,
+        total: recipe.repos.length,
+        state: 'paused',
+      });
+    }
     return tasks;
-  }, [batchRecipes, decisionQueue.length, onboardingApps, pausedTaskIds, pendingReviewCount]);
+  }, [batchRecipes, decisionQueue, onboardingApps, smeGroups]);
 
   const handleOpenRunningTask = (taskId: string) => {
     if (taskId.startsWith('onboard:')) {
-      void navigate({ to: '/onboarding' });
-    } else if (taskId.startsWith('batch:')) {
-      void navigate({ to: '/batch-prs' });
-    } else if (taskId.startsWith('signoff:')) {
+      const appId = taskId.slice('onboard:'.length);
+      setSelectedOnboardingAppId(appId);
+      void navigate({ to: '/onboarding', search: { app: appId } });
+      return;
+    }
+    if (taskId.startsWith('batch:')) {
+      const recipeId = taskId.slice('batch:'.length);
+      const recipe = batchRecipes.find((item) => item.id === recipeId);
+      if (recipe) setActiveBatchRecipeId(recipe.id);
+      void navigate({ to: '/batch-prs', search: { recipe: recipeId } });
+      return;
+    }
+    if (taskId.startsWith('signoff:decision:')) {
+      const decisionId = taskId.slice('signoff:decision:'.length);
       setActiveSignoffTab('signoff');
-      void navigate({ to: '/signoff' });
+      void navigate({ to: '/signoff', search: { tab: 'signoff', item: `DECISION:${decisionId}` } });
+      return;
     }
-  };
-
-  const activeProduct =
-    PRODUCT_RAIL_ITEMS.find((item) => item.match(pathname)) ?? PRODUCT_RAIL_ITEMS[0]!;
-
-  const sidebarGroups = useMemo<SidebarGroup[]>(() => {
-    switch (activeProduct.id) {
-      case 'roadmap':
-        return [
-          {
-            items: [
-              {
-                key: 'rm-overview',
-                label: 'Portfolio Schedule',
-                active: focusedRoadmapWaveId === null,
-                onClick: () => setFocusedRoadmapWaveId(null),
-              },
-            ],
-          },
-          {
-            heading: 'Migration Waves',
-            items: MIGRATION_WAVES.map((w) => ({
-              key: `rm-wave-${w.id}`,
-              label: `${w.id} · ${w.title}`,
-              count: `${w.progress}%`,
-              active: focusedRoadmapWaveId === w.id,
-              onClick: () => setFocusedRoadmapWaveId(w.id),
-            })),
-          },
-          {
-            heading: 'Priority Units',
-            items: units.slice(0, 4).map((u) => ({
-              key: `rm-unit-${u.id}`,
-              label: `${u.code} · ${u.name}`,
-              count: u.wave,
-              active: inspectorUnitId === u.id,
-              onClick: () => openInspector(u.id, 'trace'),
-            })),
-          },
-        ];
-
-      case 'codegraph':
-        return [
-          {
-            items: [
-              {
-                key: 'cg-main',
-                label: 'AST & Sybase Graph',
-                active: !SYBASE_TABLES.some(
-                  (tbl) =>
-                    selectedCodeGraphNodeId.toUpperCase() === tbl.id.toUpperCase() ||
-                    selectedCodeGraphNodeId.toUpperCase() === tbl.name.toUpperCase(),
-                ),
-                onClick: () => {
-                  setSelectedCodeGraphNodeId('app-012');
-                  if (!pathname.startsWith('/codegraph')) {
-                    void navigate({ to: '/codegraph' });
-                  }
-                },
-              },
-            ],
-          },
-          {
-            heading: 'Shared Sybase Locks',
-            items: SYBASE_TABLES.map((tbl) => ({
-              key: `cg-tbl-${tbl.id}`,
-              label: tbl.name,
-              count: tbl.wave,
-              active:
-                selectedCodeGraphNodeId.toUpperCase() === tbl.id.toUpperCase() ||
-                selectedCodeGraphNodeId.toUpperCase() === tbl.name.toUpperCase(),
-              onClick: () => {
-                setSelectedCodeGraphNodeId(tbl.name);
-                if (!pathname.startsWith('/codegraph')) {
-                  void navigate({ to: '/codegraph' });
-                }
-              },
-            })),
-          },
-          {
-            heading: 'App Inspectors',
-            items: units.slice(0, 4).map((u) => ({
-              key: `cg-unit-${u.id}`,
-              label: `${u.code}`,
-              count: `${u.knowledge.graphNodes}n`,
-              active: inspectorUnitId === u.id,
-              onClick: () => openInspector(u.id, 'deps'),
-            })),
-          },
-        ];
-
-      case 'onboarding':
-        return [
-          {
-            heading: 'Workbench',
-            items: [
-              {
-                key: 'ob-workbench',
-                label: 'Execution Queue',
-                count: <NumberTicker value={activeOnboardingCount} duration={220} />,
-                active: true,
-                to: '/onboarding',
-              },
-            ],
-          },
-          {
-            heading: 'Portal Testbeds',
-            items: [
-              { key: 'ob-sn', label: 'ServiceNow Portal', to: '/mock-portals/servicenow' },
-              { key: 'ob-sp', label: 'SailPoint IdentityIQ', to: '/mock-portals/sailpoint' },
-              { key: 'ob-jira', label: 'Jira Cloud Intake', to: '/mock-portals/jira-intake' },
-              { key: 'ob-harness', label: 'Harness CI/CD Sandbox', to: '/mock-portals/harness' },
-            ],
-          },
-        ];
-
-      case 'batch-prs':
-        return [
-          {
-            heading: 'Campaigns',
-            items: [
-              {
-                key: 'bp-workbench',
-                label: 'Recipe Workbench',
-                count: batchRecipes.length,
-                active: true,
-                to: '/batch-prs',
-              },
-              {
-                key: 'bp-open-count',
-                label: 'Open Pull Requests',
-                count: <NumberTicker value={openBatchPrsCount} duration={220} />,
-                active: false,
-                to: '/batch-prs',
-              },
-            ],
-          },
-        ];
-
-      case 'signoff':
-        return [
-          {
-            heading: 'Governance Views',
-            items: [
-              {
-                key: 'so-human',
-                label: 'Human Sign-Off',
-                count: pendingReviewCount,
-                active: activeSignoffTab === 'signoff',
-                onClick: () => setActiveSignoffTab('signoff'),
-              },
-              {
-                key: 'so-rules',
-                label: 'Rules & Releases',
-                count: verificationRules.length,
-                active: activeSignoffTab === 'standards',
-                onClick: () => setActiveSignoffTab('standards'),
-              },
-            ],
-          },
-        ];
-
-      case 'portals':
-        return [
-          {
-            heading: 'Request Portals',
-            items: [
-              {
-                key: 'mp-sn',
-                label: 'ServiceNow Request',
-                active: pathname === '/mock-portals/servicenow',
-                to: '/mock-portals/servicenow',
-              },
-              {
-                key: 'mp-sp',
-                label: 'SailPoint Request',
-                active: pathname === '/mock-portals/sailpoint',
-                to: '/mock-portals/sailpoint',
-              },
-              {
-                key: 'mp-jira',
-                label: 'Jira Intake',
-                active: pathname === '/mock-portals/jira-intake',
-                to: '/mock-portals/jira-intake',
-              },
-              {
-                key: 'mp-harness',
-                label: 'Harness CI/CD',
-                active: pathname.startsWith('/ng/'),
-                to: '/mock-portals/harness',
-              },
-            ],
-          },
-          {
-            heading: 'Approval Portals',
-            items: [
-              {
-                key: 'mp-sn-app',
-                label: 'ServiceNow Approve',
-                active: pathname === '/mock-portals/servicenow-approve',
-                to: '/mock-portals/servicenow-approve',
-              },
-              {
-                key: 'mp-sp-app',
-                label: 'SailPoint Approve',
-                active: pathname === '/mock-portals/sailpoint-approve',
-                to: '/mock-portals/sailpoint-approve',
-              },
-            ],
-          },
-        ];
+    if (taskId.startsWith('signoff:sme:')) {
+      const groupId = taskId.slice('signoff:sme:'.length).split(':')[0];
+      setActiveSignoffTab('signoff');
+      void navigate({
+        to: '/signoff',
+        search: { tab: 'signoff', item: groupId ? `SME_GROUP:${groupId}` : undefined },
+      });
+      return;
     }
-  }, [
-    activeOnboardingCount,
-    activeProduct.id,
-    activeSignoffTab,
-    batchRecipes.length,
-    focusedRoadmapWaveId,
-    inspectorUnitId,
-    navigate,
-    openBatchPrsCount,
-    openInspector,
-    pathname,
-    pendingReviewCount,
-    selectedCodeGraphNodeId,
-    setActiveSignoffTab,
-    setFocusedRoadmapWaveId,
-    setSelectedCodeGraphNodeId,
-    units,
-    verificationRules.length,
-  ]);
-
-  const renderSectionSidebar = (onNavigate?: () => void, fluid = false) => {
-    const layoutGroupId = fluid ? 'mobile-side-active' : 'desktop-side-active';
-    return (
-      <div className={fluid ? 'marlow-side !w-auto flex-1 border-r-0' : 'marlow-side'}>
-        <h2 className="marlow-side-title">{activeProduct.sectionTitle}</h2>
-        <nav aria-label={`${activeProduct.sectionTitle} navigation`}>
-          {sidebarGroups.map((group, idx) => (
-            <div key={group.heading ?? `grp-${idx}`}>
-              {group.heading && <div className="marlow-side-group">{group.heading}</div>}
-              {group.items.map((item) => {
-                const inner = (
-                  <>
-                    {item.active && (
-                      <motion.span
-                        layoutId={layoutGroupId}
-                        transition={SPRING_INDICATOR}
-                        className="pointer-events-none absolute inset-0 rounded-[7px]"
-                        style={{
-                          backgroundColor: 'var(--accent-soft)',
-                          boxShadow: 'inset 0 0 0 1px var(--accent-border)',
-                        }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="relative z-[1] truncate">{item.label}</span>
-                    {item.count !== undefined && (
-                      <span className="marlow-side-count relative z-[1]">{item.count}</span>
-                    )}
-                  </>
-                );
-                if (item.to) {
-                  return (
-                    <Link
-                      key={item.key}
-                      to={item.to}
-                      onClick={onNavigate}
-                      aria-current={item.active ? 'page' : undefined}
-                      className={`marlow-side-link relative${item.active ? ' is-active !bg-transparent' : ''}`}
-                    >
-                      {inner}
-                    </Link>
-                  );
-                }
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      item.onClick?.();
-                      onNavigate?.();
-                    }}
-                    className={`marlow-side-link relative${item.active ? ' is-active !bg-transparent' : ''}`}
-                  >
-                    {inner}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-      </div>
-    );
+    if (taskId.startsWith('signoff:')) {
+      setActiveSignoffTab('signoff');
+      void navigate({ to: '/signoff', search: { tab: 'signoff' } });
+    }
   };
 
   const engineerInitial = CURRENT_ENGINEER.name.charAt(0).toUpperCase();
@@ -566,264 +231,268 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider delay={240}>
-        <div className="marlow-shell">
-          {/* Top Full-Width Marlow Masthead */}
-          <header className="marlow-masthead">
-            <div className="marlow-logo-wrap">
+        <div className="field-shell">
+          {/* Airy 52px Single-Row Architectural Masthead — Zero External Sidebar */}
+          <header className="field-masthead">
+            <div className="field-brand-wrap">
               <button
                 type="button"
-                className="btn-ghost lg:hidden h-8 w-8 p-0"
+                className="field-icon-btn min-[961px]:hidden"
                 aria-label="Open navigation"
                 aria-expanded={mobileNavOpen}
                 onClick={() => setMobileNavOpen(true)}
               >
-                <List size={17} />
+                <List size={16} />
               </button>
 
-              <Link to="/" className="marlow-logo" aria-label="FACTORY Migration Suite Home">
-                <FactoryLogo size={24} />
+              <Link to="/" className="field-brand" aria-label="FACTORY Migration Control Plane Home">
+                <FactoryLogo size={22} />
                 <span>FACTORY</span>
               </Link>
             </div>
 
-            {/* Center Split Search Trigger (button avoids focus-restore reopen loop) */}
-            <button
-              type="button"
-              className="marlow-search p-0 text-left cursor-pointer"
-              onClick={() => setCmdPaletteOpen(true)}
-              aria-label="Search workspace or run command (Command+K)"
-            >
-              <span
-                className="flex flex-1 min-w-0 items-center justify-between gap-2 px-3 h-[34px] text-[13.5px]"
-                style={{ color: 'var(--text-tertiary)' }}
-              >
-                <span className="truncate">Search apps, waves, Sybase locks, or recipes…</span>
-                <span className="hidden lg:inline-flex shrink-0">
-                  <Kbd shortcut="mod+K" />
-                </span>
-              </span>
-              <span className="marlow-search-btn" aria-hidden="true">
-                <MagnifyingGlass size={16} weight="bold" />
-              </span>
-            </button>
-
-            {/* Right Clean Utility Nav */}
-            <nav className="marlow-mast-right" aria-label="Workspace utilities">
-              <div className="hidden lg:inline-flex shrink-0">
-                <RunningNow
-                  tasks={runningTasks}
-                  align="end"
-                  onPause={(id) => setPausedTaskIds((prev) => ({ ...prev, [id]: true }))}
-                  onResume={(id) =>
-                    setPausedTaskIds((prev) => {
-                      const next = { ...prev };
-                      delete next[id];
-                      return next;
-                    })
-                  }
-                  onOpen={handleOpenRunningTask}
-                  labels={{
-                    title: 'Active Agent Tasks',
-                  }}
-                />
-              </div>
-
-              <div
-                className="hidden md:inline-flex shrink-0"
-                title={
-                  isServerLive
-                    ? 'Connected to factory-server /health'
-                    : 'Running on local workspace snapshot'
-                }
-              >
-                <MultiStateBadge
-                  state={isServerLive ? 'success' : 'idle'}
-                  labels={{
-                    idle: 'Local Cache',
-                    processing: 'Syncing',
-                    success: 'MCP Live',
-                    error: 'Offline',
-                  }}
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="marlow-mast-link"
-                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={theme}
-                    initial={{ opacity: 0, rotate: -25, scale: 0.85 }}
-                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                    exit={{ opacity: 0, rotate: 25, scale: 0.85 }}
-                    transition={TRANSITION_FAST}
-                    className="inline-flex items-center justify-center"
-                  >
-                    {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                  </motion.span>
-                </AnimatePresence>
-                <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
-              </button>
-
-              <span
-                className="marlow-avatar"
-                title={`${CURRENT_ENGINEER.name} · ${CURRENT_ENGINEER.role}`}
-                aria-label={`Signed in as ${CURRENT_ENGINEER.name}`}
-              >
-                {engineerInitial}
-              </span>
-            </nav>
-          </header>
-
-          {/* Marlow 3-Column Body: Product Rail + Collapsible Section Sidebar + Main Canvas */}
-          <div className="marlow-app">
-            {/* 72px Product Rail */}
-            <nav className="marlow-rail" aria-label="Primary modules">
-              {PRODUCT_RAIL_ITEMS.map((item) => {
+            {/* Center Quiet Workspace Navigation */}
+            <nav className="field-nav" aria-label="Primary workspaces">
+              {WORKSPACE_NAV_ITEMS.map((item) => {
                 const active = item.match(pathname);
-                const IconComponent = item.icon;
                 return (
                   <Link
                     key={item.id}
                     to={item.to}
                     aria-current={active ? 'page' : undefined}
-                    className="marlow-rail-item relative"
+                    className="field-nav-link"
                   >
+                    <span>{item.label}</span>
+                    {item.id === 'signoff' && pendingReviewCount > 0 && (
+                      <span className="field-nav-count" aria-label={`${pendingReviewCount} pending sign-offs`}>
+                        {pendingReviewCount}
+                      </span>
+                    )}
                     {active && (
                       <motion.span
-                        layoutId="rail-active-indicator"
+                        layoutId="field-nav-rule"
                         transition={SPRING_INDICATOR}
-                        className="pointer-events-none absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
-                        style={{ backgroundColor: 'var(--accent)' }}
                         aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-[-1px] h-[2px]"
+                        style={{ backgroundColor: 'var(--text-primary)' }}
                       />
                     )}
-                    <span className="marlow-rail-icon inline-flex">
-                      <IconComponent size={21} weight={active ? 'duotone' : 'regular'} />
-                    </span>
-                    <span>{item.label}</span>
                   </Link>
                 );
               })}
             </nav>
 
-            {/* Collapsible Aligned Section Sidebar (smooth spring slide + parallax fade) */}
-            <aside className="marlow-side-shell" aria-label="Section sidebar">
-              <motion.div
-                initial={false}
-                animate={{
-                  width: sidebarCollapsed ? 0 : 224,
-                  opacity: sidebarCollapsed ? 0 : 1,
-                }}
-                transition={{
-                  duration: 0.24,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                style={{ overflow: 'hidden' }}
-                className="flex h-full min-h-0 shrink-0"
-                aria-hidden={sidebarCollapsed || undefined}
-                inert={sidebarCollapsed || undefined}
-              >
-                <motion.div
-                  initial={false}
-                  animate={{ x: sidebarCollapsed ? -14 : 0 }}
-                  transition={{
-                    duration: 0.24,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  className="flex h-full min-h-0 w-[224px] shrink-0"
+            {/* Right Minimal Utility Cluster */}
+            <div className="field-mast-right">
+              <Tooltip content="Search or jump to any route, app, wave, or recipe">
+                <button
+                  type="button"
+                  className="field-cmd-trigger"
+                  onClick={() => setCmdPaletteOpen(true)}
+                  aria-label="Search workspace or run command (Command+K)"
                 >
-                  {renderSectionSidebar()}
-                </motion.div>
-              </motion.div>
+                  <MagnifyingGlass size={14} weight="regular" />
+                  <Kbd shortcut="mod+K" />
+                </button>
+              </Tooltip>
 
-              <button
-                type="button"
-                className="marlow-collapse-btn"
-                aria-label={
-                  sidebarCollapsed ? 'Expand section sidebar' : 'Collapse section sidebar'
-                }
-                aria-expanded={!sidebarCollapsed}
-                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                onClick={() => setSidebarCollapsed((prev) => !prev)}
-              >
-                <motion.span
-                  initial={false}
-                  animate={{ rotate: sidebarCollapsed ? 180 : 0 }}
-                  transition={SPRING_INDICATOR}
-                  className="inline-flex items-center justify-center"
-                >
-                  <CaretDoubleLeft size={12} weight="bold" />
-                </motion.span>
-              </button>
-            </aside>
-
-            {/* Mobile Navigation Drawer */}
-            <SlideDrawer
-              open={mobileNavOpen}
-              onClose={() => setMobileNavOpen(false)}
-              side="left"
-              width="sm"
-              title="FACTORY"
-              hideDefaultHeader
-              backdropClassName="lg:hidden"
-              popupClassName="lg:hidden"
-            >
-              <div className="flex h-full min-h-0">
-                <nav
-                  className="flex w-[68px] shrink-0 flex-col gap-1 border-r p-1.5"
-                  style={{
-                    background: 'var(--bg-surface)',
-                    borderColor: 'var(--border-hairline)',
+              <div className="hidden lg:inline-flex shrink-0 items-center">
+                <RunningNow
+                  tasks={runningTasks}
+                  align="end"
+                  onOpen={handleOpenRunningTask}
+                  labels={{
+                    title: isServerLive
+                      ? 'Operator attention · MCP Live'
+                      : 'Operator attention · Local snapshot',
+                    paused: 'Queued',
+                    pausedCount: 'queued',
+                    needsYou: 'need sign-off',
+                    needsYouOne: 'needs sign-off',
+                    needsYouBadge: 'Needs sign-off',
+                    idle: 'Nothing queued',
+                    empty: 'Nothing waiting on you',
                   }}
-                  aria-label="Mobile modules"
-                >
-                  {PRODUCT_RAIL_ITEMS.map((item) => {
-                    const active = item.match(pathname);
-                    const IconComponent = item.icon;
-                    return (
-                      <Link
-                        key={item.id}
-                        to={item.to}
-                        onClick={() => setMobileNavOpen(false)}
-                        aria-current={active ? 'page' : undefined}
-                        className="marlow-rail-item"
-                      >
-                        <span className="marlow-rail-icon inline-flex">
-                          <IconComponent size={20} weight={active ? 'duotone' : 'regular'} />
-                        </span>
-                        <span>{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </nav>
-                <div className="flex flex-1 min-w-0 overflow-y-auto">
-                  {renderSectionSidebar(() => setMobileNavOpen(false), true)}
-                </div>
+                />
               </div>
-            </SlideDrawer>
 
-            {/* Main Content Canvas */}
-            <main className="marlow-main">
-              <motion.div
-                key={pathname}
-                initial={{ opacity: 0, y: 2 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={TRANSITION_FAST}
-                className="flex flex-1 min-h-0 min-w-0 flex-col"
+              <Tooltip
+                content={
+                  isServerLive
+                    ? 'Connected to factory-server /health'
+                    : 'Local workspace snapshot (factory-server offline)'
+                }
+              >
+                <span
+                  className="inline-flex h-[30px] items-center gap-1.5 px-2 font-mono-tabular text-[11px]"
+                  style={{
+                    color: isServerLive ? 'var(--emerald-text)' : 'var(--text-secondary)',
+                  }}
+                  aria-label={isServerLive ? 'MCP Live' : 'Offline · Seed Data'}
+                >
+                  <span
+                    className="h-[6px] w-[6px] rounded-full"
+                    style={{
+                      backgroundColor: isServerLive ? 'var(--emerald)' : 'var(--text-secondary)',
+                    }}
+                    aria-hidden="true"
+                  />
+                  {isServerLive ? (
+                    <span>Live</span>
+                  ) : (
+                    <>
+                      <span className="sm:hidden">Offline</span>
+                      <span className="hidden sm:inline">Offline · Seed Data</span>
+                    </>
+                  )}
+                </span>
+              </Tooltip>
+
+              <Tooltip
+                content={theme === 'dark' ? 'Switch to Mineral Daylight' : 'Switch to Obsidian Dark'}
+              >
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="field-icon-btn"
+                  aria-label={
+                    theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+                  }
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={theme}
+                      initial={{ opacity: 0, rotate: -25, scale: 0.85 }}
+                      animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                      exit={{ opacity: 0, rotate: 25, scale: 0.85 }}
+                      transition={TRANSITION_FAST}
+                      className="inline-flex items-center justify-center"
+                    >
+                      {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                    </motion.span>
+                  </AnimatePresence>
+                </button>
+              </Tooltip>
+
+              <span
+                className="field-avatar"
+                title={`${CURRENT_ENGINEER.name} · ${CURRENT_ENGINEER.role}`}
+                aria-label={`Signed in as ${CURRENT_ENGINEER.name}`}
+              >
+                {engineerInitial}
+              </span>
+            </div>
+          </header>
+
+          {/* Mobile Navigation Drawer */}
+          <SlideDrawer
+            open={mobileNavOpen}
+            onClose={() => setMobileNavOpen(false)}
+            side="left"
+            width="xs"
+            title="Workspaces"
+            backdropClassName="min-[961px]:hidden"
+            popupClassName="min-[961px]:hidden"
+          >
+            <nav aria-label="Mobile workspaces" className="flex flex-col gap-1">
+              {WORKSPACE_NAV_ITEMS.map((item) => {
+                const active = item.match(pathname);
+                return (
+                  <Link
+                    key={item.id}
+                    to={item.to}
+                    onClick={() => setMobileNavOpen(false)}
+                    aria-current={active ? 'page' : undefined}
+                    className="flex items-center justify-between rounded-[3px] px-3 py-2.5 text-[13.5px] no-underline transition-colors"
+                    style={{
+                      background: active ? 'var(--bg-subtle)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                      fontWeight: active ? 600 : 500,
+                      border: active
+                        ? '1px solid var(--border-strong)'
+                        : '1px solid transparent',
+                    }}
+                  >
+                    <span>{item.label}</span>
+                    {item.id === 'signoff' && pendingReviewCount > 0 && (
+                      <span className="font-mono-tabular text-[11.5px]" style={{ color: 'var(--amber-text)' }}>
+                        {pendingReviewCount}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+              <Link
+                to="/signoff"
+                onClick={() => {
+                  setActiveSignoffTab('signoff');
+                  setMobileNavOpen(false);
+                }}
+                className="mt-2 flex items-center justify-between rounded-[3px] px-3 py-2.5 text-[13.5px] no-underline"
+                style={{
+                  color: 'var(--text-primary)',
+                  fontWeight: 600,
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <span>{pendingReviewCount} awaiting sign-off</span>
+              </Link>
+              <div
+                className="mt-3 flex items-center gap-2 px-3 text-[12px]"
+                style={{ color: 'var(--text-secondary)' }}
+                aria-label={isServerLive ? 'MCP Live' : 'Offline · Seed Data'}
+              >
+                <span
+                  className="h-[6px] w-[6px] rounded-full"
+                  style={{
+                    backgroundColor: isServerLive ? 'var(--emerald)' : 'var(--text-secondary)',
+                  }}
+                  aria-hidden="true"
+                />
+                <span>{isServerLive ? 'Live' : 'Offline · Seed Data'}</span>
+              </div>
+            </nav>
+          </SlideDrawer>
+
+          {/* Full-Width Continuous Architectural Canvas */}
+          <main className="field-main">
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 2 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={TRANSITION_FAST}
+              className="flex flex-1 min-h-0 min-w-0 flex-col"
+            >
+              <Suspense
+                fallback={
+                  <Loading immediate label="Loading workspace" className="flex flex-col gap-3 px-7 py-6">
+                    <Skeleton width={220} height={16} radius={2} />
+                    <Skeleton width="100%" height={12} radius={2} />
+                    <Skeleton width="88%" height={12} radius={2} />
+                    <Skeleton width="70%" height={12} radius={2} />
+                  </Loading>
+                }
               >
                 {children}
-              </motion.div>
-            </main>
-          </div>
+              </Suspense>
+            </motion.div>
+          </main>
 
-          {/* Global Overlays (keep Inspector mounted once opened so SlideDrawer plays exit spring) */}
+          {/* Global Overlays */}
           {inspectorMounted && (
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                <Loading
+                  immediate
+                  label="Loading application inspector"
+                  className="flex flex-col gap-3 px-5 py-4"
+                >
+                  <Skeleton width={180} height={14} radius={2} />
+                  <Skeleton width="100%" height={12} radius={2} />
+                  <Skeleton width="76%" height={12} radius={2} />
+                </Loading>
+              }
+            >
               <LazyAppInspectorDrawer />
             </Suspense>
           )}
@@ -852,7 +521,7 @@ export function AppShell({ children }: AppShellProps) {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.98 }}
                     transition={TRANSITION_OVERLAY}
-                    className="pointer-events-auto relative flex items-start justify-between gap-3 overflow-hidden rounded-[8px] px-3.5 py-2.5"
+                    className="pointer-events-auto relative flex items-start justify-between gap-3 overflow-hidden rounded-[4px] px-3.5 py-2.5"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-strong)',
@@ -861,7 +530,7 @@ export function AppShell({ children }: AppShellProps) {
                   >
                     <div className="flex items-start gap-2.5 min-w-0">
                       <span
-                        className="mt-1.5 h-[7px] w-[7px] rounded-full shrink-0"
+                        className="mt-1.5 h-[6px] w-[6px] rounded-full shrink-0"
                         style={{ backgroundColor: dotColor }}
                         aria-hidden="true"
                       />
@@ -886,7 +555,7 @@ export function AppShell({ children }: AppShellProps) {
                       type="button"
                       aria-label="Dismiss notification"
                       onClick={() => dismissToast(toast.id)}
-                      className="btn-ghost h-6 w-6 p-0 border-0 shrink-0"
+                      className="btn-ghost h-6 w-6 p-0 shrink-0"
                     >
                       <X size={13} />
                     </button>

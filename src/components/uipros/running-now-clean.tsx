@@ -517,11 +517,11 @@ const css = /* css */ `
   --ui-rnc-press: rgba(0, 0, 0, 0.07);
   --ui-rnc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
   --ui-rnc-teal: var(--aui-teal, #13b3a0);
-  --ui-rnc-amber: var(--aui-amber, #e8b000);
-  --ui-rnc-orange: var(--aui-orange, #f28a2e);
-  --ui-rnc-blue: var(--aui-blue, #0190fe);
-  --ui-rnc-badge: #8f6c00;
-  --ui-rnc-badge-wash: color-mix(in srgb, var(--aui-amber, #e8b000) 14%, transparent);
+  --ui-rnc-amber: var(--aui-amber, #9a5506);
+  --ui-rnc-orange: var(--aui-orange, #b93221);
+  --ui-rnc-blue: var(--aui-blue, #164ec4);
+  --ui-rnc-badge: #854905;
+  --ui-rnc-badge-wash: color-mix(in srgb, var(--aui-amber, #9a5506) 14%, transparent);
   /* Strokes are shadows: a 0.5px hairline plus a soft lift */
   --ui-rnc-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
   --ui-rnc-pop: var(--aui-shadow-popover, 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 28px -10px rgba(0, 0, 0, 0.16), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
@@ -680,11 +680,11 @@ button.ui-rnc__btn--text:hover { background: color-mix(in srgb, var(--ui-rnc-car
   --ui-rnc-press: rgba(255, 255, 255, 0.09);
   --ui-rnc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
   --ui-rnc-teal: var(--aui-teal, #4fc3b4);
-  --ui-rnc-amber: var(--aui-amber, #e6c24d);
-  --ui-rnc-orange: var(--aui-orange, #f2a15c);
-  --ui-rnc-blue: var(--aui-blue, #4fb0fe);
-  --ui-rnc-badge: var(--aui-amber, #e6c24d);
-  --ui-rnc-badge-wash: color-mix(in srgb, var(--aui-amber, #e6c24d) 16%, transparent);
+  --ui-rnc-amber: var(--aui-amber, #c67f32);
+  --ui-rnc-orange: var(--aui-orange, #f06a59);
+  --ui-rnc-blue: var(--aui-blue, #5e97ff);
+  --ui-rnc-badge: var(--aui-amber, #dfa15c);
+  --ui-rnc-badge-wash: color-mix(in srgb, var(--aui-amber, #c67f32) 16%, transparent);
   --ui-rnc-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.4));
   --ui-rnc-pop: var(--aui-shadow-popover, 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 16px 32px -12px rgba(0, 0, 0, 0.7));
 }

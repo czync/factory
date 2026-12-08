@@ -39,6 +39,8 @@ type RouteTarget = '/' | '/codegraph' | '/onboarding' | '/batch-prs' | '/signoff
 
 type CommandAction =
   | { kind: 'route'; to: RouteTarget }
+  | { kind: 'wave'; waveId: string }
+  | { kind: 'codegraph'; nodeId: string }
   | { kind: 'theme' }
   | { kind: 'inspect'; unitId: string }
   | { kind: 'onboarding'; appId: string }
@@ -69,6 +71,17 @@ interface CommandItem {
 
 const TIMELINE_START_MONTH = ROADMAP_TIMELINE_MONTHS[0]?.month ?? 2;
 
+const PALETTE_FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function paletteFocusable(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(PALETTE_FOCUSABLE)).filter((el) => {
+    if (el.getAttribute('aria-hidden') === 'true' || el.tabIndex < 0) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  });
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -86,14 +99,18 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
     units,
     onboardingApps,
     batchRecipes,
+    setFocusedRoadmapWaveId,
+    setSelectedCodeGraphNodeId,
     setSelectedOnboardingAppId,
     setActiveBatchRecipeId,
   } = useFactory();
   const navigate = useNavigate();
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const closingRef = useRef(false);
   const openStateRef = useRef(cmdPaletteOpen);
   const queryRef = useRef('');
   const gChordTimerRef = useRef<number | null>(null);
@@ -192,15 +209,36 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
     const featuredIds = new Set(['APP-012', 'APP-019', 'APP-MOD-01A']);
     const appItems: CommandItem[] = [];
 
+    const onboardById = new Map(onboardingApps.map((app) => [app.id, app]));
     for (const unit of units) {
       seenAppCodes.add(unit.code);
+      const onboard =
+        onboardById.get(unit.code) ?? onboardById.get(unit.id) ?? onboardById.get(unit.appId);
+      const slug = (unit as { slug?: string }).slug;
+      const graphName = CODEGRAPH_NODES.find((node) => node.code === unit.code)?.name;
       appItems.push({
         id: `inspect-${unit.id}`,
         group: 'Applications',
         title: `${unit.code} · ${unit.name}`,
         subtitle: `Open App Inspector · ${unit.wave} · ${unit.disposition}`,
         badge: 'Inspect',
-        keywords: `app inspect drawer ${unit.id} ${unit.code} ${unit.name} ${unit.wave} ${unit.jiraKey} ${unit.disposition}`,
+        keywords: [
+          'app',
+          'inspect',
+          'drawer',
+          unit.id,
+          unit.code,
+          unit.name,
+          unit.wave,
+          unit.jiraKey,
+          unit.disposition,
+          onboard?.name,
+          onboard?.derivedParams.gheRepo,
+          graphName,
+          slug,
+        ]
+          .filter(Boolean)
+          .join(' '),
         icon: Cube,
         featured: featuredIds.has(unit.code),
         action: { kind: 'inspect', unitId: unit.id },
@@ -232,7 +270,7 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
       keywords: `wave roadmap ${wave.id} ${wave.title} ${wave.dbLockTables.join(' ')} ${wave.evidenceSummary}`,
       icon: Stack,
       featured: false,
-      action: { kind: 'route', to: '/' },
+      action: { kind: 'wave', waveId: wave.id },
     }));
 
     const recipeItems: CommandItem[] = batchRecipes.map((recipe) => ({
@@ -258,7 +296,7 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
       keywords: `sybase table mda lock database ${node.name} ${node.sharedTable} ${node.wave}`,
       icon: Database,
       featured: false,
-      action: { kind: 'route', to: '/codegraph' },
+      action: { kind: 'codegraph', nodeId: node.name },
     }));
 
     const appearanceItems: CommandItem[] = [
@@ -267,11 +305,11 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
         group: 'Appearance',
         title:
           theme === 'dark'
-            ? 'Switch to Marlow Daylight Theme'
-            : 'Switch to Deep Ocean Dark Theme',
-        subtitle: 'Toggle Light / Dark appearance',
+            ? 'Switch to Mineral Daylight Theme'
+            : 'Switch to Obsidian Dark Theme',
+        subtitle: 'Toggle Mineral Light / Obsidian Dark appearance',
         shortcut: 'shift+mod+L',
-        keywords: 'theme dark light marlow ocean slate appearance color mode',
+        keywords: 'theme dark light mineral obsidian appearance color mode',
         icon: theme === 'dark' ? Sun : Moon,
         featured: true,
         action: { kind: 'theme' },
@@ -290,12 +328,13 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
 
   const closePalette = useCallback(
     (restoreFocus = true) => {
+      closingRef.current = true;
       setQuery('');
       setActiveIndex(0);
       setCmdPaletteOpen(false);
       if (restoreFocus) {
         const prev = lastFocusedRef.current;
-        if (prev && typeof prev.focus === 'function') {
+        if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
           window.requestAnimationFrame(() => {
             prev.focus();
           });
@@ -315,6 +354,16 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
         case 'route':
           closeInspector();
           void navigate({ to: item.action.to });
+          break;
+        case 'wave':
+          closeInspector();
+          setFocusedRoadmapWaveId(item.action.waveId);
+          void navigate({ to: '/' });
+          break;
+        case 'codegraph':
+          closeInspector();
+          setSelectedCodeGraphNodeId(item.action.nodeId);
+          void navigate({ to: '/codegraph' });
           break;
         case 'inspect':
           openInspector(item.action.unitId, 'trace');
@@ -338,6 +387,8 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
       onToggleTheme,
       openInspector,
       setActiveBatchRecipeId,
+      setFocusedRoadmapWaveId,
+      setSelectedCodeGraphNodeId,
       setSelectedOnboardingAppId,
     ],
   );
@@ -345,8 +396,10 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
   // Capture focus origin & focus combobox input when opened
   useEffect(() => {
     if (!cmdPaletteOpen) return;
-    if (document.activeElement instanceof HTMLElement) {
-      lastFocusedRef.current = document.activeElement;
+    closingRef.current = false;
+    const opener = document.activeElement;
+    if (opener instanceof HTMLElement && opener !== inputRef.current) {
+      lastFocusedRef.current = opener;
     }
     const id = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -479,6 +532,61 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
     filteredCommands.length > 0 ? Math.min(activeIndex, filteredCommands.length - 1) : -1;
   const activeItem = clampedIndex >= 0 ? filteredCommands[clampedIndex] : undefined;
 
+  // Tab / Shift+Tab stay inside the dialog for every result count, including zero.
+  useEffect(() => {
+    if (!cmdPaletteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const focusables = paletteFocusable(root);
+      if (focusables.length === 0) {
+        inputRef.current?.focus();
+        return;
+      }
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const inside = active != null && root.contains(active);
+      if (inside && active === inputRef.current && groupedSections.length > 1 && !e.shiftKey) {
+        const currentGroupIdx = groupedSections.findIndex((group) =>
+          group.items.some((entry) => entry.flatIdx === clampedIndex),
+        );
+        const nextGroup = groupedSections[(currentGroupIdx + 1) % groupedSections.length];
+        const firstInNext = nextGroup?.items[0];
+        if (firstInNext) {
+          setActiveIndex(firstInNext.flatIdx);
+          itemRefs.current[firstInNext.flatIdx]?.scrollIntoView({ block: 'nearest' });
+        }
+        inputRef.current?.focus();
+        return;
+      }
+      const idx = active ? focusables.indexOf(active) : -1;
+      const nextIndex = e.shiftKey
+        ? idx <= 0
+          ? focusables.length - 1
+          : idx - 1
+        : idx < 0 || idx >= focusables.length - 1
+          ? 0
+          : idx + 1;
+      focusables[nextIndex]?.focus();
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (closingRef.current) return;
+      const root = dialogRef.current;
+      if (!root) return;
+      if (e.target instanceof Node && !root.contains(e.target)) {
+        inputRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, [clampedIndex, cmdPaletteOpen, groupedSections]);
+
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const total = filteredCommands.length;
 
@@ -513,22 +621,14 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
       return;
     }
 
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      return;
+    }
+
     if (total === 0) return;
 
-    if (e.key === 'Tab' && groupedSections.length > 1) {
-      e.preventDefault();
-      const currentGroupIdx = groupedSections.findIndex((g) =>
-        g.items.some((entry) => entry.flatIdx === clampedIndex),
-      );
-      const step = e.shiftKey ? -1 : 1;
-      const nextGroup =
-        groupedSections[(currentGroupIdx + step + groupedSections.length) % groupedSections.length];
-      const firstInNext = nextGroup?.items[0];
-      if (firstInNext) {
-        setActiveIndex(firstInNext.flatIdx);
-        itemRefs.current[firstInNext.flatIdx]?.scrollIntoView({ block: 'nearest' });
-      }
-    } else if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       const next = (clampedIndex + 1) % total;
       setActiveIndex(next);
@@ -572,6 +672,7 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
         >
           <motion.div
             key="cmd-dialog"
+            ref={dialogRef}
             className="cmd-dialog"
             role="dialog"
             aria-modal="true"
@@ -650,7 +751,7 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
                               layoutId={prefersReducedMotion ? undefined : 'cmd-active'}
                               transition={prefersReducedMotion ? { duration: 0 } : SPRING_INDICATOR}
                               aria-hidden="true"
-                              className="pointer-events-none absolute inset-0 rounded-[7px]"
+                              className="pointer-events-none absolute inset-0 rounded-[3px]"
                               style={{ background: 'var(--bg-active)' }}
                             />
                           )}
@@ -672,7 +773,7 @@ export function CommandPalette({ theme, onToggleTheme }: CommandPaletteProps) {
                               <Kbd shortcut={item.shortcut} />
                             ) : item.badge ? (
                               <span
-                                className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium"
+                                className="inline-flex items-center rounded-[2px] px-1.5 py-0.5 text-[11px] font-medium"
                                 style={{
                                   background: 'var(--bg-subtle)',
                                   border: '1px solid var(--border-hairline)',

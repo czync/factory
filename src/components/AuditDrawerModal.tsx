@@ -9,6 +9,7 @@ import { Badge, Button, EmptyState, HairlineTabs, StatusDot } from './ui/Primiti
 import { AgentLedger, type LedgerEntry } from './uipros/agent-ledger-clean';
 import { BlurCrossfade } from './uipros/blur-crossfade';
 import { ShimmerText } from './uipros/shimmer-loader';
+import { Loading, Skeleton } from './uipros/skeleton-clean';
 
 export interface AuditDrawerModalProps {
   open: boolean;
@@ -180,7 +181,32 @@ export function AuditDrawerModal({ open, onClose }: AuditDrawerModalProps) {
           ]}
         />
 
-        {filtered.length === 0 ? (
+        {verifying ? (
+          <Loading
+            label="Verifying SHA-256 audit hash chain"
+            className="rounded-[3px] border overflow-hidden"
+            style={{
+              borderColor: 'var(--border-hairline)',
+              background: 'var(--bg-surface)',
+            }}
+          >
+            {[86, 72, 90, 68].map((w, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between gap-4 px-4 py-3"
+                style={{
+                  borderBottom: idx === 3 ? 'none' : '1px solid var(--border-hairline)',
+                }}
+              >
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <Skeleton line width={`${w}%`} height={11} radius={2} />
+                  <Skeleton width={164} height={9} radius={2} />
+                </div>
+                <Skeleton width={92} height={16} radius={2} />
+              </div>
+            ))}
+          </Loading>
+        ) : filtered.length === 0 ? (
           <EmptyState title="No audit events" />
         ) : (
           <div className="space-y-4">
@@ -200,7 +226,7 @@ export function AuditDrawerModal({ open, onClose }: AuditDrawerModalProps) {
                   Agent Delegation Trace
                 </h3>
                 <div
-                  className="rounded-[7px] overflow-hidden"
+                  className="rounded-[3px] overflow-hidden"
                   style={{
                     border: '1px solid var(--border-hairline)',
                     background: 'var(--bg-surface)',

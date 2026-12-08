@@ -44,6 +44,10 @@ export type PlanVsActualProps = {
   task?: string;
   /** Formats a time – defaults to 0:42 / 1:05 */
   formatTime?: (ms: number) => string;
+  /** Formats planned and actual bar durations – defaults to formatTime */
+  formatDuration?: (ms: number) => string;
+  /** Formats slip, for the header verdict and per-row badges – defaults to +12s / +1:05 */
+  formatDelta?: (ms: number) => string;
   /** Formats a cost – defaults to dollars */
   formatCost?: (amount: number) => string;
   title?: string;
@@ -202,12 +206,14 @@ type RowProps = {
   focused: boolean;
   lit: boolean;
   formatTime: (ms: number) => string;
+  formatDuration: (ms: number) => string;
+  formatDelta: (ms: number) => string;
   formatCost: (amount: number) => string;
   setFocus: (fn: (f: string | null) => string | null) => void;
 };
 
 /** One row: the step on the left, its bars on the right – re-rendered only when its own values change */
-const Row = memo(function Row({ p, now, wait, range, track, focused, lit, formatTime, formatCost, setFocus }: RowProps) {
+const Row = memo(function Row({ p, now, wait, range, track, focused, lit, formatDuration, formatDelta, formatCost, setFocus }: RowProps) {
   const { step, status } = p;
   const planned = step.plan;
   const took = status === "done" ? p.ae - p.as : status === "running" ? now - p.as : 0;
@@ -216,7 +222,7 @@ const Row = memo(function Row({ p, now, wait, range, track, focused, lit, format
   const end = status === "running" ? now : p.ae;
   const showDiff = (status === "done" || over) && Math.abs(diff) >= SLACK;
   const showCost = step.cost !== undefined && focused;
-  const tagText = status === "waiting" ? formatTime(planned) : formatTime(took) + (showDiff ? delta(diff) : "") + (showCost ? formatCost(step.cost!) : "");
+  const tagText = status === "waiting" ? formatDuration(planned) : formatDuration(took) + (showDiff ? formatDelta(diff) : "") + (showCost ? formatCost(step.cost!) : "");
   // About how wide the numbers are – 7px a character, plus padding and pills
   const tw = tagText.length * 7 + 8 + (showDiff ? 13 : 0) + (showCost ? 10 : 0);
   // Near the right edge the numbers sit before the bar instead of after it – and when they don't fit where they'd go, on the side with more room
@@ -242,7 +248,7 @@ const Row = memo(function Row({ p, now, wait, range, track, focused, lit, format
       onPointerLeave={() => setFocus((f) => (f === id ? null : f))}
       onFocus={() => setFocus(() => id)}
       onBlur={() => setFocus((f) => (f === id ? null : f))}
-      aria-label={`${step.title}: ${status === "done" ? `took ${formatTime(took)}, planned ${formatTime(planned)}` : status === "running" ? `running for ${formatTime(took)} of ${formatTime(planned)} planned` : `starts in about ${formatTime(wait * 1000)}`}${step.cost !== undefined ? `, ${formatCost(step.cost)}` : ""}`}
+      aria-label={`${step.title}: ${status === "done" ? `took ${formatDuration(took)}, planned ${formatDuration(planned)}` : status === "running" ? `running for ${formatDuration(took)} of ${formatDuration(planned)} planned` : `starts in about ${formatDuration(wait * 1000)}`}${step.cost !== undefined ? `, ${formatCost(step.cost)}` : ""}`}
     >
       <span className="ui-pvac__name">
         <span className="ui-pvac__state" data-status={status}>
@@ -270,13 +276,13 @@ const Row = memo(function Row({ p, now, wait, range, track, focused, lit, format
         <span className="ui-pvac__ghost" style={at(p.ps, p.pe)} />
         <span className="ui-pvac__tag" data-side={side} data-status={status} style={{ "--s": side === "after" ? to : from, "--tw": tw } as CSSProperties}>
           {status === "waiting" ? (
-            formatTime(planned)
+            formatDuration(planned)
           ) : (
             <>
-              <span className="ui-pvac__took">{formatTime(took)}</span>
+              <span className="ui-pvac__took">{formatDuration(took)}</span>
               {showDiff && (
                 <span className="ui-pvac__diff" data-late={diff > 0 ? "" : undefined}>
-                  {delta(diff)}
+                  {formatDelta(diff)}
                 </span>
               )}
             </>
@@ -295,13 +301,15 @@ function sameRow(a: RowProps, b: RowProps) {
   const y = b.p;
   return (
     a.now === b.now && a.wait === b.wait && a.range === b.range && a.track === b.track && a.focused === b.focused && a.lit === b.lit &&
-    a.formatTime === b.formatTime && a.formatCost === b.formatCost &&
+    a.formatTime === b.formatTime && a.formatDuration === b.formatDuration && a.formatDelta === b.formatDelta && a.formatCost === b.formatCost &&
     x.status === y.status && x.as === y.as && x.ae === y.ae && x.ps === y.ps && x.pe === y.pe &&
     x.step.id === y.step.id && x.step.title === y.step.title && x.step.icon === y.step.icon && x.step.cost === y.step.cost && x.step.plan === y.step.plan
   );
 }
 
-export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = clock, formatCost = dollars, title = "Plan vs actual", className }: PlanVsActualProps) {
+export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = clock, formatDuration, formatDelta, formatCost = dollars, title = "Plan vs actual", className }: PlanVsActualProps) {
+  const renderDuration = formatDuration ?? formatTime;
+  const renderDelta = formatDelta ?? delta;
   const label = useId();
   const [focus, setFocus] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -364,7 +372,9 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
 
   const state = Math.abs(late) < SLACK ? "on" : late > 0 ? "late" : "early";
   // Once it's through: how late or early it finished
-  const verdict = Math.abs(late) < SLACK ? "On plan" : late > 0 ? `${delta(late)} ${finished ? "late" : "behind"}` : `${delta(late).slice(1)} ${finished ? "early" : "ahead"}`;
+  const slipLabel = renderDelta(late);
+  const unsignedSlip = slipLabel.replace(/^[+−-]\s?/, "");
+  const verdict = Math.abs(late) < SLACK ? "On plan" : late > 0 ? `${slipLabel} ${finished ? "late" : "behind"}` : `${unsignedSlip} ${finished ? "early" : "ahead"}`;
 
   return (
     <div className={["ui-pvac", className].filter(Boolean).join(" ")} style={{ "--ui-pvac-range": range, "--ui-pvac-rows": placed.length } as CSSProperties}>
@@ -451,6 +461,8 @@ export function PlanVsActual({ steps: given, now: givenNow, task, formatTime = c
             focused={focus === safeP.step.id}
             lit={focus === safeP.step.id || linked.has(safeP.step.id)}
             formatTime={formatTime}
+            formatDuration={renderDuration}
+            formatDelta={renderDelta}
             formatCost={formatCost}
             setFocus={setFocus}
           />
@@ -504,9 +516,9 @@ const css = /* css */ `
   --ui-pvac-ghost: rgba(0, 0, 0, 0.26);
   --ui-pvac-link: rgba(0, 0, 0, 0.5);
   /* The real bar */
-  --ui-pvac-actual-bg: color-mix(in srgb, var(--aui-purple, #a651f0) 10%, transparent);
-  --ui-pvac-actual-edge: color-mix(in srgb, var(--aui-purple, #a651f0) 30%, transparent);
-  --ui-pvac-actual-mark: color-mix(in srgb, var(--aui-purple, #a651f0) 72%, transparent);
+  --ui-pvac-actual-bg: color-mix(in srgb, var(--accent, #164ec4) 10%, transparent);
+  --ui-pvac-actual-edge: color-mix(in srgb, var(--accent, #164ec4) 30%, transparent);
+  --ui-pvac-actual-mark: color-mix(in srgb, var(--accent, #164ec4) 72%, transparent);
   /* Past the plan */
   --ui-pvac-over-bg: color-mix(in srgb, var(--aui-orange, #f28a2e) 15%, transparent);
   --ui-pvac-over-edge: color-mix(in srgb, var(--aui-orange, #f28a2e) 42%, transparent);
@@ -526,7 +538,7 @@ const css = /* css */ `
   --ui-pvac-bar: 14px;
   --ui-pvac-axis: 30px;
   --ui-pvac-foot: 40px;
-  --ui-pvac-name: 188px;
+  --ui-pvac-name: 260px;
   --ui-pvac-pad: 16px;
   --ui-pvac-gap: 14px;
   --ui-pvac-end: 16px;
@@ -702,7 +714,7 @@ const css = /* css */ `
 
 /* ----- Narrow: a shorter name column; the task, the key and the finish labels make room (the bar on top says how late) ----- */
 @container ui-pvac (max-width: 560px) {
-  .ui-pvac__body { --ui-pvac-name: 120px; --ui-pvac-pad: 12px; --ui-pvac-gap: 10px; --ui-pvac-end: 12px; --ui-pvac-foot: 14px; }
+  .ui-pvac__body { --ui-pvac-name: 260px; --ui-pvac-pad: 12px; --ui-pvac-gap: 10px; --ui-pvac-end: 12px; --ui-pvac-foot: 14px; }
   .ui-pvac__finish > span, .ui-pvac__foot { visibility: hidden; }
   .ui-pvac__head { padding: 10px 12px; }
   .ui-pvac__task { display: none; }
@@ -742,9 +754,9 @@ const css = /* css */ `
   --ui-pvac-now: color-mix(in srgb, var(--aui-blue, #4fb0fe) 55%, transparent);
   --ui-pvac-ghost: rgba(255, 255, 255, 0.3);
   --ui-pvac-link: rgba(255, 255, 255, 0.55);
-  --ui-pvac-actual-bg: color-mix(in srgb, var(--aui-purple, #b98af0) 16%, transparent);
-  --ui-pvac-actual-edge: color-mix(in srgb, var(--aui-purple, #b98af0) 38%, transparent);
-  --ui-pvac-actual-mark: color-mix(in srgb, var(--aui-purple, #b98af0) 80%, transparent);
+  --ui-pvac-actual-bg: color-mix(in srgb, var(--accent, #5e97ff) 16%, transparent);
+  --ui-pvac-actual-edge: color-mix(in srgb, var(--accent, #5e97ff) 38%, transparent);
+  --ui-pvac-actual-mark: color-mix(in srgb, var(--accent, #5e97ff) 80%, transparent);
   --ui-pvac-over-bg: color-mix(in srgb, var(--aui-orange, #f2a15c) 18%, transparent);
   --ui-pvac-over-edge: color-mix(in srgb, var(--aui-orange, #f2a15c) 45%, transparent);
   --ui-pvac-over-ink: var(--aui-warning, #ffb35c);

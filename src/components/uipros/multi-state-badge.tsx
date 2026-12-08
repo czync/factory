@@ -154,7 +154,7 @@ export function MultiStateBadge({ state, labels, className }: MultiStateBadgePro
       layout={!prefersReducedMotion}
       transition={{ type: 'spring', stiffness: 460, damping: 32 }}
       className={cn(
-        'inline-flex h-[22px] items-center gap-1.5 overflow-hidden rounded-[5px] px-2 text-[11px] font-medium whitespace-nowrap select-none',
+        'inline-flex h-[22px] items-center gap-1.5 overflow-hidden rounded-[2px] px-2 text-[11px] font-medium whitespace-nowrap select-none',
         className,
       )}
       style={{

@@ -201,7 +201,7 @@ export function Badge({ tone = 'neutral', mono = false, children, className = ''
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap',
         mono && 'font-mono-tabular',
         className,
       )}
@@ -311,7 +311,7 @@ export function HairlineTabs<T extends string>({
                     layoutId={prefersReducedMotion ? undefined : `${groupId}-underline`}
                     transition={prefersReducedMotion ? { duration: 0 } : SPRING_INDICATOR}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 border-b-2 border-[var(--accent)]"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 border-b-2 border-[var(--text-primary)]"
                   />
                 )}
               </TabsPrimitive.Tab>
@@ -372,15 +372,15 @@ export function SelectField<T extends string>({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          'inline-flex items-center justify-between gap-2 rounded-[5px] cursor-pointer outline-none transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap',
-          size === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[12.5px]',
+          'inline-flex items-center justify-between gap-2 rounded-[3px] cursor-pointer outline-none transition-[background-color,border-color] duration-150 focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap',
+          size === 'sm' ? 'h-8 px-2.5 text-[12.5px]' : 'h-[34px] px-3 text-[13px]',
           mono && 'font-mono-tabular',
           className,
           triggerClassName,
         )}
         style={{
-          backgroundColor: 'var(--bg-subtle)',
-          border: '1px solid var(--border-hairline)',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-strong)',
           color: 'var(--text-primary)',
           boxShadow: 'none',
         }}
@@ -624,9 +624,9 @@ export function CopyCommandBar({
 }: CopyCommandBarProps) {
   return (
     <div
-      className={cn('flex items-center justify-between gap-3 rounded-[7px] px-3.5 py-2', className)}
+      className={cn('flex items-center justify-between gap-3 rounded-[3px] px-3.5 py-2', className)}
       style={{
-        background: 'var(--bg-canvas)',
+        background: 'var(--bg-paper)',
         border: '1px solid var(--border-hairline)',
       }}
     >

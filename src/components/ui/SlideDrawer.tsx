@@ -27,7 +27,7 @@ const DRAWER_WIDTHS: Record<NonNullable<SlideDrawerProps['width']>, string> = {
   xs: '264px',
   sm: '460px',
   md: '560px',
-  lg: '620px',
+  lg: '640px',
 };
 
 /**

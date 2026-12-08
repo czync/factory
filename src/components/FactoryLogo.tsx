@@ -1,8 +1,8 @@
 /**
- * Precision geometric brand mark for FACTORY Migration Suite.
- * Interlocking F-monogram with optical notch + target cutover node on a 24x24 grid.
+ * Architectural precision mark for FACTORY Migration Control Plane.
+ * Crisp square instrument frame with machined F-stem and signal vermilion calibration node.
  */
-export function FactoryLogo({ size = 24 }: { size?: number }) {
+export function FactoryLogo({ size = 22 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -12,19 +12,16 @@ export function FactoryLogo({ size = 24 }: { size?: number }) {
       aria-hidden="true"
       className="shrink-0"
     >
-      <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
       <rect
-        x="1.5"
-        y="1.5"
-        width="21"
-        height="21"
-        rx="5.5"
-        stroke="var(--on-accent)"
-        strokeOpacity="0.14"
+        x="1"
+        y="1"
+        width="22"
+        height="22"
+        rx="3"
+        fill="var(--btn-primary-bg)"
       />
-      <path d="M6 6H18L16.2 9H9V18H6V6Z" fill="var(--on-accent)" />
-      <path d="M10.75 11H16L14.4 13.75H10.75V11Z" fill="var(--on-accent)" />
-      <circle cx="15.75" cy="16.4" r="1.65" fill="var(--on-accent)" fillOpacity="0.88" />
+      <path d="M6.5 6.5H17.5V9.25H9.5V11.75H15.25V14.25H9.5V17.5H6.5V6.5Z" fill="var(--btn-primary-ink)" />
+      <rect x="14.75" y="14.75" width="3" height="3" rx="0.5" fill="var(--vermilion)" />
     </svg>
   );
 }
