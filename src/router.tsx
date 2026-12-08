@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { Suspense } from 'react';
 import {
   Outlet,
@@ -9,17 +10,46 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
+import { Loading, Skeleton } from './components/uipros/skeleton-clean';
 import { FactoryProvider } from './data/store';
 
 function RoutePendingFallback() {
   return (
-    <div
-      className="flex flex-1 items-center justify-center px-6 py-12 text-[12px]"
-      style={{ color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}
-      aria-busy="true"
-    >
-      Loading workspace view…
-    </div>
+    <Loading label="Loading workspace" className="field-page flex-1">
+      <div className="field-header-band">
+        <div className="space-y-2.5">
+          <Skeleton width={240} height={24} radius={2} />
+          <Skeleton width={420} height={12} radius={2} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Skeleton width={108} height={34} radius={3} />
+          <Skeleton width={144} height={34} radius={3} />
+        </div>
+      </div>
+
+      <div className="field-ledger">
+        {[120, 140, 110, 130].map((w, idx) => (
+          <div key={idx} className="field-ledger-cell gap-3">
+            <Skeleton width={w} height={11} radius={2} />
+            <Skeleton width={96} height={34} radius={2} />
+            <Skeleton width="78%" height={11} radius={2} />
+          </div>
+        ))}
+      </div>
+
+      <div className="p-7 space-y-3">
+        {[92, 84, 76, 88, 68].map((w, idx) => (
+          <div
+            key={idx}
+            className="flex items-center justify-between gap-4 py-3"
+            style={{ borderBottom: '1px solid var(--border-hairline)' }}
+          >
+            <Skeleton line width={`${w}%`} height={12} radius={2} />
+            <Skeleton width={72} height={18} radius={2} />
+          </div>
+        ))}
+      </div>
+    </Loading>
   );
 }
 
@@ -47,9 +77,26 @@ const rootRoute = createRootRoute({
   component: RootLayout,
 });
 
+const searchString = z.string().optional().catch(undefined);
+const inspectorSearch = { inspect: searchString, tab: searchString };
+const roadmapSearch = z.object({
+  ...inspectorSearch,
+  view: z.enum(['timeline', 'variance', 'tile']).optional().catch(undefined),
+  wave: searchString,
+});
+const graphSearch = z.object({ ...inspectorSearch, node: searchString });
+const onboardingSearch = z.object({ ...inspectorSearch, app: searchString });
+const batchSearch = z.object({ ...inspectorSearch, recipe: searchString, repo: searchString });
+const signoffSearch = z.object({
+  tab: z.enum(['signoff', 'standards']).optional().catch(undefined),
+  item: searchString,
+  inspect: searchString,
+});
+
 const roadmapRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
+  validateSearch: (search) => roadmapSearch.parse(search),
   component: lazyRouteComponent(() =>
     import('./routes/RoadmapPage').then((m) => ({ default: m.RoadmapPage })),
   ),
@@ -58,6 +105,7 @@ const roadmapRoute = createRoute({
 const codeGraphRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/codegraph',
+  validateSearch: (search) => graphSearch.parse(search),
   component: lazyRouteComponent(() =>
     import('./routes/CodeGraphPage').then((m) => ({ default: m.CodeGraphPage })),
   ),
@@ -66,6 +114,7 @@ const codeGraphRoute = createRoute({
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
+  validateSearch: (search) => onboardingSearch.parse(search),
   component: lazyRouteComponent(() =>
     import('./routes/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
   ),
@@ -74,6 +123,7 @@ const onboardingRoute = createRoute({
 const batchPrsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/batch-prs',
+  validateSearch: (search) => batchSearch.parse(search),
   component: lazyRouteComponent(() =>
     import('./routes/BatchPRsPage').then((m) => ({ default: m.BatchPRsPage })),
   ),
@@ -82,8 +132,22 @@ const batchPrsRoute = createRoute({
 const signoffRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/signoff',
+  validateSearch: (search) => signoffSearch.parse(search),
   component: lazyRouteComponent(() =>
     import('./routes/StandardsReviewPage').then((m) => ({ default: m.StandardsReviewPage })),
+  ),
+});
+
+const appDetailSearch = z.object({
+  tab: z.enum(['trace', 'knowledge', 'deps', 'commands']).optional().catch(undefined),
+});
+
+const appDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/apps/$appId',
+  validateSearch: (search) => appDetailSearch.parse(search),
+  component: lazyRouteComponent(() =>
+    import('./routes/AppDetailPage').then((m) => ({ default: m.AppDetailPage })),
   ),
 });
 
@@ -285,8 +349,8 @@ const legacyRunsRoute = createRoute({
 const legacyRunDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/runs/$unitId',
-  beforeLoad: () => {
-    throw redirect({ to: '/' });
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/apps/$appId', params: { appId: params.unitId } });
   },
 });
 
@@ -312,6 +376,7 @@ const routeTree = rootRoute.addChildren([
   onboardingRoute,
   batchPrsRoute,
   signoffRoute,
+  appDetailRoute,
   mockPortalsIndexRoute,
   mockServiceNowRoute,
   mockServiceNowApproveRoute,

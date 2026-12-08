@@ -73,6 +73,7 @@ export type AiExecutorKind =
   | 'Manual';
 
 export const CURRENT_ENGINEER = {
+  id: 'm.zhou',
   handle: 'm.zhou',
   name: 'Ming Zhou (M. Zhou)',
   email: 'm.zhou@custody.internal',
@@ -309,6 +310,7 @@ export interface UnitLocalCommands {
 }
 
 export interface MigrationUnit {
+  slug?: string;
   id: string;
   appId: string;
   code: string;
@@ -368,6 +370,8 @@ export interface DependencyFact {
 }
 
 export interface SmeRuleItem {
+  decidedBy?: string;
+  decidedById?: string;
   id: string;
   code: string;
   inputSpec: string;
@@ -393,6 +397,8 @@ export interface SmeRuleGroup {
 }
 
 export interface DecisionQueueItem {
+  decidedBy?: string;
+  decidedById?: string;
   id: string;
   kind: 'UNREGISTERED_DB' | 'WAIVER' | 'DIFF_SIGNOFF';
   unitId: string;
@@ -415,6 +421,7 @@ export interface DecisionQueueItem {
 }
 
 export interface AuditEvent {
+  persistenceMode?: 'server-verified' | 'local-draft';
   id: string;
   timestamp: string;
   category: 'FACT' | 'DECISION' | 'EXECUTION';

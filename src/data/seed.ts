@@ -1,3 +1,8 @@
+import {
+  INITIAL_ONBOARDING_APPS,
+  onboardingProgress,
+  type OnboardingApp,
+} from './executionData.ts';
 import type {
   AgentCoreGatewayTool,
   AgentKitRelease,
@@ -140,7 +145,7 @@ export const INITIAL_SHARED_TABLES: SharedTable[] = [
   {
     name: 'SYB_CLIENT_MASTER',
     ownerAppId: 'APP-045',
-    ownerAppName: 'Treasury Cash Sweep',
+    ownerAppName: 'Client Statement Portal',
     targetWave: 'Wave-Unknown',
     status: 'WAVE_UNKNOWN',
     readersCount: 11,
@@ -248,11 +253,11 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
     targetWave: 'W2',
     dbAccount: 'svc_reg_eod_ro',
     runtimeHits30d: 8940,
-    note: 'W1 app depends on W2 primary table; Cutover wave-inversion lock active.',
+    note: 'Pricing depends on the W2 primary table.',
   },
   {
     id: 'DEP-07',
-    unitId: 'APP-031',
+    unitId: 'APP-022',
     targetName: 'JOB_REG_EOD_EXPORT',
     kind: 'AUTOSYS_JOB',
     source: 'CODE_STATIC',
@@ -345,12 +350,88 @@ export const INITIAL_DEPENDENCIES: DependencyFact[] = [
   },
 ];
 
-export const INITIAL_UNITS: MigrationUnit[] = [
+function onboardingUnit(app: OnboardingApp, displayName: string): MigrationUnit {
+  return {
+    id: app.id,
+    appId: app.id,
+    code: app.id,
+    name: displayName,
+    slug: app.name,
+    domain: displayName,
+    disposition: app.track,
+    wave: app.wave,
+    owner: 'Unassigned',
+    ownerHandle: '',
+    isMine: false,
+    techStack: '',
+    locLabel: 'Unknown',
+    plannedStage: 'Intake',
+    observedStage: 'Intake',
+    controlledStage: 'Intake',
+    observedActivity: 'Live onboarding pending',
+    riskLevel: 'WATCH',
+    waitDays: 0,
+    targetCutover: 'Pending',
+    agentKitVersion: '2.4.1',
+    agentKitOutdated: false,
+    jiraKey: '',
+    activePrs: [],
+    wp00: {
+      status: 'NOT_STARTED',
+      mode: 'N/A',
+      reproducibleBuildOk: false,
+      legacyBuildMinutes: 0,
+      diffClusters: [],
+    },
+    knowledge: {
+      openwikiStatus: 'MISSING',
+      staleClaimsCount: 0,
+      totalClaimsCount: 0,
+      lastPrSynced: '',
+      syncTrigger: 'LOCAL_SYNC',
+      graphifyStatus: 'MISSING',
+      graphNodes: 0,
+      graphEdgesExtracted: 0,
+      graphEdgesInferred: 0,
+      graphEdgesAmbiguous: 0,
+      legacyCoverageNote: '',
+      indexPreviewMd: '',
+      graphReportPreviewMd: '',
+      centralRepoPath: '',
+    },
+    onboardingSummary: {
+      completedSteps: app.steps.filter((step) => step.status === 'completed').length,
+      totalSteps: app.steps.length,
+      waitingTickets: 0,
+      maxWaitDays: 0,
+      p90Exceeded: false,
+      nextActionLabel: app.steps.find((step) => step.status === 'ready')?.title ?? 'Live pending',
+    },
+    onboardingSteps: [],
+    releaseSummary: {
+      branchState: 'DEVELOP_ONLY',
+      sha256Reconciled: false,
+      independentReviewOk: false,
+      dirtyFilesCount: 0,
+      securityScanPass: false,
+      tfeZeroDrift: false,
+      harnessStatus: 'IDLE',
+    },
+    localCommands: {
+      verify: `agent-kit verify --app ${app.id} --wp WP-00`,
+      wikiSync: '',
+      graphExtract: '',
+    },
+  };
+}
+
+const unitSeeds: MigrationUnit[] = [
   {
     id: 'APP-W0-01',
     appId: 'CMDB-3001',
     code: 'APP-W0-01',
     name: 'Custody Fee Calc',
+    slug: 'custody-fee-calc',
     domain: 'Custody Billing',
     disposition: 'As-Is',
     wave: 'W0',
@@ -530,6 +611,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-3002',
     code: 'APP-W0-02',
     name: 'FX Static Sync',
+    slug: 'fx-static-sync',
     domain: 'FX Reference Data',
     disposition: 'As-Is',
     wave: 'W0',
@@ -691,7 +773,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     id: 'APP-012',
     appId: 'CMDB-4012',
     code: 'APP-012',
-    name: 'Settlement Fee Recon',
+    name: 'NAV Valuation Batch',
+    slug: 'nav-valuation-batch',
     domain: 'Custody Reconciliation',
     disposition: 'As-Is',
     wave: 'W1',
@@ -846,7 +929,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         'openwiki/.claims/vault-secret-wiring.json',
         'openwiki/.claims/fee-recon-sql.json',
       ],
-      indexPreviewMd: `# APP-012 Settlement Fee Recon (OKF v0.2)
+      indexPreviewMd: `# APP-012 NAV Valuation Batch (OKF v0.2)
 
 - [EOD Fee Recon Batch](ksh-batch-entry.md) — ⚠️ 2 Claim SHA-256 hashes stale (scripts/eod_recon.ksh modified)
 - [Vault Credential Wiring](vault-secret-wiring.md) — ⚠️ 1 Claim stale (PR #311)
@@ -947,7 +1030,8 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     id: 'APP-019',
     appId: 'CMDB-4019',
     code: 'APP-019',
-    name: 'Trade Confirmations MQ',
+    name: 'FX Settlement Feed',
+    slug: 'fx-settlement-feed',
     domain: 'Trade Confirmations',
     disposition: 'As-Is',
     wave: 'W1',
@@ -1060,7 +1144,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         'openwiki/.claims/mq-channel-tls.json',
         'openwiki/.claims/eom-replay-odbc.json',
       ],
-      indexPreviewMd: `# APP-019 Trade Confirmations MQ (OKF v0.2)
+      indexPreviewMd: `# APP-019 FX Settlement Feed (OKF v0.2)
 
 - [IBM MQ Message Routing & Replay](mq-channel-tls.md) — ⚠️ 1 Claim invalidated by PR #194
 - [EOM Replay Low-Frequency Path](eom-replay-odbc.md) — ⚠️ Add Sybase runtime audit annotation
@@ -1159,6 +1243,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4024',
     code: 'APP-024',
     name: 'Collateral Valuation',
+    slug: 'collateral-valuation',
     domain: 'Collateral Valuation',
     disposition: 'As-Is',
     wave: 'W1',
@@ -1344,10 +1429,11 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     id: 'APP-031',
     appId: 'CMDB-4031',
     code: 'APP-031',
-    name: 'RegReport Batch EOD',
-    domain: 'Regulatory Reporting',
+    name: 'Pricing Curve Loader',
+    slug: 'pricing-curve-loader',
+    domain: 'Market Pricing',
     disposition: 'As-Is',
-    wave: 'W1',
+    wave: 'W2',
     owner: 'Kai Shen (K. Shen)',
     ownerHandle: 'k.shen',
     isMine: false,
@@ -1359,8 +1445,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     observedActivity:
       'WP-05 AutoSys JIL remapping PR #229 all green, but upstream SYB_CORE_POSITIONS is scheduled for W2',
     riskLevel: 'HIGH',
-    blockerSummary:
-      'Data-First hard lock conflict: upstream SYB_CORE_POSITIONS belongs to W2, later than W1 cutover window',
+    blockerSummary: 'Cutover requires the W2 SYB_CORE_POSITIONS primary table to be ready',
     waitDays: 8,
     targetCutover: '2027-10-15',
     agentKitVersion: 'v1.3.2',
@@ -1370,7 +1455,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       {
         prNumber: 'PR #229',
         title: 'WP-05: Deterministic batch remapping of AutoSys JIL paths and env vars',
-        branch: 'mig/w1/app-031/wp-05-autosys-jil',
+        branch: 'mig/w2/app-031/wp-05-autosys-jil',
         jiraKey: 'MIG-1073',
         jiraStatus: 'IN_REVIEW',
         jiraWorkLogSynced: true,
@@ -1454,7 +1539,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         'openwiki/.claims/core-positions-read.json',
         'openwiki/.claims/perl-env-paths.json',
       ],
-      indexPreviewMd: `# APP-031 RegReport Batch EOD (OKF v0.2)
+      indexPreviewMd: `# APP-031 Pricing Curve Loader (OKF v0.2)
 
 - [AutoSys Scheduling & JIL Map](autosys-jil-map.md) — ⚠️ 2 Claims pending refresh after PR #229
 - [MAS Regulatory Feeds & MFX Outbound](mas-mfx-layout.md) — ⚠️ 1 Claim stale
@@ -1520,6 +1605,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-1001',
     code: 'APP-MOD-01A',
     name: 'Core Custody Ledger · NAV Engine',
+    slug: 'core-custody-ledger-nav-engine',
     domain: 'Core Custody Ledger (1.5M LOC Split A)',
     disposition: 'Modernize',
     wave: 'W2',
@@ -1684,6 +1770,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-1002',
     code: 'APP-MOD-02',
     name: 'Corporate Actions Engine',
+    slug: 'corporate-actions-engine',
     domain: 'Corporate Actions Core',
     disposition: 'Modernize',
     wave: 'W2',
@@ -1865,9 +1952,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     id: 'APP-045',
     appId: 'CMDB-4045',
     code: 'APP-045',
-    name: 'Treasury Cash Sweep',
-    domain: 'Cash Management',
-    disposition: 'As-Is',
+    name: 'Client Statement Portal',
+    slug: 'client-statement-portal',
+    domain: 'Client Statements',
+    disposition: 'Modernize',
     wave: 'W2',
     owner: 'Tao Sun (T. Sun)',
     ownerHandle: 't.sun',
@@ -1966,7 +2054,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
         'Java 8 + ksh indexed; verify SYB_CLIENT_MASTER cross-app readers with DBA.',
       centralRepoPath: 'migration-knowledge/app-045/',
       staleClaimFiles: ['openwiki/.claims/sweep-ksh-env.json'],
-      indexPreviewMd: `# APP-045 Treasury Cash Sweep (OKF v0.2)
+      indexPreviewMd: `# APP-045 Client Statement Portal (OKF v0.2)
 
 - [Intraday Cash Sweep Job](sweep-ksh-env.md) — ⚠️ 1 Claim stale after PR #204
 - [SYB_CLIENT_MASTER Owner Contract](client-master-schema.md) — Pending target wave anchoring
@@ -2021,6 +2109,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4053',
     code: 'APP-053',
     name: 'Client Tax Withholding',
+    slug: 'client-tax-withholding',
     domain: 'Tax Withholding',
     disposition: 'As-Is',
     wave: 'W3',
@@ -2189,6 +2278,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-9004',
     code: 'APP-RET-04',
     name: 'Legacy Fax Instruction Gateway',
+    slug: 'legacy-fax-instruction-gateway',
     domain: 'Legacy Fax Gateway',
     disposition: 'Retire',
     wave: 'W1',
@@ -2338,6 +2428,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4038',
     code: 'APP-038',
     name: 'Dividend Cash Projection',
+    slug: 'dividend-cash-projection',
     domain: 'Dividend Forecasting',
     disposition: 'As-Is',
     wave: 'W2',
@@ -2490,9 +2581,10 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4061',
     code: 'APP-061',
     name: 'SWIFT MT54x Settlement Parser',
+    slug: 'swift-mt54x-settlement-parser',
     domain: 'Settlement Messaging',
     disposition: 'As-Is',
-    wave: 'W3',
+    wave: 'W4',
     owner: 'Xue Zhao (X. Zhao)',
     ownerHandle: 'x.zhao',
     isMine: false,
@@ -2599,6 +2691,7 @@ export const INITIAL_UNITS: MigrationUnit[] = [
     appId: 'CMDB-4067',
     code: 'APP-067',
     name: 'Global Corporate Actions Feed',
+    slug: 'global-corporate-actions-feed',
     domain: 'Corp Actions Distribution',
     disposition: 'As-Is',
     wave: 'W4',
@@ -2690,7 +2783,33 @@ export const INITIAL_UNITS: MigrationUnit[] = [
       kitUpgrade: 'pnpm dlx @factory/agent-kit@2.4.1 sync --registry artifactory',
     },
   },
+  ...INITIAL_ONBOARDING_APPS.flatMap((app) => {
+    if (app.id === 'APP-014') return [onboardingUnit(app, 'Custody Recon Engine')];
+    if (app.id === 'APP-022') return [onboardingUnit(app, 'Reg Reporting EOD')];
+    return [];
+  }),
 ];
+
+export function alignOnboardingSummaries(units: MigrationUnit[], apps: OnboardingApp[]) {
+  return units.map((unit) => {
+    const app = apps.find((a) => a.id === unit.id);
+    if (!app) return unit;
+    const { completedSteps, totalSteps, nextActionLabel } = onboardingProgress(app);
+    const summary = unit.onboardingSummary;
+    if (
+      summary.completedSteps === completedSteps &&
+      summary.totalSteps === totalSteps &&
+      summary.nextActionLabel === nextActionLabel
+    )
+      return unit;
+    return {
+      ...unit,
+      onboardingSummary: { ...summary, completedSteps, totalSteps, nextActionLabel },
+    };
+  });
+}
+
+export const INITIAL_UNITS = alignOnboardingSummaries(unitSeeds, INITIAL_ONBOARDING_APPS);
 
 export const INITIAL_VERIFICATION_RULES: VerificationRule[] = [
   {
@@ -3160,7 +3279,7 @@ export const INITIAL_DECISION_QUEUE: DecisionQueueItem[] = [
     unitCode: 'APP-019',
     jiraKey: 'MIG-1055',
     title: 'High-Risk Cross-Wave Dependency: SYB_CORE_POSITIONS (W1 reads W2)',
-    subtitle: 'Trade Confirmations MQ EOM replay reads W2 core positions table via ODBC',
+    subtitle: 'FX Settlement Feed EOM replay reads W2 core positions table via ODBC',
     severity: 'HIGH',
     createdAt: '2027-03-21 09:05',
     status: 'PENDING',

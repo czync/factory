@@ -7,17 +7,12 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { sha256Hex } from '@/lib/crypto';
 import { syncColorSchemeMeta } from '@/lib/motion';
 import { syncFactoryDb } from './factoryDb';
-import {
-  dismissUiToast,
-  factoryUiStore,
-  pushUiToast,
-  setUiState,
-  useFactoryUi,
-} from './uiStore';
+import { dismissUiToast, factoryUiStore, pushUiToast, setUiState, useFactoryUi } from './uiStore';
 import {
   INITIAL_BATCH_RECIPES,
   INITIAL_ONBOARDING_APPS,
@@ -27,6 +22,7 @@ import {
   type OnboardingLogEntry,
 } from './executionData';
 import {
+  alignOnboardingSummaries,
   INITIAL_AGENTCORE_GATEWAY_TOOLS,
   INITIAL_AGENT_KIT_RELEASES,
   INITIAL_DECISION_QUEUE,
@@ -58,8 +54,17 @@ import {
   type WaveRecord,
 } from './types';
 
+export interface ZeroCdpDraft {
+  tab: 'stepper' | 'bookmarklet' | 'servicenow';
+  portal: 'sailpoint' | 'cyberark' | 'servicenow';
+  fieldIdx: number;
+  copiedIndices: number[];
+  sysId: string;
+}
+
 interface ControlPlaneState {
-  theme: ThemeMode;
+  revision: number;
+  zeroCdpDrafts: Record<string, ZeroCdpDraft>;
   waves: WaveRecord[];
   units: MigrationUnit[];
   sharedTables: SharedTable[];
@@ -88,6 +93,17 @@ export interface CutoverDbLockResult {
 }
 
 export interface FactoryContextValue extends ControlPlaneState {
+  theme: ThemeMode;
+  confirmSmeRule: (groupId: string, ruleId: string, note?: string) => Promise<void>;
+  batchConfirmSmeRules: (groupId: string, ruleIds: string[], note?: string) => Promise<void>;
+  rejectSmeRule: (groupId: string, ruleId: string, note?: string) => Promise<void>;
+  reopenSmeRule: typeof reopenSmeRule;
+  reopenDecisionItem: typeof reopenDecisionItem;
+  simulateOnboardingStep: typeof simulateOnboardingStep;
+  recordBatchPrDryRun: typeof recordBatchPrDryRun;
+  updateZeroCdpDraft: typeof updateZeroCdpDraft;
+  resetZeroCdpDraft: typeof resetZeroCdpDraft;
+  auditEvents: AuditEvent[];
   // Derived views & UI controls
   scope: AppScope;
   setScope: (scope: AppScope) => void;
@@ -152,8 +168,10 @@ export interface FactoryContextValue extends ControlPlaneState {
   resetDemoData: () => void;
 }
 
-const STORAGE_KEY = 'migration-control-plane-v4';
-const THEME_STORAGE_KEY = 'factory-theme-marlow';
+const STORAGE_KEY = 'factory-state-v1';
+const LEGACY_STORAGE_KEY = 'migration-control-plane-v4';
+const THEME_STORAGE_KEY = 'factory-theme-v1';
+const LEGACY_THEME_STORAGE_KEY = 'factory-theme-marlow';
 const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 
 export function buildInitialCheckedBatchMap(
@@ -198,7 +216,7 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
       executorType: 'DETERMINISTIC_SCRIPT',
       sourceType: 'EXTERNAL_WEBHOOK',
       unitId: 'APP-W0-01',
-      summary: 'WP-00 baseline sampler sealed 148,200 sanitized golden rows to S3 Object Lock',
+      summary: 'Seed snapshot of WP-00 baseline sampler · 148,200 sanitized golden rows',
       payloadJson: JSON.stringify({
         s3Uri: 's3://factory-baselines/app-w0-01/bl-20270311.tar.zst',
         sha256: '8f4c1a90d7e32b5f61c9e8b204a5d7c1e3f980a1b4d2c7e65f1903a8b2d4c17e',
@@ -284,7 +302,12 @@ async function buildInitialAuditLog(): Promise<AuditEvent[]> {
 function readStoredFactoryTheme(): ThemeMode {
   if (typeof window !== 'undefined') {
     try {
-      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      const urlTheme = new URLSearchParams(window.location.search).get('theme');
+      if (urlTheme === 'light' || urlTheme === 'dark') return urlTheme;
+      const saved =
+        window.localStorage.getItem(THEME_STORAGE_KEY) ??
+        window.localStorage.getItem('factory-theme') ??
+        window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
       if (saved === 'light' || saved === 'dark') return saved;
     } catch {
       // Ignore storage read errors
@@ -293,9 +316,10 @@ function readStoredFactoryTheme(): ThemeMode {
   return 'light';
 }
 
-function makeDefaultState(theme: ThemeMode = 'light'): ControlPlaneState {
+function makeDefaultState(): ControlPlaneState {
   return {
-    theme,
+    revision: 0,
+    zeroCdpDrafts: {},
     waves: INITIAL_WAVES,
     units: INITIAL_UNITS,
     sharedTables: INITIAL_SHARED_TABLES,
@@ -314,22 +338,28 @@ function makeDefaultState(theme: ThemeMode = 'light'): ControlPlaneState {
 
 function hydrateUnitsWithAgentCore(units: MigrationUnit[]): MigrationUnit[] {
   const seedById = new Map(INITIAL_UNITS.map((u) => [u.id, u]));
-  return units.map((u) => {
-    const seedUnit = seedById.get(u.id);
-    if (!seedUnit) return u;
-    const seedPrByNum = new Map(seedUnit.activePrs.map((p) => [p.prNumber, p]));
-    return {
-      ...u,
-      knowledge: {
-        ...u.knowledge,
-        dispatchRuntime: u.knowledge.dispatchRuntime ?? seedUnit.knowledge.dispatchRuntime,
-      },
-      activePrs: u.activePrs.map((pr) => ({
-        ...pr,
-        autoReview: pr.autoReview ?? seedPrByNum.get(pr.prNumber)?.autoReview,
-      })),
-    };
-  });
+  return [...units, ...INITIAL_UNITS.filter((seed) => !units.some((u) => u.id === seed.id))].map(
+    (u) => {
+      const seedUnit = seedById.get(u.id);
+      if (!seedUnit) return u;
+      const seedPrByNum = new Map(seedUnit.activePrs.map((p) => [p.prNumber, p]));
+      return {
+        ...u,
+        name: seedUnit.name,
+        slug: seedUnit.slug,
+        wave: seedUnit.wave,
+        disposition: seedUnit.disposition,
+        knowledge: {
+          ...u.knowledge,
+          dispatchRuntime: u.knowledge.dispatchRuntime ?? seedUnit.knowledge.dispatchRuntime,
+        },
+        activePrs: u.activePrs.map((pr) => ({
+          ...pr,
+          autoReview: pr.autoReview ?? seedPrByNum.get(pr.prNumber)?.autoReview,
+        })),
+      };
+    },
+  );
 }
 
 function hydrateReviewBots(bots: ReviewBotSpec[]): ReviewBotSpec[] {
@@ -389,10 +419,15 @@ function sanitizeStoredOnboardingLog(entry: OnboardingLogEntry): OnboardingLogEn
 
 function hydrateOnboardingApps(apps: OnboardingApp[]): OnboardingApp[] {
   const seedById = new Map(INITIAL_ONBOARDING_APPS.map((app) => [app.id, app]));
-  return apps.map((app) => {
+  return [
+    ...apps,
+    ...INITIAL_ONBOARDING_APPS.filter((seed) => !apps.some((app) => app.id === seed.id)),
+  ].map((app) => {
     const seedApp = seedById.get(app.id);
     return {
       ...app,
+      name: seedApp?.name ?? app.name,
+      wave: seedApp?.wave ?? app.wave,
       steps: (Array.isArray(app.steps) ? app.steps : (seedApp?.steps ?? [])).map((step) => {
         const seedStep = seedApp?.steps.find((candidate) => candidate.id === step.id);
         return seedStep
@@ -411,16 +446,34 @@ function hydrateOnboardingApps(apps: OnboardingApp[]): OnboardingApp[] {
   });
 }
 
+function reconcileBatchPreviews(
+  recipes: BatchRecipe[],
+  previous: BatchRecipe[],
+  previewAt?: string,
+): BatchRecipe[] {
+  return recipes.map((recipe) => {
+    const prior = previous.find((r) => r.id === recipe.id);
+    return {
+      ...recipe,
+      repos: recipe.repos.map((repo) => {
+        const before = prior?.repos.find((r) => r.appId === repo.appId);
+        if (before?.status !== 'ready' || repo.status !== 'pr-open') return repo;
+        // Older previews have no trustworthy timestamp.
+        return { ...before, lastDryRunAt: previewAt ?? before.lastDryRunAt };
+      }),
+    };
+  });
+}
+
 function loadInitialState(): ControlPlaneState {
-  const factoryTheme = readStoredFactoryTheme();
   if (typeof window !== 'undefined') {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw =
+        window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<ControlPlaneState>;
         if (
           parsed &&
-          (parsed.theme === 'light' || parsed.theme === 'dark') &&
           Array.isArray(parsed.units) &&
           parsed.units.length > 0 &&
           Array.isArray(parsed.verificationRules) &&
@@ -428,10 +481,18 @@ function loadInitialState(): ControlPlaneState {
           Array.isArray(parsed.decisionQueue) &&
           Array.isArray(parsed.reviewBots)
         ) {
+          const onboardingApps =
+            Array.isArray(parsed.onboardingApps) && parsed.onboardingApps.length > 0
+              ? hydrateOnboardingApps(parsed.onboardingApps)
+              : INITIAL_ONBOARDING_APPS;
           return {
-            theme: factoryTheme,
+            revision: parsed.revision ?? 0,
+            zeroCdpDrafts: parsed.zeroCdpDrafts ?? {},
             waves: Array.isArray(parsed.waves) ? parsed.waves : INITIAL_WAVES,
-            units: hydrateUnitsWithAgentCore(parsed.units),
+            units: alignOnboardingSummaries(
+              hydrateUnitsWithAgentCore(parsed.units),
+              onboardingApps,
+            ),
             sharedTables: Array.isArray(parsed.sharedTables)
               ? parsed.sharedTables
               : INITIAL_SHARED_TABLES,
@@ -447,13 +508,10 @@ function loadInitialState(): ControlPlaneState {
             smeGroups: Array.isArray(parsed.smeGroups) ? parsed.smeGroups : INITIAL_SME_GROUPS,
             decisionQueue: parsed.decisionQueue,
             auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
-            onboardingApps:
-              Array.isArray(parsed.onboardingApps) && parsed.onboardingApps.length > 0
-                ? hydrateOnboardingApps(parsed.onboardingApps)
-                : INITIAL_ONBOARDING_APPS,
+            onboardingApps,
             batchRecipes:
               Array.isArray(parsed.batchRecipes) && parsed.batchRecipes.length > 0
-                ? parsed.batchRecipes
+                ? reconcileBatchPreviews(parsed.batchRecipes, INITIAL_BATCH_RECIPES)
                 : INITIAL_BATCH_RECIPES,
           };
         }
@@ -462,7 +520,7 @@ function loadInitialState(): ControlPlaneState {
       // Ignore corrupt localStorage payload
     }
   }
-  return makeDefaultState(factoryTheme);
+  return makeDefaultState();
 }
 
 function deriveBatchTraces(units: MigrationUnit[]): BatchTraceRecord[] {
@@ -493,10 +551,702 @@ function deriveBatchTraces(units: MigrationUnit[]): BatchTraceRecord[] {
   );
 }
 
+function pushToast(tone: ToastNotice['tone'], title: string, detail?: string) {
+  const id = pushUiToast(tone, title, detail);
+  window.setTimeout(() => dismissUiToast(id), 4000);
+}
+
+let snapshot: ControlPlaneState | undefined;
+const listeners = new Set<() => void>();
+
+function domainSnapshot() {
+  return (snapshot ??= loadInitialState());
+}
+
+function subscribeDomain(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function publish(next: ControlPlaneState) {
+  snapshot = next;
+  for (const listener of listeners) listener();
+}
+
+let writes = Promise.resolve();
+function transact(
+  update: (state: ControlPlaneState) => ControlPlaneState | Promise<ControlPlaneState>,
+) {
+  const commit = async () => {
+    const stored = loadInitialState();
+    const local = domainSnapshot();
+    const current = stored.revision > local.revision ? stored : local;
+    const next = await update(current);
+    if (next === current) {
+      if (current !== local) publish(current);
+      return;
+    }
+    const committed = {
+      ...next,
+      revision: current.revision + 1,
+      units:
+        current.onboardingApps === next.onboardingApps
+          ? next.units
+          : alignOnboardingSummaries(next.units, next.onboardingApps),
+    };
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(committed));
+      const event = committed.auditLog.at(-1);
+      if (
+        event?.category === 'DECISION' &&
+        event.persistenceMode === 'local-draft' &&
+        committed.auditLog.length > current.auditLog.length
+      ) {
+        pushToast(
+          'info',
+          'Local snapshot draft saved',
+          event.summary.replace('Local snapshot draft saved · ', ''),
+        );
+      }
+    } catch {
+      committed.revision = current.revision;
+      pushToast(
+        'warning',
+        'Snapshot could not be saved',
+        'Changes are available in this tab only.',
+      );
+    }
+    publish(committed);
+  };
+  const result = writes.then(() =>
+    navigator.locks ? navigator.locks.request(STORAGE_KEY, commit) : commit(),
+  );
+  writes = result.catch(() => {});
+  return result;
+}
+
+const actorFields = { decidedBy: CURRENT_ENGINEER.name, decidedById: CURRENT_ENGINEER.id };
+
+function buildEventHash(evt: AuditEvent) {
+  // Legacy entries retain their original hash format.
+  if (!evt.persistenceMode) {
+    return sha256Hex(`${evt.prevEventHash}|${evt.id}|${evt.timestamp}|${evt.payloadJson}`);
+  }
+  return sha256Hex(
+    JSON.stringify([
+      evt.prevEventHash,
+      evt.id,
+      evt.timestamp,
+      evt.category,
+      evt.initiatorUser,
+      evt.executorType,
+      evt.sourceType,
+      evt.unitId,
+      evt.persistenceMode,
+      evt.summary,
+      evt.payloadJson,
+    ]),
+  );
+}
+
+async function appendAudit(
+  log: AuditEvent[],
+  entry: Omit<AuditEvent, 'id' | 'timestamp' | 'prevEventHash' | 'currentEventHash'>,
+): Promise<AuditEvent> {
+  const event: AuditEvent = {
+    ...entry,
+    persistenceMode: 'local-draft',
+    summary: `Local snapshot draft saved · ${entry.summary}`,
+    payloadJson: JSON.stringify({ ...JSON.parse(entry.payloadJson), ...actorFields }),
+    id: `EVT-${1001 + log.length}`,
+    timestamp: nowStamp(),
+    prevEventHash: log.at(-1)?.currentEventHash ?? GENESIS_HASH,
+    currentEventHash: '',
+  };
+  event.currentEventHash = await buildEventHash(event);
+  return event;
+}
+
+function reopenedEvent(
+  state: ControlPlaneState,
+  unitId: string,
+  targetId: string,
+  note?: string,
+  groupId?: string,
+) {
+  return appendAudit(state.auditLog, {
+    category: 'DECISION',
+    executorType: 'HUMAN',
+    sourceType: 'HUMAN_CONFIRMED',
+    initiatorUser: CURRENT_ENGINEER.name,
+    unitId,
+    summary: `REOPENED ${targetId}`,
+    payloadJson: JSON.stringify({ decision: 'REOPENED', targetId, groupId, note }),
+  });
+}
+
+export function reopenSmeRule(groupId: string, ruleId: string, note?: string) {
+  return transact(async (state) => {
+    const group = state.smeGroups.find((g) => g.id === groupId);
+    const rule = group?.rules.find((r) => r.id === ruleId);
+    if (!group || !rule || rule.status === 'PENDING') return state;
+    const evt = await reopenedEvent(state, group.unitId, ruleId, note, groupId);
+    return {
+      ...state,
+      auditLog: [...state.auditLog, evt],
+      smeGroups: state.smeGroups.map((g) =>
+        g !== group
+          ? g
+          : {
+              ...g,
+              rules: g.rules.map((r) =>
+                r !== rule
+                  ? r
+                  : {
+                      ...r,
+                      status: 'PENDING',
+                      decidedBy: undefined,
+                      decidedById: undefined,
+                      smeNote: note,
+                    },
+              ),
+            },
+      ),
+      units: state.units.map((u) =>
+        u.id !== group.unitId
+          ? u
+          : {
+              ...u,
+              observedActivity: `${group.l2Flow} SME review reopened`,
+              riskLevel: 'WATCH',
+            },
+      ),
+    };
+  });
+}
+
+export function reopenDecisionItem(decisionId: string, note?: string) {
+  return transact(async (state) => {
+    const item = state.decisionQueue.find((i) => i.id === decisionId);
+    if (!item || item.status === 'PENDING') return state;
+    const evt = await reopenedEvent(state, item.unitId, decisionId, note);
+    return {
+      ...state,
+      auditLog: [...state.auditLog, evt],
+      decisionQueue: state.decisionQueue.map((i) =>
+        i !== item
+          ? i
+          : {
+              ...i,
+              status: 'PENDING',
+              decidedBy: undefined,
+              decidedById: undefined,
+              decisionNote: note,
+            },
+      ),
+      units: !item.relatedDiffClusterId
+        ? state.units
+        : state.units.map((u) =>
+            u.id !== item.unitId
+              ? u
+              : {
+                  ...u,
+                  wp00: {
+                    ...u.wp00,
+                    status: 'DUAL_RUN_DIFF',
+                    diffClusters: u.wp00.diffClusters.map((c) =>
+                      c.id === item.relatedDiffClusterId ? { ...c, status: 'OPEN' } : c,
+                    ),
+                  },
+                },
+          ),
+    };
+  });
+}
+
+export function simulateOnboardingStep(appId: string, stepId: string) {
+  return transact((state) => {
+    const app = state.onboardingApps.find((a) => a.id === appId);
+    const step = app?.steps.find((s) => s.id === stepId);
+    if (!app || step?.status !== 'ready') return state;
+    if (
+      step.prerequisiteStepId &&
+      !app.steps.some((s) => s.id === step.prerequisiteStepId && s.status === 'completed')
+    )
+      return state;
+    const receipt = `dry-run-${appId}-${stepId}-${state.revision + 1}`;
+    const log: OnboardingLogEntry = {
+      id: receipt,
+      timestamp: nowStamp().slice(-8),
+      level: 'info',
+      message: `Simulated ${step.title} · local receipt ${receipt} · live submission pending`,
+    };
+    return {
+      ...state,
+      onboardingApps: state.onboardingApps.map((a) =>
+        a !== app
+          ? a
+          : {
+              ...a,
+              initialLogs: [...a.initialLogs, log],
+              steps: a.steps.map((s) =>
+                s === step
+                  ? { ...s, status: 'completed', receipt }
+                  : s.status === 'blocked' && s.prerequisiteStepId === stepId
+                    ? { ...s, status: 'ready' }
+                    : s,
+              ),
+            },
+      ),
+    };
+  });
+}
+
+export function recordBatchPrDryRun(recipeId: string, appIds: string[]) {
+  return transact((state) => {
+    const recipe = state.batchRecipes.find((r) => r.id === recipeId);
+    const selected = new Set(appIds);
+    if (!recipe?.repos.some((r) => r.status === 'ready' && selected.has(r.appId))) return state;
+    const lastDryRunAt = new Date().toISOString();
+    return {
+      ...state,
+      batchRecipes: state.batchRecipes.map((r) =>
+        r !== recipe
+          ? r
+          : {
+              ...r,
+              repos: r.repos.map((repo) =>
+                repo.status === 'ready' && selected.has(repo.appId)
+                  ? { ...repo, lastDryRunAt }
+                  : repo,
+              ),
+            },
+      ),
+    };
+  });
+}
+
+export const DEFAULT_ZERO_CDP_DRAFT: ZeroCdpDraft = {
+  tab: 'stepper',
+  portal: 'sailpoint',
+  fieldIdx: 0,
+  copiedIndices: [],
+  sysId: '',
+};
+
+export function updateZeroCdpDraft(appId: string, patch: Partial<ZeroCdpDraft>) {
+  return transact((state) => ({
+    ...state,
+    zeroCdpDrafts: {
+      ...state.zeroCdpDrafts,
+      [appId]: { ...(state.zeroCdpDrafts[appId] ?? DEFAULT_ZERO_CDP_DRAFT), ...patch },
+    },
+  }));
+}
+
+export function resetZeroCdpDraft(appId: string) {
+  return transact((state) => {
+    if (!(appId in state.zeroCdpDrafts)) return state;
+    const zeroCdpDrafts = { ...state.zeroCdpDrafts };
+    delete zeroCdpDrafts[appId];
+    return { ...state, zeroCdpDrafts };
+  });
+}
+
+export function confirmDependencyFact(depId: string, note?: string) {
+  return transact(async (state) => {
+    const target = state.dependencies.find((d) => d.id === depId);
+    if (!target) return state;
+    if (target.confirmed && !target.unregisteredImplicit) {
+      pushToast('info', `${target.targetName} already registered`);
+      return state;
+    }
+
+    const evt = await appendAudit(state.auditLog, {
+      category: 'DECISION',
+      initiatorUser: CURRENT_ENGINEER.name,
+      executorType: 'HUMAN',
+      sourceType: 'HUMAN_CONFIRMED',
+      unitId: target.unitId,
+      summary: `Confirmed implicit runtime dependency ${target.unitId} → ${target.targetName} in dual-source ledger`,
+      payloadJson: JSON.stringify({
+        depId,
+        unitId: target.unitId,
+        targetName: target.targetName,
+        note: note ?? 'Verified with DBA and registered in dual-source ledger',
+      }),
+    });
+
+    const matchedTable = state.sharedTables.find((t) => t.name === target.targetName);
+    const promotedFromUnknown = matchedTable?.targetWave === 'Wave-Unknown';
+
+    const next: ControlPlaneState = {
+      ...state,
+      dependencies: state.dependencies.map((d) => {
+        if (d.id === depId) {
+          return {
+            ...d,
+            confirmed: true,
+            unregisteredImplicit: false,
+            source: 'HUMAN_CONFIRMED',
+            targetWave:
+              promotedFromUnknown && d.targetWave === 'Wave-Unknown' ? 'W1' : d.targetWave,
+            note: note ?? d.note ?? 'Confirmed and registered by engineer',
+          };
+        }
+        if (
+          promotedFromUnknown &&
+          d.targetName === target.targetName &&
+          d.targetWave === 'Wave-Unknown'
+        ) {
+          return { ...d, targetWave: 'W1' };
+        }
+        return d;
+      }),
+      sharedTables: state.sharedTables.map((t) =>
+        t.name !== target.targetName
+          ? t
+          : {
+              ...t,
+              unregisteredReaders: Math.max(0, t.unregisteredReaders - 1),
+              status: t.status === 'WAVE_UNKNOWN' ? 'DUAL_WRITE' : t.status,
+              targetWave: t.targetWave === 'Wave-Unknown' ? 'W1' : t.targetWave,
+            },
+      ),
+      decisionQueue: state.decisionQueue.map((item) =>
+        item.relatedDepId === depId && item.status === 'PENDING'
+          ? {
+              ...item,
+              status: 'APPROVED',
+              decisionNote: note ?? 'Registered in shared DB dependency ledger',
+            }
+          : item,
+      ),
+      auditLog: [...state.auditLog, evt],
+    };
+
+    pushToast(
+      'success',
+      `Dependency confirmed · ${target.targetName}`,
+      `${target.unitId} registered in dual-source ledger`,
+    );
+    return next;
+  });
+}
+
+export function triggerAgentCorePrReview(unitId: string, prNumber: string) {
+  return transact(async (state) => {
+    const unit = state.units.find((u) => u.id === unitId);
+    const pr = unit?.activePrs.find((p) => p.prNumber === prNumber);
+    if (!unit || !pr) return state;
+
+    const stamp = nowStamp().slice(0, 16);
+    const sessionId = `ac-rt-${Date.now().toString(36).slice(-6)}`;
+    const existing = pr.autoReview;
+    const verdict: 'PASS' | 'CHANGES_REQUESTED' =
+      pr.lintPassed && pr.schemaPassed && pr.wp00Passed && pr.dirtyFilesCount === 0
+        ? 'PASS'
+        : 'CHANGES_REQUESTED';
+
+    const evt = await appendAudit(state.auditLog, {
+      category: 'EXECUTION',
+      initiatorUser: `${CURRENT_ENGINEER.email} (OBO → AgentCore)`,
+      executorType: 'AGENT',
+      agentMetadata: {
+        tool: 'AWS AgentCore Runtime (PR Auto Reviewer · MicroVM)',
+        model: 'Bedrock · Claude 3.7 Sonnet (VPC PrivateLink)',
+        onBehalfOf: CURRENT_ENGINEER.email,
+      },
+      sourceType: 'EXTERNAL_WEBHOOK',
+      unitId,
+      summary: `Dispatched AgentCore PR Auto Review (${sessionId}) for ${prNumber}: ${verdict === 'PASS' ? 'PASS (ready for human review)' : 'CHANGES_REQUESTED'}`,
+      payloadJson: JSON.stringify({
+        unitId,
+        prNumber,
+        sessionId,
+        cedarPolicy: 'READ_ONLY_PR_COMMENT',
+        verdict,
+        gatewayTools: existing?.gatewayToolsUsed ?? [
+          'knowledge_graph_impact',
+          'knowledge_index_read',
+          'factory_db_dependencies',
+        ],
+      }),
+    });
+
+    const next: ControlPlaneState = {
+      ...state,
+      units: state.units.map((u) => {
+        if (u.id !== unitId) return u;
+        return {
+          ...u,
+          activePrs: u.activePrs.map((p) => {
+            if (p.prNumber !== prNumber) return p;
+            return {
+              ...p,
+              autoReview: {
+                sessionId,
+                runtime: 'AgentCore Runtime (MicroVM)',
+                bedrockModel: 'Bedrock · Claude 3.7 Sonnet',
+                cedarPolicy: 'READ_ONLY_PR_COMMENT',
+                verdict,
+                durationSec: existing?.durationSec ?? 28,
+                gatewayToolsUsed: existing?.gatewayToolsUsed ?? [
+                  'knowledge_graph_impact',
+                  'knowledge_index_read',
+                  'agentkit_rules',
+                ],
+                findings: existing?.findings ?? [
+                  {
+                    reviewer: 'Blast-Radius',
+                    severity: 'PASS',
+                    summary: 'Graphify impact check passed; no unrelated business code modified.',
+                    graphImpactNodes: 4,
+                  },
+                  {
+                    reviewer: 'Migration-Semantics',
+                    severity: pr.lintPassed ? 'PASS' : 'BLOCK',
+                    summary: pr.lintPassed
+                      ? 'OpenWiki semantic parity and static rules passed with zero warnings.'
+                      : (pr.failingCheckSummary ?? 'Stage 1 static semantic checks failed.'),
+                  },
+                  {
+                    reviewer: 'Contract & Blitzy-Gate',
+                    severity: pr.wp00Passed && pr.schemaPassed ? 'PASS' : 'BLOCK',
+                    summary:
+                      pr.wp00Passed && pr.schemaPassed
+                        ? 'Evidence manifest and WP-00 baseline checks passed.'
+                        : 'Missing WP-00 dual-run or evidence manifest verification.',
+                  },
+                ],
+                reviewedAt: stamp,
+              },
+            };
+          }),
+        };
+      }),
+      gatewayTools: state.gatewayTools.map((t) =>
+        (existing?.gatewayToolsUsed ?? ['knowledge_graph_impact', 'knowledge_index_read']).includes(
+          t.name,
+        )
+          ? { ...t, calls24h: t.calls24h + 1 }
+          : t,
+      ),
+      auditLog: [...state.auditLog, evt],
+    };
+
+    pushToast(
+      verdict === 'PASS' ? 'success' : 'warning',
+      `AgentCore review complete · ${prNumber}`,
+      `MicroVM ${sessionId} (${verdict})`,
+    );
+    return next;
+  });
+}
+
+export function confirmSmeRules(
+  groupId: string,
+  ruleIds: string[],
+  decision: 'CONFIRMED' | 'REJECTED',
+  note?: string,
+) {
+  return transact(async (state) => {
+    if (ruleIds.length === 0) return state;
+    const group = state.smeGroups.find((g) => g.id === groupId);
+    if (!group) return state;
+    ruleIds = group.rules
+      .filter((rule) => rule.status === 'PENDING' && ruleIds.includes(rule.id))
+      .map((rule) => rule.id);
+    if (!ruleIds.length) return state;
+
+    const evt = await appendAudit(state.auditLog, {
+      category: 'DECISION',
+      initiatorUser: CURRENT_ENGINEER.name,
+      executorType: 'HUMAN',
+      sourceType: 'HUMAN_CONFIRMED',
+      unitId: group.unitId,
+      summary:
+        decision === 'CONFIRMED'
+          ? `Confirmed ${ruleIds.length} business rule(s) for ${group.unitId} in snapshot`
+          : `SME rejected ${ruleIds.length} rule draft(s) for ${group.unitId}, requesting source & baseline evidence`,
+      payloadJson: JSON.stringify({
+        groupId,
+        unitId: group.unitId,
+        ruleIds,
+        decision,
+        note,
+      }),
+    });
+
+    const nextGroups = state.smeGroups.map((g) =>
+      g.id !== groupId
+        ? g
+        : {
+            ...g,
+            rules: g.rules.map((r) =>
+              ruleIds.includes(r.id)
+                ? { ...r, status: decision, ...actorFields, smeNote: note ?? r.smeNote }
+                : r,
+            ),
+          },
+    );
+
+    const unitGroups = nextGroups.filter((g) => g.unitId === group.unitId);
+    const allConfirmed =
+      unitGroups.length > 0 &&
+      unitGroups.every((g) => g.rules.every((r) => r.status === 'CONFIRMED'));
+
+    const next: ControlPlaneState = {
+      ...state,
+      smeGroups: nextGroups,
+      units: state.units.map((u) =>
+        u.id === group.unitId && allConfirmed
+          ? {
+              ...u,
+              observedActivity: `${group.l2Flow} SME rules confirmed in local snapshot`,
+              riskLevel: u.activePrs.some((p) => !p.wp00Passed) ? 'WATCH' : 'ON_TRACK',
+            }
+          : u,
+      ),
+      auditLog: [...state.auditLog, evt],
+    };
+
+    return next;
+  });
+}
+
+export function resolveDecisionItem(
+  itemId: string,
+  decision: 'APPROVED' | 'REJECTED',
+  note?: string,
+) {
+  return transact(async (state) => {
+    const item = state.decisionQueue.find((i) => i.id === itemId);
+    if (!item || item.status !== 'PENDING') return state;
+
+    const evt = await appendAudit(state.auditLog, {
+      category: 'DECISION',
+      initiatorUser: CURRENT_ENGINEER.name,
+      executorType: 'HUMAN',
+      sourceType: 'HUMAN_CONFIRMED',
+      unitId: item.unitId,
+      summary: `Human decision ${decision === 'APPROVED' ? 'APPROVED' : 'REJECTED'}: ${item.title}`,
+      payloadJson: JSON.stringify({
+        itemId,
+        kind: item.kind,
+        unitId: item.unitId,
+        decision,
+        note,
+      }),
+    });
+
+    const depAlreadyConfirmed = item.relatedDepId
+      ? state.dependencies.some(
+          (d) => d.id === item.relatedDepId && d.confirmed && !d.unregisteredImplicit,
+        )
+      : false;
+    const matchedTable = item.relatedTableName
+      ? state.sharedTables.find((t) => t.name === item.relatedTableName)
+      : undefined;
+    const promotedFromUnknown =
+      item.kind === 'UNREGISTERED_DB' &&
+      decision === 'APPROVED' &&
+      !depAlreadyConfirmed &&
+      matchedTable?.targetWave === 'Wave-Unknown';
+
+    const next: ControlPlaneState = {
+      ...state,
+      decisionQueue: state.decisionQueue.map((i) =>
+        i.id !== itemId ? i : { ...i, status: decision, ...actorFields, decisionNote: note },
+      ),
+      dependencies:
+        item.kind === 'UNREGISTERED_DB' && decision === 'APPROVED'
+          ? state.dependencies.map((d) => {
+              if (item.relatedDepId && d.id === item.relatedDepId) {
+                return {
+                  ...d,
+                  confirmed: true,
+                  unregisteredImplicit: false,
+                  source: 'HUMAN_CONFIRMED',
+                  targetWave:
+                    promotedFromUnknown && d.targetWave === 'Wave-Unknown' ? 'W1' : d.targetWave,
+                  note: note ?? d.note,
+                };
+              }
+              if (
+                promotedFromUnknown &&
+                item.relatedTableName &&
+                d.targetName === item.relatedTableName &&
+                d.targetWave === 'Wave-Unknown'
+              ) {
+                return { ...d, targetWave: 'W1' };
+              }
+              return d;
+            })
+          : state.dependencies,
+      sharedTables:
+        item.kind === 'UNREGISTERED_DB' &&
+        item.relatedTableName &&
+        decision === 'APPROVED' &&
+        !depAlreadyConfirmed
+          ? state.sharedTables.map((t) =>
+              t.name === item.relatedTableName
+                ? {
+                    ...t,
+                    unregisteredReaders: Math.max(0, t.unregisteredReaders - 1),
+                    targetWave: t.targetWave === 'Wave-Unknown' ? 'W1' : t.targetWave,
+                    status: t.status === 'WAVE_UNKNOWN' ? 'DUAL_WRITE' : t.status,
+                  }
+                : t,
+            )
+          : state.sharedTables,
+      units:
+        item.kind === 'DIFF_SIGNOFF' && item.relatedDiffClusterId
+          ? state.units.map((u) => {
+              if (u.id !== item.unitId) return u;
+              const nextStatus = decision === 'APPROVED' ? 'SME_ACCEPTED' : 'FIX_PR_CREATED';
+              const updatedClusters = u.wp00.diffClusters.map((c) =>
+                c.id === item.relatedDiffClusterId
+                  ? { ...c, status: nextStatus as typeof c.status }
+                  : c,
+              );
+              const allAccepted = updatedClusters.every((c) => c.status === 'SME_ACCEPTED');
+              return {
+                ...u,
+                wp00: {
+                  ...u.wp00,
+                  status: allAccepted ? 'PARITY_VERIFIED' : u.wp00.status,
+                  diffClusters: updatedClusters,
+                },
+              };
+            })
+          : state.units,
+      auditLog: [...state.auditLog, evt],
+    };
+
+    return next;
+  });
+}
+
+export function confirmSmeRule(groupId: string, ruleId: string, note?: string) {
+  return confirmSmeRules(groupId, [ruleId], 'CONFIRMED', note);
+}
+
+export function rejectSmeRule(groupId: string, ruleId: string, note?: string) {
+  return confirmSmeRules(groupId, [ruleId], 'REJECTED', note);
+}
+
+export function batchConfirmSmeRules(groupId: string, ruleIds: string[], note?: string) {
+  return confirmSmeRules(groupId, ruleIds, 'CONFIRMED', note);
+}
+
 const FactoryContext = createContext<FactoryContextValue | null>(null);
 
 export function FactoryProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<ControlPlaneState>(loadInitialState);
+  const state = useSyncExternalStore(subscribeDomain, domainSnapshot, domainSnapshot);
+  const [theme, updateTheme] = useState(readStoredFactoryTheme);
   const ui = useFactoryUi((s) => s);
 
   const {
@@ -587,137 +1337,64 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     syncFactoryDb(state);
   }, [state]);
 
-  const auditLogRef = useRef<AuditEvent[]>(state.auditLog);
-
   useEffect(() => {
-    auditLogRef.current = state.auditLog;
-  }, [state.auditLog]);
+    syncColorSchemeMeta(theme);
+  }, [theme]);
 
-  // Sync root <html data-theme>, <meta name="color-scheme">, and factory-theme key
-  useEffect(() => {
-    syncColorSchemeMeta(state.theme);
-    try {
-      if (window.localStorage.getItem(THEME_STORAGE_KEY) !== state.theme) {
-        window.localStorage.setItem(THEME_STORAGE_KEY, state.theme);
-      }
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [state.theme]);
-
-  // Cross-tab theme synchronization (single source of truth; defaults null storage to 'light')
-  useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === null) {
-        setState((prev) => (prev.theme === 'light' ? prev : { ...prev, theme: 'light' }));
-        return;
-      }
-      if (event.key === THEME_STORAGE_KEY) {
-        const nextTheme: ThemeMode =
-          event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'light';
-        setState((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
-        return;
-      }
-      if (event.key !== STORAGE_KEY) return;
-      if (event.newValue === null) {
-        setState((prev) => (prev.theme === 'light' ? prev : { ...prev, theme: 'light' }));
-        return;
-      }
-      try {
-        const parsed = JSON.parse(event.newValue) as Partial<ControlPlaneState>;
-        if (parsed.theme === 'light' || parsed.theme === 'dark') {
-          const nextTheme = parsed.theme;
-          setState((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
-        }
-      } catch {
-        // Ignore invalid storage payloads from external writes
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, []);
-
-  // Seed cryptographic hash-chained audit events on first load
-  useEffect(() => {
-    if (state.auditLog.length === 0) {
-      let cancelled = false;
-      void buildInitialAuditLog().then((initialEvents) => {
-        if (cancelled) return;
-        setState((prev) =>
-          prev.auditLog.length === 0 ? { ...prev, auditLog: initialEvents } : prev,
-        );
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    return undefined;
-  }, [state.auditLog.length]);
-
-  // Persist domain state + theme under v4 key only when changed
   useEffect(() => {
     try {
-      const serialized = JSON.stringify(state);
-      if (window.localStorage.getItem(STORAGE_KEY) !== serialized) {
-        window.localStorage.setItem(STORAGE_KEY, serialized);
+      if (window.localStorage.getItem(THEME_STORAGE_KEY) === null) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, readStoredFactoryTheme());
       }
     } catch {
-      // Ignore storage quota errors
+      pushToast('warning', 'Theme could not be saved');
     }
-  }, [state]);
-
-  const pushToast = useCallback((tone: ToastNotice['tone'], title: string, detail?: string) => {
-    const id = pushUiToast(tone, title, detail);
-    window.setTimeout(() => {
-      dismissUiToast(id);
-    }, 4000);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY || event.key === null) {
+        updateTheme(event.newValue === 'dark' ? 'dark' : 'light');
+      }
+      if (event.key === STORAGE_KEY || event.key === null) {
+        const stored = loadInitialState();
+        if (!event.newValue || stored.revision > domainSnapshot().revision) publish(stored);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    // Recheck after subscribing to cover a write during mount.
+    const stored = loadInitialState();
+    if (stored.revision > domainSnapshot().revision) publish(stored);
+    void transact(async (prev) =>
+      prev.auditLog.length
+        ? prev.revision === 0
+          ? { ...prev }
+          : prev
+        : {
+            ...prev,
+            auditLog: await buildInitialAuditLog(),
+          },
+    );
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     dismissUiToast(id);
   }, []);
 
-  const appendAudit = useCallback(
-    async (
-      entry: Omit<AuditEvent, 'id' | 'timestamp' | 'prevEventHash' | 'currentEventHash'>,
-    ): Promise<AuditEvent> => {
-      const currentLog = auditLogRef.current;
-      const lastEvent = currentLog[currentLog.length - 1];
-      const prevHash = lastEvent ? lastEvent.currentEventHash : GENESIS_HASH;
-      const id = `EVT-${1001 + currentLog.length}`;
-      const timestamp = nowStamp();
-      const currentEventHash = await sha256Hex(
-        `${prevHash}|${id}|${timestamp}|${entry.payloadJson}`,
-      );
-      const nextEvent: AuditEvent = {
-        ...entry,
-        id,
-        timestamp,
-        prevEventHash: prevHash,
-        currentEventHash,
-      };
-      auditLogRef.current = [...currentLog, nextEvent];
-      return nextEvent;
-    },
-    [],
-  );
-
   const setTheme = useCallback((next: ThemeMode) => {
-    setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+    updateTheme(next);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      pushToast('warning', 'Theme could not be saved');
+    }
   }, []);
-
-  const toggleTheme = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      theme: prev.theme === 'light' ? 'dark' : 'light',
-    }));
-  }, []);
+  const toggleTheme = useCallback(
+    () => setTheme(theme === 'light' ? 'dark' : 'light'),
+    [theme, setTheme],
+  );
 
   const setOnboardingApps = useCallback<React.Dispatch<React.SetStateAction<OnboardingApp[]>>>(
     (updater) => {
-      setState((prev) => {
+      void transact((prev) => {
         const nextApps = typeof updater === 'function' ? updater(prev.onboardingApps) : updater;
         return nextApps === prev.onboardingApps ? prev : { ...prev, onboardingApps: nextApps };
       });
@@ -727,9 +1404,18 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
 
   const setBatchRecipes = useCallback<React.Dispatch<React.SetStateAction<BatchRecipe[]>>>(
     (updater) => {
-      setState((prev) => {
+      void transact((prev) => {
         const nextRecipes = typeof updater === 'function' ? updater(prev.batchRecipes) : updater;
-        return nextRecipes === prev.batchRecipes ? prev : { ...prev, batchRecipes: nextRecipes };
+        return nextRecipes === prev.batchRecipes
+          ? prev
+          : {
+              ...prev,
+              batchRecipes: reconcileBatchPreviews(
+                nextRecipes,
+                prev.batchRecipes,
+                new Date().toISOString(),
+              ),
+            };
       });
     },
     [],
@@ -747,399 +1433,9 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     setInspectorUnitId(null);
   }, [setInspectorUnitId]);
 
-  const notifyCopied = useCallback(
-    (label: string) => {
-      pushToast('info', `Copied: ${label}`);
-    },
-    [pushToast],
-  );
-
-  const confirmDependencyFact = useCallback(
-    async (depId: string, note?: string) => {
-      const target = state.dependencies.find((d) => d.id === depId);
-      if (!target) return;
-      if (target.confirmed && !target.unregisteredImplicit) {
-        pushToast('info', `${target.targetName} already registered`);
-        return;
-      }
-
-      const evt = await appendAudit({
-        category: 'DECISION',
-        initiatorUser: `${CURRENT_ENGINEER.email} (GHE OAuth)`,
-        executorType: 'HUMAN',
-        sourceType: 'HUMAN_CONFIRMED',
-        unitId: target.unitId,
-        summary: `Confirmed implicit runtime dependency ${target.unitId} → ${target.targetName} in dual-source ledger`,
-        payloadJson: JSON.stringify({
-          depId,
-          unitId: target.unitId,
-          targetName: target.targetName,
-          note: note ?? 'Verified with DBA and registered in dual-source ledger',
-        }),
-      });
-
-      setState((prev) => {
-        const matchedTable = prev.sharedTables.find((t) => t.name === target.targetName);
-        const promotedFromUnknown = matchedTable?.targetWave === 'Wave-Unknown';
-
-        return {
-          ...prev,
-          dependencies: prev.dependencies.map((d) => {
-            if (d.id === depId) {
-              return {
-                ...d,
-                confirmed: true,
-                unregisteredImplicit: false,
-                source: 'HUMAN_CONFIRMED',
-                targetWave:
-                  promotedFromUnknown && d.targetWave === 'Wave-Unknown' ? 'W1' : d.targetWave,
-                note: note ?? d.note ?? 'Confirmed and registered by engineer',
-              };
-            }
-            if (
-              promotedFromUnknown &&
-              d.targetName === target.targetName &&
-              d.targetWave === 'Wave-Unknown'
-            ) {
-              return { ...d, targetWave: 'W1' };
-            }
-            return d;
-          }),
-          sharedTables: prev.sharedTables.map((t) =>
-            t.name !== target.targetName
-              ? t
-              : {
-                  ...t,
-                  unregisteredReaders: Math.max(0, t.unregisteredReaders - 1),
-                  status: t.status === 'WAVE_UNKNOWN' ? 'DUAL_WRITE' : t.status,
-                  targetWave: t.targetWave === 'Wave-Unknown' ? 'W1' : t.targetWave,
-                },
-          ),
-          decisionQueue: prev.decisionQueue.map((item) =>
-            item.relatedDepId === depId && item.status === 'PENDING'
-              ? {
-                  ...item,
-                  status: 'APPROVED',
-                  decisionNote: note ?? 'Registered in shared DB dependency ledger',
-                }
-              : item,
-          ),
-          auditLog: [...prev.auditLog, evt],
-        };
-      });
-
-      pushToast(
-        'success',
-        `Dependency confirmed · ${target.targetName}`,
-        `${target.unitId} registered in dual-source ledger`,
-      );
-    },
-    [appendAudit, pushToast, state.dependencies],
-  );
-
-  const triggerAgentCorePrReview = useCallback(
-    async (unitId: string, prNumber: string) => {
-      const unit = state.units.find((u) => u.id === unitId);
-      const pr = unit?.activePrs.find((p) => p.prNumber === prNumber);
-      if (!unit || !pr) return;
-
-      const stamp = nowStamp().slice(0, 16);
-      const sessionId = `ac-rt-${Date.now().toString(36).slice(-6)}`;
-      const existing = pr.autoReview;
-      const verdict: 'PASS' | 'CHANGES_REQUESTED' =
-        pr.lintPassed && pr.schemaPassed && pr.wp00Passed && pr.dirtyFilesCount === 0
-          ? 'PASS'
-          : 'CHANGES_REQUESTED';
-
-      const evt = await appendAudit({
-        category: 'EXECUTION',
-        initiatorUser: `${CURRENT_ENGINEER.email} (OBO → AgentCore)`,
-        executorType: 'AGENT',
-        agentMetadata: {
-          tool: 'AWS AgentCore Runtime (PR Auto Reviewer · MicroVM)',
-          model: 'Bedrock · Claude 3.7 Sonnet (VPC PrivateLink)',
-          onBehalfOf: CURRENT_ENGINEER.email,
-        },
-        sourceType: 'EXTERNAL_WEBHOOK',
-        unitId,
-        summary: `Dispatched AgentCore PR Auto Review (${sessionId}) for ${prNumber}: ${verdict === 'PASS' ? 'PASS (ready for human review)' : 'CHANGES_REQUESTED'}`,
-        payloadJson: JSON.stringify({
-          unitId,
-          prNumber,
-          sessionId,
-          cedarPolicy: 'READ_ONLY_PR_COMMENT',
-          verdict,
-          gatewayTools: existing?.gatewayToolsUsed ?? [
-            'knowledge_graph_impact',
-            'knowledge_index_read',
-            'factory_db_dependencies',
-          ],
-        }),
-      });
-
-      setState((prev) => ({
-        ...prev,
-        units: prev.units.map((u) => {
-          if (u.id !== unitId) return u;
-          return {
-            ...u,
-            activePrs: u.activePrs.map((p) => {
-              if (p.prNumber !== prNumber) return p;
-              return {
-                ...p,
-                autoReview: {
-                  sessionId,
-                  runtime: 'AgentCore Runtime (MicroVM)',
-                  bedrockModel: 'Bedrock · Claude 3.7 Sonnet',
-                  cedarPolicy: 'READ_ONLY_PR_COMMENT',
-                  verdict,
-                  durationSec: existing?.durationSec ?? 28,
-                  gatewayToolsUsed: existing?.gatewayToolsUsed ?? [
-                    'knowledge_graph_impact',
-                    'knowledge_index_read',
-                    'agentkit_rules',
-                  ],
-                  findings: existing?.findings ?? [
-                    {
-                      reviewer: 'Blast-Radius',
-                      severity: 'PASS',
-                      summary: 'Graphify impact check passed; no unrelated business code modified.',
-                      graphImpactNodes: 4,
-                    },
-                    {
-                      reviewer: 'Migration-Semantics',
-                      severity: pr.lintPassed ? 'PASS' : 'BLOCK',
-                      summary: pr.lintPassed
-                        ? 'OpenWiki semantic parity and static rules passed with zero warnings.'
-                        : (pr.failingCheckSummary ?? 'Stage 1 static semantic checks failed.'),
-                    },
-                    {
-                      reviewer: 'Contract & Blitzy-Gate',
-                      severity: pr.wp00Passed && pr.schemaPassed ? 'PASS' : 'BLOCK',
-                      summary:
-                        pr.wp00Passed && pr.schemaPassed
-                          ? 'Evidence manifest and WP-00 baseline checks passed.'
-                          : 'Missing WP-00 dual-run or evidence manifest verification.',
-                    },
-                  ],
-                  reviewedAt: stamp,
-                },
-              };
-            }),
-          };
-        }),
-        gatewayTools: prev.gatewayTools.map((t) =>
-          (
-            existing?.gatewayToolsUsed ?? ['knowledge_graph_impact', 'knowledge_index_read']
-          ).includes(t.name)
-            ? { ...t, calls24h: t.calls24h + 1 }
-            : t,
-        ),
-        auditLog: [...prev.auditLog, evt],
-      }));
-
-      pushToast(
-        verdict === 'PASS' ? 'success' : 'warning',
-        `AgentCore review complete · ${prNumber}`,
-        `MicroVM ${sessionId} (${verdict})`,
-      );
-    },
-    [appendAudit, pushToast, state.units],
-  );
-
-  const confirmSmeRules = useCallback(
-    async (
-      groupId: string,
-      ruleIds: string[],
-      decision: 'CONFIRMED' | 'REJECTED',
-      note?: string,
-    ) => {
-      if (ruleIds.length === 0) return;
-      const group = state.smeGroups.find((g) => g.id === groupId);
-      if (!group) return;
-
-      const evt = await appendAudit({
-        category: 'DECISION',
-        initiatorUser: 'y.lu@custody.internal (SME · GHE OAuth)',
-        executorType: 'HUMAN',
-        sourceType: 'HUMAN_CONFIRMED',
-        unitId: group.unitId,
-        summary:
-          decision === 'CONFIRMED'
-            ? `SME confirmed ${ruleIds.length} business rule(s) for ${group.unitId}, locked as authoritative spec`
-            : `SME rejected ${ruleIds.length} rule draft(s) for ${group.unitId}, requesting source & baseline evidence`,
-        payloadJson: JSON.stringify({
-          groupId,
-          unitId: group.unitId,
-          ruleIds,
-          decision,
-          note,
-        }),
-      });
-
-      setState((prev) => {
-        const nextGroups = prev.smeGroups.map((g) =>
-          g.id !== groupId
-            ? g
-            : {
-                ...g,
-                rules: g.rules.map((r) =>
-                  ruleIds.includes(r.id)
-                    ? { ...r, status: decision, smeNote: note ?? r.smeNote }
-                    : r,
-                ),
-              },
-        );
-
-        const unitGroups = nextGroups.filter((g) => g.unitId === group.unitId);
-        const allConfirmed =
-          unitGroups.length > 0 &&
-          unitGroups.every((g) => g.rules.every((r) => r.status === 'CONFIRMED'));
-
-        return {
-          ...prev,
-          smeGroups: nextGroups,
-          units: prev.units.map((u) =>
-            u.id === group.unitId && allConfirmed
-              ? {
-                  ...u,
-                  observedActivity: `${group.l2Flow} SME rules signed off; Blitzy input spec locked`,
-                  riskLevel: u.activePrs.some((p) => !p.wp00Passed) ? 'WATCH' : 'ON_TRACK',
-                }
-              : u,
-          ),
-          auditLog: [...prev.auditLog, evt],
-        };
-      });
-
-      pushToast(
-        decision === 'CONFIRMED' ? 'success' : 'warning',
-        decision === 'CONFIRMED'
-          ? `Confirmed ${ruleIds.length} SME rule(s)`
-          : `Rejected ${ruleIds.length} SME rule(s)`,
-        'Appended signed decision to SHA-256 audit ledger',
-      );
-    },
-    [appendAudit, pushToast, state.smeGroups],
-  );
-
-  const resolveDecisionItem = useCallback(
-    async (itemId: string, decision: 'APPROVED' | 'REJECTED', note?: string) => {
-      const item = state.decisionQueue.find((i) => i.id === itemId);
-      if (!item || item.status !== 'PENDING') return;
-
-      const evt = await appendAudit({
-        category: 'DECISION',
-        initiatorUser: `${CURRENT_ENGINEER.email} (GHE OAuth)`,
-        executorType: 'HUMAN',
-        sourceType: 'HUMAN_CONFIRMED',
-        unitId: item.unitId,
-        summary: `Human decision ${decision === 'APPROVED' ? 'APPROVED' : 'REJECTED'}: ${item.title}`,
-        payloadJson: JSON.stringify({
-          itemId,
-          kind: item.kind,
-          unitId: item.unitId,
-          decision,
-          note,
-        }),
-      });
-
-      setState((prev) => {
-        const depAlreadyConfirmed = item.relatedDepId
-          ? prev.dependencies.some(
-              (d) => d.id === item.relatedDepId && d.confirmed && !d.unregisteredImplicit,
-            )
-          : false;
-        const matchedTable = item.relatedTableName
-          ? prev.sharedTables.find((t) => t.name === item.relatedTableName)
-          : undefined;
-        const promotedFromUnknown =
-          item.kind === 'UNREGISTERED_DB' &&
-          decision === 'APPROVED' &&
-          !depAlreadyConfirmed &&
-          matchedTable?.targetWave === 'Wave-Unknown';
-
-        return {
-          ...prev,
-          decisionQueue: prev.decisionQueue.map((i) =>
-            i.id !== itemId ? i : { ...i, status: decision, decisionNote: note },
-          ),
-          dependencies:
-            item.kind === 'UNREGISTERED_DB' && decision === 'APPROVED'
-              ? prev.dependencies.map((d) => {
-                  if (item.relatedDepId && d.id === item.relatedDepId) {
-                    return {
-                      ...d,
-                      confirmed: true,
-                      unregisteredImplicit: false,
-                      source: 'HUMAN_CONFIRMED',
-                      targetWave:
-                        promotedFromUnknown && d.targetWave === 'Wave-Unknown'
-                          ? 'W1'
-                          : d.targetWave,
-                      note: note ?? d.note,
-                    };
-                  }
-                  if (
-                    promotedFromUnknown &&
-                    item.relatedTableName &&
-                    d.targetName === item.relatedTableName &&
-                    d.targetWave === 'Wave-Unknown'
-                  ) {
-                    return { ...d, targetWave: 'W1' };
-                  }
-                  return d;
-                })
-              : prev.dependencies,
-          sharedTables:
-            item.kind === 'UNREGISTERED_DB' &&
-            item.relatedTableName &&
-            decision === 'APPROVED' &&
-            !depAlreadyConfirmed
-              ? prev.sharedTables.map((t) =>
-                  t.name === item.relatedTableName
-                    ? {
-                        ...t,
-                        unregisteredReaders: Math.max(0, t.unregisteredReaders - 1),
-                        targetWave: t.targetWave === 'Wave-Unknown' ? 'W1' : t.targetWave,
-                        status: t.status === 'WAVE_UNKNOWN' ? 'DUAL_WRITE' : t.status,
-                      }
-                    : t,
-                )
-              : prev.sharedTables,
-          units:
-            item.kind === 'DIFF_SIGNOFF' && item.relatedDiffClusterId
-              ? prev.units.map((u) => {
-                  if (u.id !== item.unitId) return u;
-                  const nextStatus = decision === 'APPROVED' ? 'SME_ACCEPTED' : 'FIX_PR_CREATED';
-                  const updatedClusters = u.wp00.diffClusters.map((c) =>
-                    c.id === item.relatedDiffClusterId
-                      ? { ...c, status: nextStatus as typeof c.status }
-                      : c,
-                  );
-                  const allAccepted = updatedClusters.every((c) => c.status === 'SME_ACCEPTED');
-                  return {
-                    ...u,
-                    wp00: {
-                      ...u.wp00,
-                      status: allAccepted ? 'PARITY_VERIFIED' : u.wp00.status,
-                      diffClusters: updatedClusters,
-                    },
-                  };
-                })
-              : prev.units,
-          auditLog: [...prev.auditLog, evt],
-        };
-      });
-
-      pushToast(
-        decision === 'APPROVED' ? 'success' : 'info',
-        decision === 'APPROVED' ? 'Decision approved' : 'Decision rejected',
-        item.title,
-      );
-    },
-    [appendAudit, pushToast, state.decisionQueue],
-  );
+  const notifyCopied = useCallback((label: string) => {
+    pushToast('info', `Copied: ${label}`);
+  }, []);
 
   const evaluateCutoverDbLock = useCallback(
     (unitId: string): CutoverDbLockResult => {
@@ -1171,7 +1467,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
           verifiedAt: nowStamp(),
         };
       }
-      const recomputed = await sha256Hex(`${prev}|${evt.id}|${evt.timestamp}|${evt.payloadJson}`);
+      const recomputed = await buildEventHash(evt);
       if (recomputed !== evt.currentEventHash) {
         return {
           valid: false,
@@ -1190,7 +1486,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   }, [state.auditLog]);
 
   const resetDemoData = useCallback(() => {
-    window.localStorage.removeItem(STORAGE_KEY);
     setScope('ALL');
     setInspectorUnitId(null);
     setSelectedOnboardingAppId(INITIAL_ONBOARDING_APPS[0]?.id ?? 'APP-012');
@@ -1199,16 +1494,11 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     setCheckedBatchReposByRecipe(buildInitialCheckedBatchMap(INITIAL_BATCH_RECIPES));
     setPreviewBatchAppByRecipe({});
     setNextBatchPrNumber(412);
-    void buildInitialAuditLog().then((auditLog) => {
-      auditLogRef.current = auditLog;
-      setState({
-        ...makeDefaultState(state.theme),
-        auditLog,
-      });
-      pushToast('info', 'Demo ledger reset');
-    });
+    void transact(async () => ({
+      ...makeDefaultState(),
+      auditLog: await buildInitialAuditLog(),
+    })).then(() => pushToast('info', 'Demo ledger reset'));
   }, [
-    pushToast,
     setActiveBatchRecipeId,
     setCheckedBatchReposByRecipe,
     setInspectorUnitId,
@@ -1217,7 +1507,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     setPreviewBatchAppByRecipe,
     setScope,
     setSelectedOnboardingAppId,
-    state.theme,
   ]);
 
   const scopedUnits = useMemo(
@@ -1235,6 +1524,17 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<FactoryContextValue>(
     () => ({
       ...state,
+      auditEvents: state.auditLog,
+      theme,
+      confirmSmeRule,
+      batchConfirmSmeRules,
+      rejectSmeRule,
+      reopenSmeRule,
+      reopenDecisionItem,
+      simulateOnboardingStep,
+      recordBatchPrDryRun,
+      updateZeroCdpDraft,
+      resetZeroCdpDraft,
       scope,
       setScope,
       scopedUnits,
@@ -1282,6 +1582,7 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       state,
+      theme,
       scope,
       setScope,
       scopedUnits,
@@ -1294,7 +1595,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       cmdPaletteOpen,
       setCmdPaletteOpen,
       toasts,
-      pushToast,
       dismissToast,
       setTheme,
       toggleTheme,
@@ -1318,10 +1618,6 @@ export function FactoryProvider({ children }: { children: React.ReactNode }) {
       checkedBatchReposByRecipe,
       previewBatchAppByRecipe,
       nextBatchPrNumber,
-      confirmDependencyFact,
-      triggerAgentCorePrReview,
-      confirmSmeRules,
-      resolveDecisionItem,
       evaluateCutoverDbLock,
       notifyCopied,
       verifyAuditChain,

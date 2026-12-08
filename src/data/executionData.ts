@@ -1,3 +1,5 @@
+import { MIGRATION_WAVES } from './factoryWorkspaceData.ts';
+
 export type OnboardingWave = 'W0' | 'W1' | 'W2';
 
 export type OnboardingChannel = 'GHE API' | 'Harness API' | 'Portal Autofill';
@@ -44,7 +46,7 @@ export interface OnboardingApp {
   initialLogs: OnboardingLogEntry[];
 }
 
-export const INITIAL_ONBOARDING_APPS: OnboardingApp[] = [
+const configuredOnboardingApps: OnboardingApp[] = [
   {
     id: 'APP-012',
     name: 'nav-valuation-batch',
@@ -127,7 +129,7 @@ export const INITIAL_ONBOARDING_APPS: OnboardingApp[] = [
         id: 'l-012-2',
         timestamp: '10:14:03',
         level: 'ok',
-        message: 'Reused local Chrome SSO session (ziyu@corp.internal)',
+        message: 'Reused local Chrome SSO session (m.chen@custody.internal)',
       },
       {
         id: 'l-012-3',
@@ -602,7 +604,7 @@ export const INITIAL_ONBOARDING_APPS: OnboardingApp[] = [
         id: 'l-045-2',
         timestamp: '10:08:31',
         level: 'ok',
-        message: 'Reused local Chrome SSO session (ziyu@corp.internal)',
+        message: 'Reused local Chrome SSO session (m.chen@custody.internal)',
       },
       {
         id: 'l-045-3',
@@ -612,6 +614,93 @@ export const INITIAL_ONBOARDING_APPS: OnboardingApp[] = [
       },
     ],
   },
+];
+
+export function onboardingProgress(app: OnboardingApp) {
+  const totalSteps = app.steps.length;
+  const completedSteps = app.steps.filter((step) => step.status === 'completed').length;
+  const next = app.steps.find((step) => step.status === 'ready');
+  const nextActionLabel = next?.portalName
+    ? `${next.portalName} ready`
+    : (next?.channel ?? 'Live pending');
+  const stage = completedSteps === totalSteps ? 'simulated' : 'onboarding';
+  return {
+    completedSteps,
+    totalSteps,
+    nextActionLabel,
+    label: `${completedSteps}/${totalSteps} ${stage} · ${nextActionLabel}`,
+  };
+}
+
+function inventorySteps(id: string): OnboardingStep[] {
+  if (id === 'APP-W0-01')
+    return [
+      {
+        id: 'sailpoint',
+        title: 'SailPoint Role Groups & EntraID SCIM Mapping',
+        subtitle: 'Pilot onboarding record',
+        channel: 'Portal Autofill',
+        portalName: 'SailPoint',
+        status: 'completed',
+        receipt: 'SP-87104',
+        fieldCount: 4,
+        recipeSlug: 'sailpoint-aws-group',
+      },
+      {
+        id: 'harness',
+        title: 'Harness Pipeline & Artifactory Repo Binding',
+        subtitle: 'Pilot onboarding record',
+        channel: 'Harness API',
+        status: 'completed',
+        receipt: 'HRN-4420',
+        recipeSlug: 'harness-artifactory',
+      },
+    ];
+  if (id === 'APP-W0-02')
+    return [
+      {
+        id: 'servicenow',
+        title: 'AWS Account / VPC / IAM Onboarding',
+        subtitle: 'Pilot onboarding record',
+        channel: 'Portal Autofill',
+        portalName: 'ServiceNow',
+        status: 'completed',
+        receipt: 'RITM0089011',
+        fieldCount: 3,
+        recipeSlug: 'aws-landing',
+      },
+    ];
+  return [
+    {
+      id: 'ghe',
+      title: 'GHE Repo & Branch Protection',
+      subtitle: 'Preview repository configuration locally',
+      channel: 'GHE API',
+      status: 'ready',
+      recipeSlug: 'ghe-branch-protect',
+    },
+  ];
+}
+
+// Roadmap inventory can precede portal configuration. Start these apps with
+// the repository dry-run and leave unconfigured account parameters empty.
+export const INITIAL_ONBOARDING_APPS: OnboardingApp[] = [
+  ...configuredOnboardingApps,
+  ...MIGRATION_WAVES.flatMap(({ id: wave, apps }) => {
+    if (wave === 'W3' || wave === 'W4') return [];
+    return apps
+      .filter((app) => !configuredOnboardingApps.some((a) => a.id === app.id))
+      .map(({ id, name }): OnboardingApp => ({
+        id,
+        name,
+        wave,
+        track: 'As-Is',
+        cdpPort: 9222,
+        derivedParams: { namespace: '', costCenter: '', iamRole: '', gheRepo: name, vaultPath: '' },
+        steps: inventorySteps(id),
+        initialLogs: [],
+      }));
+  }),
 ];
 
 /* ============================================================================
@@ -642,6 +731,7 @@ export interface BatchTargetRepo {
   deletions: number;
   status: BatchRepoStatus;
   prNumber?: number;
+  lastDryRunAt?: string;
   branchName: string;
   diffLines: DiffLine[];
 }
