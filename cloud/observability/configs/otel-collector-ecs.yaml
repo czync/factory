@@ -1,0 +1,124 @@
+# Standard ADOT / OpenTelemetry Collector config stored in Spoke SSM Parameter Store
+# Rendered by Terraform observability-spoke-baseline module.
+#
+# Data flows:
+#   1. Metrics  -> Hub Amazon Managed Prometheus (AMP) via SigV4 over AWS PrivateLink/TGW
+#   2. Traces   -> AWS X-Ray (aggregated into Hub via CloudWatch OAM) with Tail-based Sampling
+#   3. Logs     -> 100% full logs to Corporate Splunk HEC + Error/Warn-Only lightweight mirror to Hub S3 (7d TTL)
+#   4. Phase 1 Wide Events -> Extracts non-sensitive business headers/routes & masks PII automatically
+
+extensions:
+  sigv4auth:
+    region: "${aws_region}"
+    service: "aps"
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 75
+    spike_limit_percentage: 20
+
+  batch:
+    timeout: 2s
+    send_batch_size: 512
+
+  # Attach AWS ECS metadata & account identity automatically
+  resourcedetection:
+    detectors: [env, ecs]
+    timeout: 2s
+
+  # Phase 1 Zero-Code Wide Events: promote business correlation headers & scrub sensitive values
+  attributes/wide_events:
+    actions:
+      - key: biz.correlation_id
+        from_attribute: http.request.header.x_correlation_id
+        action: upsert
+      - key: biz.client_region
+        from_attribute: http.request.header.x_region
+        action: upsert
+      - key: biz.upstream_source
+        from_attribute: http.request.header.x_upstream_source
+        action: upsert
+      # Redact any accidental credential/PII headers
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+
+  # Tail-based sampling: keep 100% of errors & slow requests (>2s), sample 5% of healthy traffic
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 10000
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code: { status_codes: [ERROR] }
+      - name: keep-slow
+        type: latency
+        latency: { threshold_ms: 2000 }
+      - name: sample-healthy
+        type: probabilistic
+        probabilistic: { sampling_percentage: 5 }
+
+  # Filter for Hub Error-Only Log Mirror (bypasses Splunk API restrictions for Investigation Agent)
+  filter/error_only:
+    logs:
+      log_record:
+        - 'severity_number < SEVERITY_NUMBER_WARN'
+
+exporters:
+  prometheusremotewrite/hub_amp:
+    endpoint: "${amp_remote_write_url}"
+    auth:
+      authenticator: sigv4auth
+
+  awsxray:
+    region: "${aws_region}"
+
+  splunk_hec/corp_logs:
+    token: "$${env:SPLUNK_HEC_TOKEN}"
+    endpoint: "${splunk_hec_url}"
+    index: "${splunk_index}"
+    source: "ecs-otel"
+    sourcetype: "_json"
+    tls:
+      insecure_skip_verify: false
+
+  awss3/hub_error_mirror:
+    s3uploader:
+      region: "${aws_region}"
+      s3_bucket: "${hub_diag_bucket}"
+      s3_prefix: "error-logs/${env}/$${env:SERVICE_NAME}"
+      s3_partition: "hour"
+      compression: "gzip"
+
+service:
+  extensions: [sigv4auth]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, batch]
+      exporters: [prometheusremotewrite/hub_amp]
+
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, attributes/wide_events, tail_sampling, batch]
+      exporters: [awsxray]
+
+    logs/full_splunk:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, attributes/wide_events, batch]
+      exporters: [splunk_hec/corp_logs]
+
+    logs/hub_error_mirror:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, attributes/wide_events, filter/error_only, batch]
+      exporters: [awss3/hub_error_mirror]

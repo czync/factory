@@ -1,0 +1,66 @@
+# Standard Sloth SLO template generated per service by Migration Factory Onboarding.
+# Compiled in CI via: sloth generate -i slo.yaml -o .generated/sloth-rules.yaml
+# Deployed to Hub AMP via aws_prometheus_rule_group_namespace.
+# Alerts route: Hub AMP Alertmanager -> KeepHQ (dedup/correlate) -> Investigation Agent -> Teams & ServiceNow.
+
+version: "prometheus/v1"
+service: "{{service_name}}"
+labels:
+  domain: "{{domain}}"
+  env: "{{env}}"
+  tier: "{{tier}}"
+  owner_team: "{{owner_team}}"
+  db_engine: "{{db_engine}}"
+
+slos:
+  - name: "requests-availability"
+    objective: 99.9
+    description: "HTTP/RPC availability SLO for {{service_name}} (multi-window burn-rate)."
+    sli:
+      events:
+        error_query: |
+          sum(rate(http_server_request_duration_seconds_count{service_name="{{service_name}}",http_response_status_code=~"5.."}[{{.window}}]))
+        total_query: |
+          sum(rate(http_server_request_duration_seconds_count{service_name="{{service_name}}"}[{{.window}}]))
+    alerting:
+      name: "{{service_name}}HighErrorBudgetBurn"
+      labels:
+        category: "availability"
+      annotations:
+        summary: "High error budget burn on {{service_name}} ({{env}})"
+      page_alert:
+        labels:
+          severity: "critical"
+          route_servicenow: "true"
+      ticket_alert:
+        labels:
+          severity: "warning"
+          route_servicenow: "false"
+
+  - name: "requests-latency-p95"
+    objective: 99.0
+    description: "99% of requests for {{service_name}} complete within 1.5s."
+    sli:
+      events:
+        error_query: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="{{service_name}}"}[{{.window}}]))
+            -
+            sum(rate(http_server_request_duration_seconds_bucket{service_name="{{service_name}}",le="1.5"}[{{.window}}]))
+          )
+        total_query: |
+          sum(rate(http_server_request_duration_seconds_count{service_name="{{service_name}}"}[{{.window}}]))
+    alerting:
+      name: "{{service_name}}HighLatencyBudgetBurn"
+      labels:
+        category: "latency"
+      annotations:
+        summary: "Latency degradation on {{service_name}} ({{env}})"
+      page_alert:
+        labels:
+          severity: "warning"
+          route_servicenow: "false"
+      ticket_alert:
+        labels:
+          severity: "warning"
+          route_servicenow: "false"
