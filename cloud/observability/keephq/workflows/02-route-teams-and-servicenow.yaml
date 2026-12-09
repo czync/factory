@@ -1,0 +1,76 @@
+workflow:
+  id: route-sherlock-rca-to-teams-and-servicenow
+  description: >
+    Dispatches Sherlock Investigation Agent RCA reports to Microsoft Teams (Workflows Webhook)
+    for all severities, and opens/updates ServiceNow incidents strictly for P1/P2 critical alerts.
+    Human-in-the-loop guardrail: write/remediation actions are NEVER executed automatically.
+  triggers:
+    - type: alert
+      filters:
+        - key: source
+          value: "sherlock-investigator"
+
+  actions:
+    - name: notify-teams-workflows
+      provider:
+        type: webhook
+        config: "{{ providers.teams_workflows }}"
+        with:
+          method: POST
+          headers:
+            Content-Type: "application/json"
+          body:
+            type: "message"
+            attachments:
+              - contentType: "application/vnd.microsoft.card.adaptive"
+                content:
+                  $schema: "http://adaptivecards.io/schemas/adaptive-card.json"
+                  type: "AdaptiveCard"
+                  version: "1.4"
+                  body:
+                    - type: "TextBlock"
+                      weight: "Bolder"
+                      size: "Medium"
+                      text: "[{{ alert.severity | upper }}] {{ alert.service }} ({{ alert.labels.env }}) — {{ alert.name }}"
+                    - type: "TextBlock"
+                      wrap: true
+                      text: "Probable Root Cause (Confidence: {{ alert.labels.confidence }}): {{ alert.description }}"
+                    - type: "TextBlock"
+                      wrap: true
+                      isSubtle: true
+                      text: "Eliminated: {{ alert.labels.eliminated_summary }}"
+                    - type: "TextBlock"
+                      wrap: true
+                      text: "Evidence: {{ alert.labels.evidence_summary }}"
+                    - type: "TextBlock"
+                      wrap: true
+                      text: "Suggested Human Actions (Read-Only Agent — Manual Approval Required): {{ alert.labels.suggested_actions }}"
+
+    - name: create-or-update-servicenow-incident
+      if: "'{{ alert.severity }}' == 'critical' and '{{ alert.labels.route_servicenow }}' == 'true'"
+      provider:
+        type: servicenow
+        config: "{{ providers.servicenow }}"
+        with:
+          table_name: "INCIDENT"
+          payload:
+            short_description: "[{{ alert.labels.env | upper }}][{{ alert.service }}] {{ alert.name }}"
+            urgency: "{{ '1' if alert.labels.tier == 'p0' else '2' }}"
+            impact: "{{ '1' if alert.labels.tier == 'p0' else '2' }}"
+            assignment_group: "{{ alert.labels.owner_team }}"
+            description: |
+              Automated Read-Only Triage by Sherlock Investigation Agent
+              Incident Fingerprint: {{ alert.fingerprint }}
+              Confidence: {{ alert.labels.confidence }}
+
+              Probable Root Cause:
+              {{ alert.description }}
+
+              Eliminated Hypotheses:
+              {{ alert.labels.eliminated_summary }}
+
+              Verified Evidence:
+              {{ alert.labels.evidence_summary }}
+
+              Suggested Human Remediation (NOT auto-executed):
+              {{ alert.labels.suggested_actions }}

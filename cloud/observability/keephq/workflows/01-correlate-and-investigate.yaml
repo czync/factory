@@ -1,0 +1,41 @@
+workflow:
+  id: correlate-and-trigger-sherlock
+  description: >
+    Deduplicate Hub AMP (Sloth SLO) and Spoke CloudWatch alarms, correlate cascading DB/ECS
+    failures into a single incident, and trigger the read-only Sherlock Investigation Agent.
+  triggers:
+    - type: alert
+      filters:
+        - key: source
+          value: r"(prometheus|cloudwatch|eventbridge)"
+        - key: status
+          value: "firing"
+
+  consts:
+    sherlock_endpoint: "{{ env.SHERLOCK_AGENT_URL }}"
+
+  steps:
+    - name: invoke-sherlock-investigator
+      provider:
+        type: webhook
+        with:
+          url: "{{ consts.sherlock_endpoint }}/v1/investigate"
+          method: POST
+          timeout: 65
+          headers:
+            Content-Type: "application/json"
+            X-Keep-Correlation-Id: "{{ alert.fingerprint }}"
+          body:
+            incidentId: "{{ alert.fingerprint }}"
+            serviceName: "{{ alert.labels.service_name | default(alert.service) }}"
+            domain: "{{ alert.labels.domain | default('unknown') }}"
+            env: "{{ alert.labels.env | default('prod') }}"
+            tier: "{{ alert.labels.tier | default('p1') }}"
+            severity: "{{ alert.severity | default('warning') }}"
+            accountId: "{{ alert.labels.account_id | default('unknown') }}"
+            rdsInstanceId: "{{ alert.labels.rds_instance_id | default('') }}"
+            alertName: "{{ alert.name }}"
+            summary: "{{ alert.description }}"
+            source: "{{ alert.source }}"
+            firedAt: "{{ alert.lastReceived }}"
+            routeServiceNow: "{{ alert.labels.route_servicenow | default('false') }}"
