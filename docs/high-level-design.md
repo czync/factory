@@ -1,7 +1,9 @@
-# Migration Factory：迁云交付平台高层架构与工程落地设计
+# Migration Factory：迁云交付平台高层架构与工程落地设计（历史归档）
 
-> **文档定位**：面向迁云项目 Lead、架构委员会与平台工程团队的完整高层架构与核心机制落地指南（管理层可直接阅读 **第零部分：一页决策摘要**）。  
-> **项目基线**：当前处于 **M2**；计划 **M3–M5** 交付最小可用闭环（MVP），支撑 **M7** 第一批（W0，2 个 As-Is 应用）合规上线，**M13**（W1，8 个 As-Is 应用）定出 As-Is 标准做法，并在 **M24** 前完成全部 **78 个应用**（58 个 As-Is、8 个 Modernize、12 个 Retire）迁云与机房退出（含 **M23** 单月约 30 个应用集中切换）。
+> **[!IMPORTANT] 已取代通知（2026-12-16）**：本文档为早期“中心化迁云交付平台 / Super Harness / PostgreSQL 控制中枢”方案的历史归档，已被 **[docs/factory-architecture.md](factory-architecture.md)（Migration Engineering System：核心架构与工程搭建详细设计）** 正式取代。当前设计以 **Jira 为唯一业务真相源、多系统联邦、五大工程能力、Playwright CDP 主力执行面（Bookmarklet 兜底）与方式 A 目标态 ECS 诊断容器** 为准。
+
+> **文档定位**：面向迁云项目 Lead、架构委员会与平台工程团队的完整高层架构与核心机制落地指南（管理层可直接阅读 **第零部分：一页决策摘要**）。
+> **历史项目基线（已作废，仅作历史记录）**：当时处于 **M2**；原计划 **M3–M5** 交付最小可用闭环（MVP），支撑 **M7** 第一批（W0，2 个 As-Is 应用）合规上线，**M13**（W1，8 个 As-Is 应用）定出 As-Is 标准做法，并在 **M24** 前完成全部 **78 个应用**（58 个 As-Is、8 个 Modernize、12 个 Retire）迁云与机房退出（含 **M23** 单月约 30 个应用集中切换）。当前不再沿用该排期与平台架构，请参阅 [docs/factory-architecture.md](factory-architecture.md)。
 
 ---
 
